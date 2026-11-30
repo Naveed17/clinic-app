@@ -1,0 +1,109 @@
+# Builds the Windows installer and publishes ONE GitHub Release per tag.
+#
+# How to release:
+#   1. Bump "version" in package.json (e.g. 1.1.0) and commit.
+#   2. git tag v1.1.0
+#   3. git push origin main v1.1.0
+#
+# electron-builder runs with --publish never; all files are then uploaded in a
+# single `gh release create`. electron-builder's own parallel GitHub upload
+# (-p always) can split one tag into two releases and break latest.yml links.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to (re)build and publish, e.g. v1.0.99'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Check tag matches package.json version
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::Tag $TAG does not match package.json version $VERSION (expected v$VERSION)"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npm run prisma:generate
+        env:
+          DATABASE_URL: file:./clinic.db
+
+      # npm run build = typecheck + electron-vite build.
+      # Values below are baked into the app at build time (electron.vite.config.ts);
+      # empty ones fall back to the defaults in code.
+      - name: Typecheck and build
+        run: npm run build
+        env:
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          GOOGLE_DRIVE_CLIENT_ID: ${{ secrets.GOOGLE_DRIVE_CLIENT_ID }}
+          WHATSAPP_PHONE_NUMBER_ID: ${{ vars.WHATSAPP_PHONE_NUMBER_ID }}
+          META_APP_ID: ${{ vars.META_APP_ID }}
+          META_EMBEDDED_CONFIG_ID: ${{ vars.META_EMBEDDED_CONFIG_ID }}
+
+      - name: Package installer (no publishing)
+        run: npx electron-builder --win --publish never
+
+      - name: Check release files
+        run: |
+          for f in release/CareFlow-Setup.exe release/CareFlow-Setup.exe.blockmap release/latest.yml; do
+            [ -f "$f" ] || { echo "::error::Missing $f"; exit 1; }
+          done
+          grep -q "^version: $VERSION$" release/latest.yml || {
+            echo "::error::latest.yml is not for version $VERSION"; cat release/latest.yml; exit 1;
+          }
+          ls -l release
+
+      - name: Publish GitHub release (all files in one step)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          FILES="release/CareFlow-Setup.exe release/CareFlow-Setup.exe.blockmap release/latest.yml"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" $FILES --clobber
+            gh release edit "$TAG" --draft=false --latest
+          else
+            gh release create "$TAG" $FILES --title "$TAG" --generate-notes --latest
+          fi
+
+      - name: Verify download links
+        run: |
+          BASE="https://github.com/${{ github.repository }}/releases/download/$TAG"
+          for name in CareFlow-Setup.exe CareFlow-Setup.exe.blockmap latest.yml; do
+            code=$(curl -sIL -o /dev/null -w '%{http_code}' "$BASE/$name")
+            echo "$code  $BASE/$name"
+            [ "$code" = "200" ] || exit 1
+          done

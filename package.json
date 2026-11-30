@@ -79,7 +79,8 @@
     "publish": {
       "provider": "github",
       "owner": "Naveed17",
-      "repo": "clinic-app"
+      "repo": "clinic-app",
+      "releaseType": "release"
     }
   },
   "dependencies": {
