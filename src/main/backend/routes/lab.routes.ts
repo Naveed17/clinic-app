@@ -4,13 +4,17 @@ import { emitDataChange, emitNotification } from '../realtime';
 import { requireRole } from '../middleware/auth';
 import {
   createLabOrder,
+  deleteLabTest,
+  getLabIncomeReport,
   getLabOrder,
   labPatients,
   listLabOrders,
   listLabOrdersByPatient,
   listLabOrdersByToken,
+  listLabTests,
   saveLabResult,
   updateLabOrderStatus,
+  upsertLabTest,
 } from '../../lab/lab.service';
 
 export function createLabRouter(io: SocketIOServer): Router {
@@ -36,6 +40,29 @@ export function createLabRouter(io: SocketIOServer): Router {
 
   router.get('/by-token/:tokenId', labRecordReaders, async (req, res) => {
     res.json(await listLabOrdersByToken(String(req.params.tokenId)));
+  });
+
+  router.get('/catalog', labRecordReaders, async (req, res) => {
+    const includeInactive = req.query.includeInactive === 'true';
+    res.json(await listLabTests(includeInactive));
+  });
+
+  router.post('/catalog', labStaff, async (req, res) => {
+    const saved = await upsertLabTest(req.body);
+    emitDataChange(io, 'lab', 'updated');
+    res.status(201).json(saved);
+  });
+
+  router.delete('/catalog/:id', labStaff, async (req, res) => {
+    await deleteLabTest(String(req.params.id));
+    emitDataChange(io, 'lab', 'updated');
+    res.status(204).end();
+  });
+
+  router.get('/income', requireRole(['admin', 'receptionist', 'lab_technician']), async (req, res) => {
+    const dateFrom = typeof req.query.dateFrom === 'string' ? req.query.dateFrom : undefined;
+    const dateTo = typeof req.query.dateTo === 'string' ? req.query.dateTo : undefined;
+    res.json(await getLabIncomeReport(dateFrom, dateTo));
   });
 
   router.get('/:id', labRecordReaders, async (req, res) => {

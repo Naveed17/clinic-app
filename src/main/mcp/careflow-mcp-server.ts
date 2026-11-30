@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { getPrisma } from '../database/client';
+import { formatDatePK } from '../utils/date';
 import { getOpdDailyReport, getClinicStatistics } from '../reports/report.service';
 import { listPatients } from '../patients/patient.service';
 import { createAppointment } from '../appointments/appointment.service';
@@ -117,8 +118,8 @@ export async function getDoctorQueue(doctorId: string, date?: string) {
   }));
 
   const waiting = queue.filter((q) => q.status === 'WAITING' || q.status === 'CALLED');
-  const inConsultation = queue.find((q) => q.status === 'IN_CONSULTATION' || q.status === 'IN_PROGRESS');
-  const completed = queue.filter((q) => q.status === 'DONE' || q.status === 'COMPLETED');
+  const inConsultation = queue.find((q) => q.status === 'IN_PROGRESS');
+  const completed = queue.filter((q) => q.status === 'DONE');
 
   return {
     date: targetDate,
@@ -194,7 +195,7 @@ export async function getPatientMedicalHistory(search: string) {
       notes: t.notes || '',
     })),
     recentAppointments: patient.appointments.map((a) => ({
-      date: a.startsAt.toISOString().slice(0, 10),
+      date: formatDatePK(a.startsAt),
       doctor: `Dr. ${a.provider.firstName} ${a.provider.lastName || ''}`.trim(),
       status: a.status,
       reason: a.reason || '',
@@ -413,8 +414,8 @@ export async function getReceptionQueueSummary(date?: string) {
     }
     byDoctor[t.doctorId].total += 1;
     if (t.status === 'WAITING' || t.status === 'CALLED') byDoctor[t.doctorId].waiting += 1;
-    else if (t.status === 'IN_CONSULTATION' || t.status === 'IN_PROGRESS') byDoctor[t.doctorId].inConsultation += 1;
-    else if (t.status === 'DONE' || t.status === 'COMPLETED') byDoctor[t.doctorId].completed += 1;
+    else if (t.status === 'IN_PROGRESS') byDoctor[t.doctorId].inConsultation += 1;
+    else if (t.status === 'DONE') byDoctor[t.doctorId].completed += 1;
   }
 
   return {
@@ -502,7 +503,7 @@ export async function getAdminUnpaidInvoices(limit = 50) {
     return {
       invoiceId: inv.id,
       invoiceNumber: inv.invoiceNumber,
-      date: inv.createdAt.toISOString().slice(0, 10),
+      date: formatDatePK(inv.createdAt),
       patientName: `${inv.patient.firstName} ${inv.patient.lastName || ''}`.trim(),
       mrNumber: inv.patient.mrNumber,
       phone: inv.patient.phone || 'N/A',

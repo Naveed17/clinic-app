@@ -520,6 +520,49 @@ export async function initializeDatabase(database: PrismaClient = getPrisma()): 
     await database.$executeRawUnsafe('ALTER TABLE "LabOrder" ADD COLUMN "tokenId" TEXT');
     await database.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "LabOrder_tokenId_idx" ON "LabOrder"("tokenId")');
   }
+  if (!labOrderCols.includes('testId')) {
+    await database.$executeRawUnsafe('ALTER TABLE "LabOrder" ADD COLUMN "testId" TEXT');
+  }
+  if (!labOrderCols.includes('price')) {
+    await database.$executeRawUnsafe('ALTER TABLE "LabOrder" ADD COLUMN "price" DECIMAL NOT NULL DEFAULT 0');
+  }
+
+  await database.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "LabTest" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "key" TEXT NOT NULL UNIQUE,
+      "name" TEXT NOT NULL,
+      "category" TEXT,
+      "price" DECIMAL NOT NULL DEFAULT 0,
+      "specimen" TEXT,
+      "method" TEXT,
+      "parametersJson" TEXT,
+      "isActive" BOOLEAN NOT NULL DEFAULT true,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" DATETIME NOT NULL
+    )
+  `);
+  await database.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "LabTest_name_idx" ON "LabTest"("name")');
+  await database.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "LabTest_isActive_idx" ON "LabTest"("isActive")');
+
+  await database.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "LabOrderResult" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "labOrderId" TEXT NOT NULL,
+      "paramId" TEXT NOT NULL,
+      "paramName" TEXT NOT NULL,
+      "value" TEXT NOT NULL,
+      "numericValue" REAL,
+      "unit" TEXT,
+      "rangeLow" REAL,
+      "rangeHigh" REAL,
+      "flag" TEXT NOT NULL DEFAULT 'NORMAL',
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY ("labOrderId") REFERENCES "LabOrder"("id") ON DELETE CASCADE
+    )
+  `);
+  await database.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "LabOrderResult_labOrderId_idx" ON "LabOrderResult"("labOrderId")');
+  await database.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "LabOrderResult_flag_idx" ON "LabOrderResult"("flag")');
 
   await database.$executeRawUnsafe(`
     CREATE TABLE IF NOT EXISTS "PatientDocument" (
@@ -653,6 +696,103 @@ export async function initializeDatabase(database: PrismaClient = getPrisma()): 
       'ALTER TABLE "Token" ADD COLUMN "vitals" TEXT',
     );
   }
+  if (!tokenCols.includes('cancelledAt')) {
+    await database.$executeRawUnsafe('ALTER TABLE "Token" ADD COLUMN "cancelledAt" DATETIME');
+  }
+  if (!tokenCols.includes('cancelledBy')) {
+    await database.$executeRawUnsafe('ALTER TABLE "Token" ADD COLUMN "cancelledBy" TEXT');
+  }
+  if (!tokenCols.includes('cancelledReason')) {
+    await database.$executeRawUnsafe('ALTER TABLE "Token" ADD COLUMN "cancelledReason" TEXT');
+  }
+
+  await database.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "CashTransaction" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "tokenId" TEXT,
+      "invoiceId" TEXT,
+      "type" TEXT NOT NULL,
+      "amount" DECIMAL NOT NULL DEFAULT 0,
+      "method" TEXT NOT NULL DEFAULT 'CASH',
+      "reason" TEXT,
+      "userId" TEXT,
+      "userName" TEXT,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await database.$executeRawUnsafe(
+    'CREATE INDEX IF NOT EXISTS "CashTransaction_tokenId_idx" ON "CashTransaction"("tokenId")',
+  );
+  await database.$executeRawUnsafe(
+    'CREATE INDEX IF NOT EXISTS "CashTransaction_createdAt_idx" ON "CashTransaction"("createdAt")',
+  );
+
+  await database.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "AuditLog" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "action" TEXT NOT NULL,
+      "entity" TEXT NOT NULL,
+      "entityId" TEXT NOT NULL,
+      "userId" TEXT,
+      "userName" TEXT,
+      "details" TEXT,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await database.$executeRawUnsafe(
+    'CREATE INDEX IF NOT EXISTS "AuditLog_entity_entityId_idx" ON "AuditLog"("entity", "entityId")',
+  );
+  await database.$executeRawUnsafe(
+    'CREATE INDEX IF NOT EXISTS "AuditLog_createdAt_idx" ON "AuditLog"("createdAt")',
+  );
+
+  // Normalize legacy duplicate TokenStatus values (#10)
+  await database.$executeRawUnsafe(
+    `UPDATE "Token" SET "status" = 'DONE' WHERE "status" = 'COMPLETED'`,
+  );
+  await database.$executeRawUnsafe(
+    `UPDATE "Token" SET "status" = 'IN_PROGRESS' WHERE "status" = 'IN_CONSULTATION'`,
+  );
+
+  // Structured vitals & prescription items (#9)
+  await database.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "TokenVitals" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "tokenId" TEXT NOT NULL UNIQUE,
+      "bpSystolic" INTEGER,
+      "bpDiastolic" INTEGER,
+      "temperature" REAL,
+      "pulse" INTEGER,
+      "spo2" INTEGER,
+      "weightKg" REAL,
+      "respiratoryRate" INTEGER,
+      "bloodSugar" REAL,
+      "recordedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" DATETIME NOT NULL,
+      FOREIGN KEY ("tokenId") REFERENCES "Token"("id") ON DELETE CASCADE
+    )
+  `);
+  await database.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "TokenVitals_bpSystolic_idx" ON "TokenVitals"("bpSystolic")');
+  await database.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "TokenVitals_temperature_idx" ON "TokenVitals"("temperature")');
+
+  await database.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "PrescriptionItem" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "prescriptionId" TEXT NOT NULL,
+      "medicineId" TEXT,
+      "name" TEXT NOT NULL,
+      "dosage" TEXT,
+      "frequency" TEXT,
+      "duration" TEXT,
+      "route" TEXT,
+      "instructions" TEXT,
+      "quantity" INTEGER,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY ("prescriptionId") REFERENCES "Prescription"("id") ON DELETE CASCADE
+    )
+  `);
+  await database.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "PrescriptionItem_prescriptionId_idx" ON "PrescriptionItem"("prescriptionId")');
+  await database.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "PrescriptionItem_name_idx" ON "PrescriptionItem"("name")');
 
   await database.$executeRawUnsafe(`
     CREATE TABLE IF NOT EXISTS "DoctorSchedule" (

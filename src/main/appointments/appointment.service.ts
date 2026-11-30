@@ -88,7 +88,8 @@ export async function listAppointments(date?: string) {
       : patientIds.length > 0
         ? { patientId: { in: patientIds } }
         : { id: '__none__' },
-    select: { id: true, tokenNumber: true, patientId: true, doctorId: true, date: true, consultationFee: true, feeDiscount: true },
+    select: { id: true, tokenNumber: true, patientId: true, doctorId: true, date: true, consultationFee: true, feeDiscount: true, status: true },
+    orderBy: { tokenNumber: 'asc' },
   });
 
   const tokenMap = new Map<string, { id: string; tokenNumber: number; feeType: string }>();
@@ -97,12 +98,18 @@ export async function listAppointments(date?: string) {
     const discount = Number((t as unknown as { feeDiscount?: number }).feeDiscount ?? 0);
     const isHalf = fee > 0 && discount > 0 && Math.abs(discount - fee / 2) <= 1;
     const tokenFeeType = fee === 0 || discount >= fee ? 'FREE' : isHalf ? 'HALF' : discount > 0 ? 'DISCOUNTED' : 'PAID';
-    tokenMap.set(`${t.patientId}_${t.doctorId}_${t.date}`, { id: t.id, tokenNumber: t.tokenNumber, feeType: tokenFeeType });
+    // A cancelled token stays in the table; keep it apart so the live visit shows its own number.
+    const tokenKey = `${t.patientId}_${t.doctorId}_${t.date}${t.status === 'CANCELLED' ? '_cancelled' : ''}`;
+    tokenMap.set(tokenKey, { id: t.id, tokenNumber: t.tokenNumber, feeType: tokenFeeType });
   }
 
   return appointments.map((a) => {
     const dateStr = a.startsAt.toLocaleDateString('en-CA');
-    const token = tokenMap.get(`${a.patientId}_${a.providerId}_${dateStr}`);
+    const dayKey = `${a.patientId}_${a.providerId}_${dateStr}`;
+    const token =
+      a.status === 'CANCELLED'
+        ? (tokenMap.get(`${dayKey}_cancelled`) ?? tokenMap.get(dayKey))
+        : (tokenMap.get(dayKey) ?? tokenMap.get(`${dayKey}_cancelled`));
     const resolvedFeeType = token?.feeType ?? (a as unknown as { feeType?: string }).feeType ?? 'PAID';
     const doctorObj = {
       id: a.provider.id,
@@ -166,7 +173,8 @@ export async function listAppointmentsByPatient(patientId: string) {
 
   const tokens = await db.token.findMany({
     where: { patientId },
-    select: { id: true, tokenNumber: true, patientId: true, doctorId: true, date: true, consultationFee: true },
+    select: { id: true, tokenNumber: true, patientId: true, doctorId: true, date: true, consultationFee: true, status: true },
+    orderBy: { tokenNumber: 'asc' },
   });
 
   const tokenMap = new Map<string, { id: string; tokenNumber: number; feeType: string }>();
@@ -175,12 +183,18 @@ export async function listAppointmentsByPatient(patientId: string) {
     const discount = Number((t as unknown as { feeDiscount?: number }).feeDiscount ?? 0);
     const isHalf = fee > 0 && discount > 0 && Math.abs(discount - fee / 2) <= 1;
     const tokenFeeType = fee === 0 || discount >= fee ? 'FREE' : isHalf ? 'HALF' : discount > 0 ? 'DISCOUNTED' : 'PAID';
-    tokenMap.set(`${t.patientId}_${t.doctorId}_${t.date}`, { id: t.id, tokenNumber: t.tokenNumber, feeType: tokenFeeType });
+    // A cancelled token stays in the table; keep it apart so the live visit shows its own number.
+    const tokenKey = `${t.patientId}_${t.doctorId}_${t.date}${t.status === 'CANCELLED' ? '_cancelled' : ''}`;
+    tokenMap.set(tokenKey, { id: t.id, tokenNumber: t.tokenNumber, feeType: tokenFeeType });
   }
 
   return appointments.map((a) => {
     const dateStr = a.startsAt.toLocaleDateString('en-CA');
-    const token = tokenMap.get(`${a.patientId}_${a.providerId}_${dateStr}`);
+    const dayKey = `${a.patientId}_${a.providerId}_${dateStr}`;
+    const token =
+      a.status === 'CANCELLED'
+        ? (tokenMap.get(`${dayKey}_cancelled`) ?? tokenMap.get(dayKey))
+        : (tokenMap.get(dayKey) ?? tokenMap.get(`${dayKey}_cancelled`));
     const resolvedFeeType = token?.feeType ?? (a as unknown as { feeType?: string }).feeType ?? 'PAID';
     const doctorObj = {
       id: a.provider.id,
@@ -286,7 +300,7 @@ async function getAppointmentById(id: string) {
 
   const dateStr = a.startsAt.toLocaleDateString('en-CA');
   const token = await db.token.findFirst({
-    where: { patientId: a.patientId, doctorId: a.providerId, date: dateStr },
+    where: { patientId: a.patientId, doctorId: a.providerId, date: dateStr, ...(a.status === 'CANCELLED' ? {} : { status: { not: 'CANCELLED' } }) },
     select: { id: true, tokenNumber: true },
     orderBy: { tokenNumber: 'desc' },
   });

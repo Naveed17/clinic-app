@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { getPrisma } from '../database/client';
+import { todayPK } from '../utils/date';
 
 export interface DoctorListInput {
   page: number;
@@ -70,7 +71,7 @@ export async function getDoctor(id: string) {
     select: { ...doctorSelect, schedules: { orderBy: { dayOfWeek: 'asc' } } },
   });
   if (!doctor) return null;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayPK();
   const [totalAppointments, todayTokens] = await prisma.$transaction([
     prisma.appointment.count({ where: { providerId: id } }),
     prisma.token.count({ where: { doctorId: id, date: today } }),

@@ -1,3 +1,4 @@
+import './ipc-safe';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { app, BrowserWindow, shell, ipcMain, powerMonitor } from 'electron';

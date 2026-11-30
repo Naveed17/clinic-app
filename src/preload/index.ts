@@ -552,42 +552,42 @@ const api = {
     create: (input: unknown) =>
       call(
         () => request('/api/tokens', { method: 'POST', body: JSON.stringify(input) }),
-        'tokens:create', input,
+        'tokens:create', input, getAuthContext().token,
       ),
     updateStatus: (id: string, status: string) =>
       call(
         () => request(`/api/tokens/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
-        'tokens:update-status', id, status,
+        'tokens:update-status', id, status, getAuthContext().token,
       ),
     updatePriority: (id: string, priority: string) =>
       call(
         () => request(`/api/tokens/${id}/priority`, { method: 'PATCH', body: JSON.stringify({ priority }) }),
-        'tokens:update-priority', id, priority,
+        'tokens:update-priority', id, priority, getAuthContext().token,
       ),
     updateVitals: (id: string, vitals: unknown) =>
       call(
         () => request(`/api/tokens/${id}/vitals`, { method: 'PATCH', body: JSON.stringify({ vitals }) }),
-        'tokens:update-vitals', id, vitals,
+        'tokens:update-vitals', id, vitals, getAuthContext().token,
       ),
-    delete: (id: string) =>
+    delete: (id: string, reason?: string) =>
       call(
-        () => request(`/api/tokens/${id}`, { method: 'DELETE' }),
-        'tokens:delete', id,
+        () => request(`/api/tokens/${id}`, { method: 'DELETE', body: JSON.stringify({ reason }) }),
+        'tokens:delete', id, reason, getAuthContext().token,
       ),
     collectFee: (id: string, amount?: number) =>
       call(
         () => request(`/api/tokens/${id}/collect-fee`, { method: 'POST', body: JSON.stringify({ amount }) }),
-        'tokens:collect-fee', id, amount,
+        'tokens:collect-fee', id, amount, getAuthContext().token,
       ),
-    refundFee: (id: string, amount?: number) =>
+    refundFee: (id: string, amount?: number, reason?: string) =>
       call(
-        () => request(`/api/tokens/${id}/refund-fee`, { method: 'POST', body: JSON.stringify({ amount }) }),
-        'tokens:refund-fee', id, amount,
+        () => request(`/api/tokens/${id}/refund-fee`, { method: 'POST', body: JSON.stringify({ amount, reason }) }),
+        'tokens:refund-fee', id, amount, reason, getAuthContext().token,
       ),
     upsertPrescription: (tokenId: string, input: unknown) =>
       call(
         () => request(`/api/tokens/${tokenId}/prescription`, { method: 'PUT', body: JSON.stringify(input) }),
-        'tokens:upsert-prescription', tokenId, input,
+        'tokens:upsert-prescription', tokenId, input, getAuthContext().token,
       ),
   },
   lab: {
@@ -620,6 +620,21 @@ const api = {
       call(
         () => request(`/api/lab/${id}/result`, { method: 'PATCH', body: JSON.stringify({ result }) }),
         'lab:save-result', id, result,
+      ),
+    /** Test price list (DB) and lab income (CareFlow issue 14). */
+    catalog: (includeInactive?: boolean) =>
+      call(() => request(`/api/lab/catalog${includeInactive ? '?includeInactive=true' : ''}`), 'lab:catalog', includeInactive),
+    saveCatalog: (input: unknown) =>
+      call(
+        () => request('/api/lab/catalog', { method: 'POST', body: JSON.stringify(input) }),
+        'lab:catalog-save', input, getAuthContext().token,
+      ),
+    deleteCatalog: (id: string) =>
+      call(() => request(`/api/lab/catalog/${encodeURIComponent(id)}`, { method: 'DELETE' }), 'lab:catalog-delete', id, getAuthContext().token),
+    income: (dateFrom?: string, dateTo?: string) =>
+      call(
+        () => request(`/api/lab/income?dateFrom=${encodeURIComponent(dateFrom ?? '')}&dateTo=${encodeURIComponent(dateTo ?? '')}`),
+        'lab:income', dateFrom, dateTo, getAuthContext().token,
       ),
   },
   chat: {
@@ -923,6 +938,14 @@ const api = {
       const listener = () => handler();
       ipcRenderer.on('app:system-resumed', listener);
       return () => ipcRenderer.removeListener('app:system-resumed', listener);
+    },
+    /** Sync gave a token / MR number a new value (the patient's slip shows the old one). */
+    onSyncRenumber: (
+      handler: (info: { entity: 'Token' | 'Patient'; id: string; date?: string; oldNumber: string | number; newNumber: string | number }) => void,
+    ) => {
+      const listener = (_e: unknown, info: Parameters<typeof handler>[0]) => handler(info);
+      ipcRenderer.on('sync:renumber-warning', listener);
+      return () => ipcRenderer.removeListener('sync:renumber-warning', listener);
     },
   },
   license: {

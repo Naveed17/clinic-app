@@ -29,9 +29,16 @@ function RealtimeBootstrap({ children }: PropsWithChildren): React.JSX.Element {
       void queryClient.invalidateQueries();
       void window.clinic?.realtime?.connect?.();
     });
+    // Sync renumbered a token / MR number: tell the counter so the patient gets a new slip.
+    const offRenumber = window.clinic.settings?.onSyncRenumber?.((info) => {
+      const what = info.entity === 'Token' ? `Token #${info.oldNumber}${info.date ? ` (${info.date})` : ''}` : `MR ${info.oldNumber}`;
+      showAppToast({ type: 'error', message: `Sync changed ${what} to ${info.entity === 'Token' ? '#' : 'MR '}${info.newNumber}. Give the patient a new slip.` });
+      void queryClient.invalidateQueries();
+    });
     return () => {
       offLan?.();
       offResume?.();
+      offRenumber?.();
     };
   }, [queryClient]);
 

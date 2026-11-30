@@ -77,11 +77,11 @@ export function AdminDashboard(): React.JSX.Element {
     for (let i = 6; i >= 0; i--) {
       const d = new Date(now);
       d.setDate(d.getDate() - i);
-      const dateStr = d.toISOString().slice(0, 10);
+      const dateStr = d.toLocaleDateString('en-CA');
       const dayLabel = d.toLocaleDateString('en-US', { weekday: 'short' });
 
       const rev = (invoices.data ?? []).reduce((acc, inv) => {
-        const invDate = inv.createdAt ? new Date(inv.createdAt).toISOString().slice(0, 10) : '';
+        const invDate = inv.createdAt ? new Date(inv.createdAt).toLocaleDateString('en-CA') : '';
         if (invDate === dateStr && inv.status === 'PAID') {
           return acc + (Number(inv.total) || 0);
         }
@@ -89,7 +89,7 @@ export function AdminDashboard(): React.JSX.Element {
       }, 0);
 
       const appts = (appointments.data ?? []).filter((a) => {
-        const aDate = a.startsAt ? new Date(a.startsAt).toISOString().slice(0, 10) : '';
+        const aDate = a.startsAt ? new Date(a.startsAt).toLocaleDateString('en-CA') : '';
         return aDate === dateStr;
       }).length;
 
@@ -705,7 +705,7 @@ const statusConfig: Record<string, { label: string; color: 'warning' | 'primary'
   SKIPPED: { label: 'Skipped', color: 'default' },
 };
 
-function todayStr() { return new Date().toISOString().slice(0, 10); }
+function todayStr() { return new Date().toLocaleDateString('en-CA'); }
 
 {/* Token Queue Panel */ }
 function TokenQueuePanel(): React.JSX.Element {

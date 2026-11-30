@@ -32,7 +32,7 @@ import type { Doctor } from '@/types/doctor';
 import type { Patient } from '@/types/patient';
 
 function todayStr(): string {
-  return new Date().toISOString().slice(0, 10);
+  return new Date().toLocaleDateString('en-CA');
 }
 
 function formatVisitDate(date: string): string {

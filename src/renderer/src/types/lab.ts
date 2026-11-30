@@ -20,3 +20,24 @@ export interface LabOrder {
   patientPhone?: string | null;
   patientBloodGroup?: string | null;
 }
+
+/** Test in the clinic's price list (DB "LabTest"). */
+export interface LabCatalogItem {
+  id: string;
+  key: string;
+  name: string;
+  category?: string | null;
+  price: number | string;
+  specimen?: string | null;
+  isActive: boolean;
+}
+
+export interface LabIncomeReport {
+  dateFrom: string;
+  dateTo: string;
+  totalOrders: number;
+  completedOrders: number;
+  pendingOrders: number;
+  totalIncome: number;
+  byTest: { test: string; count: number; totalIncome: number }[];
+}

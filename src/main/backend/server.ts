@@ -43,6 +43,17 @@ async function listen(httpServer: HttpServer, port: number, host: string): Promi
 
 import { getSettings } from '../config/settings';
 
+const ALLOWED_ORIGIN_RE =
+  /^(file:\/\/|app:\/\/|null$|https?:\/\/(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?$)/i;
+
+function corsOriginCheck(origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void): void {
+  if (!origin || ALLOWED_ORIGIN_RE.test(origin)) {
+    callback(null, true);
+  } else {
+    callback(new Error(`Origin ${origin} not allowed by CareFlow CORS policy`));
+  }
+}
+
 export async function startBackendServer(port = Number(process.env.CLINIC_API_PORT ?? 0)): Promise<BackendServer> {
   const settings = getSettings();
   const isLanServer = settings.serverMode === 'lan-server';
@@ -51,10 +62,10 @@ export async function startBackendServer(port = Number(process.env.CLINIC_API_PO
   const app = express();
   const httpServer = createServer(app);
   const io = new SocketIOServer(httpServer, {
-    cors: { origin: true, credentials: true },
+    cors: { origin: corsOriginCheck, credentials: true },
   });
 
-  app.use(cors({ origin: true, credentials: true }));
+  app.use(cors({ origin: corsOriginCheck, credentials: true }));
   app.use(express.json({ limit: '250mb' }));
   app.use(express.urlencoded({ limit: '250mb', extended: true }));
   app.get('/health', (_req, res) => {

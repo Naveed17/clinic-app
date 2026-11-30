@@ -1,3 +1,4 @@
+import type { LabCatalogItem, LabIncomeReport } from './lab';
 import type { Token, TokenInput, TokenPerson } from './token';
 import type { Patient, PatientInput, PatientListInput } from './patient';
 import type { Appointment, AppointmentInput, AppointmentPerson } from './appointment';
@@ -69,9 +70,9 @@ declare global {
         updateStatus: (id: string, status: string) => Promise<Token>;
         updatePriority: (id: string, priority: string) => Promise<Token>;
         updateVitals: (id: string, vitals: unknown) => Promise<Token>;
-        refundFee: (id: string, amount?: number) => Promise<Token>;
+        refundFee: (id: string, amount?: number, reason?: string) => Promise<Token>;
         collectFee: (id: string, amount?: number) => Promise<Token>;
-        delete: (id: string) => Promise<void>;
+        delete: (id: string, reason?: string) => Promise<{ ok: boolean; refunded?: number } | void>;
       };
       appointments: {
         list: () => Promise<Appointment[]>;
@@ -232,6 +233,9 @@ declare global {
         onServerFound: (handler: (server: { ip: string; port: number; name: string }) => void) => () => void;
         onLanReconnected: (handler: (url: string) => void) => () => void;
         onSystemResumed: (handler: () => void) => () => void;
+        onSyncRenumber: (
+          handler: (info: { entity: 'Token' | 'Patient'; id: string; date?: string; oldNumber: string | number; newNumber: string | number }) => void,
+        ) => () => void;
       };
       backup: {
         create: () => Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }>;
@@ -338,6 +342,10 @@ declare global {
         create: (input: { patientId: string; orderedById: string; test: string; tokenId?: string; notes?: string }) => Promise<LabOrder>;
         updateStatus: (id: string, status: string) => Promise<LabOrder>;
         saveResult: (id: string, result: string) => Promise<LabOrder>;
+        catalog: (includeInactive?: boolean) => Promise<LabCatalogItem[]>;
+        saveCatalog: (input: { id?: string; key: string; name: string; price: number; specimen?: string | null; isActive?: boolean }) => Promise<LabCatalogItem>;
+        deleteCatalog: (id: string) => Promise<{ ok: boolean } | void>;
+        income: (dateFrom?: string, dateTo?: string) => Promise<LabIncomeReport>;
       };
       update: {
         check: () => Promise<'available' | 'latest' | 'error' | { error?: string }>;

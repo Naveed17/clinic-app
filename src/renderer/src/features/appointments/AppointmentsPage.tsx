@@ -114,7 +114,7 @@ const empty: FormValues = {
   patientId: '',
   providerId: '',
   tokenId: '',
-  date: new Date().toISOString().slice(0, 10),
+  date: new Date().toLocaleDateString('en-CA'),
   time: new Date().toTimeString().slice(0, 5),
   duration: 15,
   reason: '',

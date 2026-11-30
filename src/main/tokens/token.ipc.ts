@@ -21,6 +21,7 @@ import {
   countPriorVisitsThisWeek,
 } from './token.service';
 import { emitNotification, emitDataChange } from '../backend/realtime';
+import { ipcActor, TOKEN_ROLES } from '../auth/ipc-guard';
 
 export function registerTokenIpc(io?: SocketIOServer): void {
   ipcMain.handle('tokens:get-for-patient', (_, patientId: string, date: string, doctorId?: string) =>
@@ -39,8 +40,9 @@ export function registerTokenIpc(io?: SocketIOServer): void {
   ipcMain.handle('tokens:week-visits', (_, patientId: string, doctorId: string, date: string) =>
     countPriorVisitsThisWeek(patientId, doctorId, date),
   );
-  ipcMain.handle('tokens:create', async (_, input) => {
-    const token = await createToken(input);
+  ipcMain.handle('tokens:create', async (_, input, authToken?: string) => {
+    const actor = await ipcActor(authToken, TOKEN_ROLES.deskStaff);
+    const token = await createToken(input, actor);
     if (io) {
       const patientName = [token.patient.firstName, token.patient.lastName].filter(Boolean).join(' ').trim();
       const doctorName = token.doctor
@@ -62,23 +64,34 @@ export function registerTokenIpc(io?: SocketIOServer): void {
     }
     return token;
   });
-  ipcMain.handle('tokens:update-status', (_, id: string, status: string) =>
-    updateTokenStatus(id, status)
-  );
-  ipcMain.handle('tokens:update-priority', (_, id: string, priority: string) =>
-    updateTokenPriority(id, priority)
-  );
-  ipcMain.handle('tokens:update-vitals', (_, id: string, vitals: unknown) =>
-    updateTokenVitals(id, vitals)
-  );
-  ipcMain.handle('tokens:delete', (_, id: string) => deleteToken(id));
-  ipcMain.handle('tokens:refund-fee', (_, id: string, amount?: number) => refundTokenFee(id, amount));
-  ipcMain.handle('tokens:collect-fee', async (_, id: string, amount?: number) => {
-    const token = await collectTokenFee(id, amount);
+  ipcMain.handle('tokens:update-status', async (_, id: string, status: string, authToken?: string) => {
+    await ipcActor(authToken, TOKEN_ROLES.deskStaff);
+    return updateTokenStatus(id, status);
+  });
+  ipcMain.handle('tokens:update-priority', async (_, id: string, priority: string, authToken?: string) => {
+    await ipcActor(authToken, TOKEN_ROLES.deskStaff);
+    return updateTokenPriority(id, priority);
+  });
+  ipcMain.handle('tokens:update-vitals', async (_, id: string, vitals: unknown, authToken?: string) => {
+    await ipcActor(authToken, TOKEN_ROLES.deskStaff);
+    return updateTokenVitals(id, vitals);
+  });
+  ipcMain.handle('tokens:delete', async (_, id: string, reason?: string, authToken?: string) => {
+    const actor = await ipcActor(authToken, TOKEN_ROLES.cashStaff);
+    return deleteToken(id, reason, actor);
+  });
+  ipcMain.handle('tokens:refund-fee', async (_, id: string, amount?: number, reason?: string, authToken?: string) => {
+    const actor = await ipcActor(authToken, TOKEN_ROLES.cashStaff);
+    return refundTokenFee(id, amount, reason, actor);
+  });
+  ipcMain.handle('tokens:collect-fee', async (_, id: string, amount?: number, authToken?: string) => {
+    const actor = await ipcActor(authToken, TOKEN_ROLES.cashStaff);
+    const token = await collectTokenFee(id, amount, actor);
     if (io) emitDataChange(io, 'token', 'updated');
     return token;
   });
-  ipcMain.handle('tokens:upsert-prescription', async (_, tokenId: string, input) => {
+  ipcMain.handle('tokens:upsert-prescription', async (_, tokenId: string, input, authToken?: string) => {
+    await ipcActor(authToken, TOKEN_ROLES.prescribers);
     const result = await upsertPrescription(tokenId, input);
     if (io) {
       const db = getPrisma();

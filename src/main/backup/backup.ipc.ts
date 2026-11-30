@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import AdmZip from 'adm-zip';
 import { disconnectPrisma, resetPrismaConnection, getPrisma } from '../database/client';
+import { todayPK } from '../utils/date';
 import { getDocumentsRoot, resolveDocPath, toStoredDocPath } from './docs-paths';
 import { isOnlineDatabaseMode } from '../config/settings';
 import { resetCloudPullCursor } from '../sync/sync.service';
@@ -78,7 +79,7 @@ export function registerBackupIpc(): void {
   ipcMain.removeHandler('backup:cloud-delete');
 
   ipcMain.handle('backup:create', async () => {
-    const stamp = new Date().toISOString().slice(0, 10);
+    const stamp = todayPK();
     const { filePath, canceled } = await dialog.showSaveDialog({
       title: 'Save Clinic Backup (ZIP)',
       defaultPath: join(app.getPath('documents'), `careflow-backup-${stamp}.zip`),

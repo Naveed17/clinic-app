@@ -57,9 +57,7 @@ enum TokenStatus {
   WAITING
   CALLED
   IN_PROGRESS
-  IN_CONSULTATION
   DONE
-  COMPLETED
   SKIPPED
   ON_HOLD
   CANCELLED
@@ -160,6 +158,7 @@ model Patient {
   bloodGroup            String?
   allergies             String?
   chronicConditions     String?
+  notes                 String?
   primaryDoctorId       String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
@@ -238,15 +237,23 @@ model Token {
   vitals      String?
   notes       String?
   reason      String?
-  consultationFee Decimal    @default(0)
-  feeDiscount     Decimal    @default(0)
-  feeRefunded     Decimal    @default(0)
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  consultationFee Decimal     @default(0)
+  feeDiscount     Decimal     @default(0)
+  feeRefunded     Decimal     @default(0)
+  feePaid         Decimal?
+  feeCollected    Decimal     @default(0)
+  feeCollectedAt  DateTime?
+  cancelledAt     DateTime?
+  cancelledBy     String?
+  cancelledReason String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
 
-  patient   Patient    @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  doctor    User       @relation(fields: [doctorId], references: [id], onDelete: Restrict)
-  labOrders LabOrder[]
+  patient          Patient       @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor           User          @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  labOrders        LabOrder[]
+  prescription     Prescription?
+  structuredVitals TokenVitals?
 
   @@unique([date, tokenNumber, doctorId])
   @@index([date, doctorId])
@@ -328,6 +335,8 @@ model LabOrder {
   orderedById String
   tokenId     String?
   test        String
+  testId      String?
+  price       Decimal        @default(0)
   status      LabOrderStatus @default(PENDING)
   result      String?
   notes       String?
@@ -335,10 +344,11 @@ model LabOrder {
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
 
-  patient   Patient     @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  orderedBy User        @relation(fields: [orderedById], references: [id], onDelete: Restrict)
-  token     Token?      @relation(fields: [tokenId], references: [id], onDelete: SetNull)
+  patient   Patient          @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  orderedBy User             @relation(fields: [orderedById], references: [id], onDelete: Restrict)
+  token     Token?           @relation(fields: [tokenId], references: [id], onDelete: SetNull)
   reports   LabReport[]
+  results   LabOrderResult[]
 
   @@index([patientId])
   @@index([orderedById])
@@ -405,4 +415,184 @@ model MedicineBatch {
   @@unique([medicineId, batchNumber])
   @@index([expiryDate])
   @@index([quantity])
+}
+
+model MedicineCategory {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ==========================================
+// PRESCRIPTIONS & STRUCTURED VITALS
+// ==========================================
+
+model Prescription {
+  id          String   @id @default(uuid())
+  tokenId     String   @unique
+  patientId   String
+  doctorId    String
+  diagnosis   String?
+  medicines   String?  // Legacy JSON backup
+  tests       String?  // Legacy JSON backup
+  advice      String?
+  thumbnail   String?
+  dispensed   Boolean  @default(false)
+  dispensedAt DateTime?
+  dispensedBy String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  token Token              @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  items PrescriptionItem[]
+
+  @@index([patientId])
+  @@index([doctorId])
+}
+
+model PrescriptionItem {
+  id             String   @id @default(uuid())
+  prescriptionId String
+  medicineId     String?
+  name           String
+  dosage         String?
+  frequency      String?
+  duration       String?
+  route          String?
+  instructions   String?
+  quantity       Int?
+  createdAt      DateTime @default(now())
+
+  prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+
+  @@index([prescriptionId])
+  @@index([name])
+}
+
+model TokenVitals {
+  id              String   @id @default(uuid())
+  tokenId         String   @unique
+  bpSystolic      Int?
+  bpDiastolic     Int?
+  temperature     Float?
+  pulse           Int?
+  spo2            Int?
+  weightKg        Float?
+  respiratoryRate Int?
+  bloodSugar      Float?
+  recordedAt      DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  token Token @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+
+  @@index([bpSystolic])
+  @@index([temperature])
+}
+
+// ==========================================
+// LAB CATALOG & STRUCTURED RESULTS
+// ==========================================
+
+model LabTest {
+  id             String   @id @default(uuid())
+  key            String   @unique
+  name           String
+  category       String?
+  price          Decimal  @default(0)
+  specimen       String?
+  method         String?
+  parametersJson String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([name])
+  @@index([isActive])
+}
+
+model LabOrderResult {
+  id           String   @id @default(uuid())
+  labOrderId   String
+  paramId      String
+  paramName    String
+  value        String
+  numericValue Float?
+  unit         String?
+  rangeLow     Float?
+  rangeHigh    Float?
+  flag         String   @default("NORMAL") // NORMAL | HIGH | LOW | ABNORMAL
+  createdAt    DateTime @default(now())
+
+  labOrder LabOrder @relation(fields: [labOrderId], references: [id], onDelete: Cascade)
+
+  @@index([labOrderId])
+  @@index([flag])
+}
+
+// ==========================================
+// CHAT, CASH LEDGER, AUDIT & SYSTEM TABLES
+// ==========================================
+
+model ChatMessage {
+  id             String   @id @default(uuid())
+  senderId       String
+  recipientId    String?
+  content        String?
+  audioData      String?
+  audioDuration  Int?
+  replyToId      String?
+  isRead         Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([senderId, recipientId])
+  @@index([createdAt])
+}
+
+model CashTransaction {
+  id        String   @id @default(uuid())
+  tokenId   String?
+  invoiceId String?
+  type      String   // COLLECTION | REFUND
+  amount    Decimal  @default(0)
+  method    String   @default("CASH")
+  reason    String?
+  userId    String?
+  userName  String?
+  createdAt DateTime @default(now())
+
+  @@index([tokenId])
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  action    String
+  entity    String
+  entityId  String
+  userId    String?
+  userName  String?
+  details   String?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
+
+model AppSequence {
+  name    String @id
+  nextVal Int    @default(1)
+
+  @@map("_AppSequence")
+}
+
+model DeletedRecord {
+  id        String   @id @default(uuid())
+  tableName String
+  recordId  String
+  deletedAt DateTime @default(now())
+
+  @@index([deletedAt])
+  @@map("_DeletedRecord")
 }

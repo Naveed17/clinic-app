@@ -186,9 +186,10 @@ function sortByTokenDesc(a: Appointment, b: Appointment): number {
 }
 
 function withDayToken(appt: Appointment, dayTokens: Token[]): Appointment {
-  const match = dayTokens.find(
-    (t) => t.patientId === appt.patientId && t.doctorId === appt.providerId,
-  );
+  // Latest live token (a cancelled one stays in the list but is not the visit).
+  const match = dayTokens
+    .filter((t) => t.patientId === appt.patientId && t.doctorId === appt.providerId && t.status !== 'CANCELLED')
+    .sort((a, b) => b.tokenNumber - a.tokenNumber)[0];
   if (!match) return appt;
   return { ...appt, tokenNumber: match.tokenNumber };
 }

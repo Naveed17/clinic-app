@@ -322,7 +322,7 @@ export function registerDocumentsIpc(): void {
 
     const [token, appointment] = await Promise.all([
       prisma.token.findFirst({
-        where: { patientId: doc.patientId },
+        where: { patientId: doc.patientId, status: { not: 'CANCELLED' } },
         orderBy: { createdAt: 'desc' },
         include: { doctor: doctorInclude },
       }),

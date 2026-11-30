@@ -1,5 +1,7 @@
 import { existsSync, unlinkSync } from 'node:fs';
+import { BrowserWindow } from 'electron';
 import { getPrisma } from '../database/client';
+import { recordAuditLog } from '../utils/audit';
 import { queueFailedRow, retryQueuedRows } from './sync-retry';
 import { resolveDocPath } from '../backup/docs-paths';
 import {
@@ -243,8 +245,25 @@ async function renumberOnConflict(db: Db, table: SyncTableName, row: Record<stri
         String(row.id),
       );
       if (clash.length) {
-        row.mrNumber = await nextFreeMrNumber(db);
+        const oldMr = String(row.mrNumber);
+        const newMr = await nextFreeMrNumber(db);
+        row.mrNumber = newMr;
         row.updatedAt = Date.now();
+        console.warn(`[SyncEngine] MR number conflict during sync: ${oldMr} -> ${newMr} (Patient ${String(row.id)})`);
+        void recordAuditLog({
+          action: 'SYNC_MR_RENUMBERED',
+          entity: 'Patient',
+          entityId: String(row.id),
+          details: { oldMr, newMr },
+        });
+        BrowserWindow.getAllWindows().forEach((win) => {
+          win.webContents.send('sync:renumber-warning', {
+            entity: 'Patient',
+            id: String(row.id),
+            oldNumber: oldMr,
+            newNumber: newMr,
+          });
+        });
       }
     } else if (table === 'Token' && row.date && row.tokenNumber != null && row.doctorId) {
       const clash = await db.$queryRawUnsafe<Array<{ id: string }>>(
@@ -255,13 +274,31 @@ async function renumberOnConflict(db: Db, table: SyncTableName, row: Record<stri
         String(row.id),
       );
       if (clash.length) {
+        const oldToken = Number(row.tokenNumber);
         const next = await db.$queryRawUnsafe<Array<{ n: number | bigint }>>(
           `SELECT COALESCE(MAX("tokenNumber"), 0) + 1 AS n FROM "Token" WHERE "date" = ? AND "doctorId" = ?`,
           String(row.date),
           String(row.doctorId),
         );
-        row.tokenNumber = Number(next?.[0]?.n ?? 1);
+        const newToken = Number(next?.[0]?.n ?? 1);
+        row.tokenNumber = newToken;
         row.updatedAt = Date.now();
+        console.warn(`[SyncEngine] Token number conflict during sync: #${oldToken} -> #${newToken} (Date ${String(row.date)})`);
+        void recordAuditLog({
+          action: 'SYNC_TOKEN_RENUMBERED',
+          entity: 'Token',
+          entityId: String(row.id),
+          details: { date: String(row.date), oldToken, newToken },
+        });
+        BrowserWindow.getAllWindows().forEach((win) => {
+          win.webContents.send('sync:renumber-warning', {
+            entity: 'Token',
+            id: String(row.id),
+            date: String(row.date),
+            oldNumber: oldToken,
+            newNumber: newToken,
+          });
+        });
       }
     }
   } catch (err) {

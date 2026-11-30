@@ -1,8 +1,9 @@
+import { ipcActor } from '../auth/ipc-guard';
 import { ipcMain } from 'electron';
 import type { Server as SocketIOServer } from 'socket.io';
 import { isLicenseModuleEnabled } from '../license/license.ipc';
 import { emitDataChange, emitNotification } from '../backend/realtime';
-import { createLabOrder, getLabOrder, labPatients, listLabOrders, listLabOrdersByPatient, listLabOrdersByToken, saveLabResult, updateLabOrderStatus } from './lab.service';
+import { createLabOrder, getLabOrder, labPatients, listLabOrders, listLabOrdersByPatient, listLabOrdersByToken, saveLabResult, updateLabOrderStatus, deleteLabTest, getLabIncomeReport, listLabTests, upsertLabTest, type LabTestCatalogInput } from './lab.service';
 
 function assertLabAddon(): void {
   if (!isLicenseModuleEnabled('labDashboard')) {
@@ -75,6 +76,29 @@ export function registerLabIpc(io?: SocketIOServer): void {
     const order = await updateLabOrderStatus(id, status);
     notifyLabUpdated(io, 'updated');
     return order;
+  });
+  ipcMain.handle('lab:catalog', (_e, includeInactive?: boolean) => {
+    assertLabAddon();
+    return listLabTests(Boolean(includeInactive));
+  });
+  ipcMain.handle('lab:catalog-save', async (_e, input: LabTestCatalogInput, authToken?: string) => {
+    assertLabAddon();
+    await ipcActor(authToken, ['admin', 'lab_technician']);
+    const saved = await upsertLabTest(input);
+    notifyLabUpdated(io, 'updated');
+    return saved;
+  });
+  ipcMain.handle('lab:catalog-delete', async (_e, id: string, authToken?: string) => {
+    assertLabAddon();
+    await ipcActor(authToken, ['admin', 'lab_technician']);
+    await deleteLabTest(id);
+    notifyLabUpdated(io, 'updated');
+    return { ok: true };
+  });
+  ipcMain.handle('lab:income', async (_e, dateFrom?: string, dateTo?: string, authToken?: string) => {
+    assertLabAddon();
+    await ipcActor(authToken, ['admin', 'receptionist', 'lab_technician']);
+    return getLabIncomeReport(dateFrom, dateTo);
   });
   ipcMain.handle('lab:save-result', async (_e, id, result) => {
     assertLabAddon();

@@ -10,6 +10,7 @@ import {
   weekVisitFromDate,
 } from '../../shared/tokenFee';
 import { dateOfBirthToAge } from '../../shared/patientAge';
+import { recordAuditLog, recordCashTransaction, type ActorContext } from '../utils/audit';
 
 export interface TokenInput {
   patientId: string;
@@ -125,6 +126,9 @@ function mapTokenRecord(token: {
     consultationFee: mapTokenFee(token.consultationFee),
     feeDiscount: mapTokenFee(token.feeDiscount),
     feeRefunded: mapTokenFee(token.feeRefunded),
+    // Prisma Decimal objects cannot cross IPC; send plain numbers.
+    ...('feePaid' in token ? { feePaid: (token as { feePaid?: unknown }).feePaid == null ? null : mapTokenFee((token as { feePaid?: unknown }).feePaid) } : {}),
+    ...('feeCollected' in token ? { feeCollected: mapTokenFee((token as { feeCollected?: unknown }).feeCollected) } : {}),
     priority: (token.priority as string) || 'NORMAL',
     vitals: token.vitals
       ? typeof token.vitals === 'string'
@@ -406,7 +410,42 @@ async function hasBookedVisitOnDate(patientId: string, doctorId: string, dateStr
   return Boolean(found);
 }
 
-export async function createToken(input: TokenInput) {
+async function nextTokenNumber(date: string, doctorId: string): Promise<number> {
+  const db = getPrisma();
+  const seqName = `token:${date}:${doctorId}`;
+  return db.$transaction(async (tx) => {
+    const seqRows = await tx.$queryRawUnsafe<Array<{ nextVal: number }>>(
+      `SELECT "nextVal" FROM "_AppSequence" WHERE "name" = ? LIMIT 1`,
+      seqName,
+    );
+    // Tokens can also arrive by sync from another computer; never hand out a
+    // number at or below one already in the table.
+    const maxRows = await tx.$queryRawUnsafe<Array<{ maxNum: number | bigint | null }>>(
+      `SELECT COALESCE(MAX("tokenNumber"), 0) AS maxNum FROM "Token" WHERE "date" = ? AND "doctorId" = ?`,
+      date,
+      doctorId,
+    );
+    const fromTable = Number(maxRows[0]?.maxNum ?? 0) + 1;
+    const fromSeq = seqRows.length > 0 ? Number(seqRows[0].nextVal) : 0;
+    const nextNum = Math.max(fromSeq, fromTable);
+    if (seqRows.length > 0) {
+      await tx.$executeRawUnsafe(
+        `UPDATE "_AppSequence" SET "nextVal" = ? WHERE "name" = ?`,
+        nextNum + 1,
+        seqName,
+      );
+    } else {
+      await tx.$executeRawUnsafe(
+        `INSERT INTO "_AppSequence" ("name", "nextVal") VALUES (?, ?)`,
+        seqName,
+        nextNum + 1,
+      );
+    }
+    return nextNum;
+  });
+}
+
+export async function createToken(input: TokenInput, actor?: ActorContext) {
   const doctor = await getPrisma().user.findFirst({
     where: { id: input.doctorId, role: 'DOCTOR' },
     select: { id: true, isActive: true },
@@ -424,14 +463,20 @@ export async function createToken(input: TokenInput) {
   const consultationFee = await resolveConsultationFee(input.doctorId, input.consultationFee);
   const feeDiscount = clampFeeDiscount(input.feeDiscount, consultationFee);
 
+  const active = await getPrisma().token.findFirst({
+    where: { patientId: input.patientId, date: input.date, doctorId: input.doctorId, status: { in: ['CALLED', 'IN_PROGRESS'] } },
+    select: { id: true, tokenNumber: true },
+  });
+  if (active) {
+    throw new Error(
+      `This patient is already with the doctor on token #${String(active.tokenNumber).padStart(3, '0')}. Finish that visit before issuing a new token.`,
+    );
+  }
   const existing = await getPrisma().token.findFirst({
-    where: { patientId: input.patientId, date: input.date, doctorId: input.doctorId },
+    where: { patientId: input.patientId, date: input.date, doctorId: input.doctorId, status: 'WAITING' },
     include: tokenInclude,
   });
   if (existing) {
-    if (existing.status !== 'WAITING') {
-      return updateTokenStatus(existing.id, 'WAITING');
-    }
     const updated = await getPrisma().token.update({
       where: { id: existing.id },
       data: { consultationFee },
@@ -456,12 +501,7 @@ export async function createToken(input: TokenInput) {
   while (attempts < 5) {
     attempts++;
     try {
-      const nextRes = await getPrisma().$queryRawUnsafe<{ nextNum: number }[]>(
-        `SELECT COALESCE(MAX("tokenNumber"), 0) + 1 AS nextNum FROM "Token" WHERE "date" = ? AND "doctorId" = ?`,
-        input.date,
-        input.doctorId,
-      );
-      const tokenNumber = Number(nextRes[0]?.nextNum ?? 1);
+      const tokenNumber = await nextTokenNumber(input.date, input.doctorId);
 
       const token = await getPrisma().token.create({
         data: {
@@ -489,6 +529,7 @@ export async function createToken(input: TokenInput) {
           json,
           token.id,
         );
+        await syncStructuredVitals(token.id, input.vitals);
       }
       await getPrisma().$executeRawUnsafe(
         `UPDATE "Token" SET feeDiscount = ? WHERE id = ?`,
@@ -496,12 +537,24 @@ export async function createToken(input: TokenInput) {
         token.id,
       );
       // Unpaid / partly paid visit: remember what was received now (NULL = paid in full).
+      const payable = Math.max(0, mapTokenFee(consultationFee - feeDiscount));
+      let paidAtIssue = payable;
       if (input.feePaid !== undefined && input.feePaid !== null && Number.isFinite(Number(input.feePaid))) {
-        const payable = Math.max(0, mapTokenFee(consultationFee - feeDiscount));
         const paidNow = Math.min(Math.max(0, mapTokenFee(Number(input.feePaid))), payable);
+        paidAtIssue = paidNow;
         if (paidNow < payable - 0.009) {
           await getPrisma().$executeRawUnsafe(`UPDATE "Token" SET "feePaid" = ? WHERE id = ?`, paidNow, token.id);
         }
+      }
+      if (paidAtIssue > 0) {
+        await recordCashTransaction({
+          tokenId: token.id,
+          type: 'COLLECTION',
+          amount: paidAtIssue,
+          method: 'CASH',
+          reason: 'Token consultation fee',
+          actor,
+        });
       }
       const isHalf = consultationFee > 0 && feeDiscount > 0 && Math.abs(feeDiscount - consultationFee / 2) <= 1;
       const derivedFeeType = consultationFee === 0 || feeDiscount >= consultationFee ? 'FREE' : isHalf ? 'HALF' : feeDiscount > 0 ? 'DISCOUNTED' : 'PAID';
@@ -534,10 +587,18 @@ export async function createToken(input: TokenInput) {
   throw new Error('Could not allocate a unique token number. Please try again.');
 }
 
+export function normalizeTokenStatus(status: TokenStatus | string): TokenStatus {
+  const upper = String(status).toUpperCase();
+  if (upper === 'COMPLETED') return 'DONE';
+  if (upper === 'IN_CONSULTATION') return 'IN_PROGRESS';
+  return upper as TokenStatus;
+}
+
 export async function updateTokenStatus(id: string, status: TokenStatus | string) {
+  const normalized = normalizeTokenStatus(status);
   await getPrisma().$executeRawUnsafe(
     `UPDATE "Token" SET status = ?, updatedAt = ? WHERE id = ?`,
-    status,
+    normalized,
     Date.now(),
     id,
   );
@@ -571,6 +632,100 @@ export async function updateTokenPriority(id: string, priority: string) {
   return getTokenById(id);
 }
 
+async function syncStructuredVitals(tokenId: string, rawVitals: unknown): Promise<void> {
+  try {
+    const db = getPrisma();
+    const v =
+      typeof rawVitals === 'string'
+        ? (JSON.parse(rawVitals) as Record<string, unknown>)
+        : (rawVitals as Record<string, unknown> | null | undefined);
+    if (!v || typeof v !== 'object') return;
+
+    let bpSystolic: number | null = null;
+    let bpDiastolic: number | null = null;
+    const bpRaw = String(v.bp ?? '').trim();
+    if (bpRaw) {
+      const m = bpRaw.match(/^(\d{2,3})\s*[/-]\s*(\d{2,3})$/);
+      if (m) {
+        bpSystolic = Number(m[1]);
+        bpDiastolic = Number(m[2]);
+      }
+    }
+    const toNum = (val: unknown): number | null => {
+      if (val === undefined || val === null || val === '') return null;
+      const n = Number(val);
+      return Number.isFinite(n) ? n : null;
+    };
+    const temperature = toNum(v.temp ?? v.temperature);
+    const pulse = toNum(v.pulse);
+    const spo2 = toNum(v.spo2);
+    const weightKg = toNum(v.weight ?? v.weightKg);
+    const respiratoryRate = toNum(v.rr ?? v.respiratoryRate);
+    const bloodSugar = toNum(v.rbs ?? v.bloodSugar);
+    const now = Date.now();
+
+    await db.$executeRawUnsafe(
+      `INSERT INTO "TokenVitals" ("id", "tokenId", "bpSystolic", "bpDiastolic", "temperature", "pulse", "spo2", "weightKg", "respiratoryRate", "bloodSugar", "recordedAt", "updatedAt")
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT("tokenId") DO UPDATE SET
+         "bpSystolic" = excluded."bpSystolic",
+         "bpDiastolic" = excluded."bpDiastolic",
+         "temperature" = excluded."temperature",
+         "pulse" = excluded."pulse",
+         "spo2" = excluded."spo2",
+         "weightKg" = excluded."weightKg",
+         "respiratoryRate" = excluded."respiratoryRate",
+         "bloodSugar" = excluded."bloodSugar",
+         "updatedAt" = excluded."updatedAt"`,
+      randomUUID(),
+      tokenId,
+      bpSystolic,
+      bpDiastolic,
+      temperature,
+      pulse != null ? Math.round(pulse) : null,
+      spo2 != null ? Math.round(spo2) : null,
+      weightKg,
+      respiratoryRate != null ? Math.round(respiratoryRate) : null,
+      bloodSugar,
+      now,
+      now,
+    );
+  } catch (err) {
+    console.warn('[Vitals] Failed to sync structured vitals:', err);
+  }
+}
+
+async function syncPrescriptionItems(prescriptionId: string, medicines: unknown[]): Promise<void> {
+  try {
+    const db = getPrisma();
+    await db.$executeRawUnsafe(`DELETE FROM "PrescriptionItem" WHERE "prescriptionId" = ?`, prescriptionId);
+    const now = Date.now();
+    for (const raw of medicines) {
+      if (!raw || typeof raw !== 'object') continue;
+      const item = raw as Record<string, unknown>;
+      const name = String(item.name ?? item.medicine ?? '').trim();
+      if (!name) continue;
+      await db.$executeRawUnsafe(
+        `INSERT INTO "PrescriptionItem" ("id", "prescriptionId", "medicineId", "name", "dosage", "frequency", "duration", "route", "instructions", "quantity", "createdAt")
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        randomUUID(),
+        prescriptionId,
+        typeof item.medicineId === 'string' ? item.medicineId : null,
+        name,
+        item.dosage != null ? String(item.dosage) : null,
+        item.frequency != null ? String(item.frequency) : null,
+        item.duration != null ? String(item.duration) : null,
+        item.route != null ? String(item.route) : null,
+        item.instructions != null ? String(item.instructions) : null,
+        item.quantity != null && Number.isFinite(Number(item.quantity)) ? Math.round(Number(item.quantity)) : null,
+        now,
+      );
+    }
+  } catch (err) {
+    console.warn('[Prescription] Failed to sync structured prescription items:', err);
+  }
+}
+
 export async function updateTokenVitals(id: string, vitals: unknown) {
   const json = vitals ? JSON.stringify(vitals) : null;
   await getPrisma().$executeRawUnsafe(
@@ -579,6 +734,7 @@ export async function updateTokenVitals(id: string, vitals: unknown) {
     Date.now(),
     id,
   );
+  await syncStructuredVitals(id, vitals);
   if (vitals && typeof vitals === 'object' && 'weight' in (vitals as Record<string, unknown>)) {
     const rawWeight = (vitals as Record<string, unknown>).weight;
     const numWeight = Number(rawWeight);
@@ -682,6 +838,7 @@ export async function upsertPrescription(tokenId: string, input: PrescriptionInp
       );
     }
 
+    await syncPrescriptionItems(existing[0].id, Array.isArray(input.medicines) ? input.medicines : []);
     return existing[0].id;
   }
 
@@ -702,6 +859,7 @@ export async function upsertPrescription(tokenId: string, input: PrescriptionInp
     now,
   );
 
+  await syncPrescriptionItems(id, Array.isArray(input.medicines) ? input.medicines : []);
   return id;
 }
 
@@ -771,7 +929,7 @@ export async function getTokenForPatient(patientId: string, date: string, doctor
     JOIN "Patient" p ON p.id = t.patientId
     JOIN "User" u ON u.id = t.doctorId
     LEFT JOIN "Prescription" pr ON pr.tokenId = t.id
-    WHERE t.patientId = ? AND t.date = ? ${doctorFilter}
+    WHERE t.patientId = ? AND t.date = ? AND t.status <> 'CANCELLED' ${doctorFilter}
     ORDER BY t.tokenNumber DESC
     LIMIT 1
   `, ...params);
@@ -835,7 +993,12 @@ async function tokenFeeState(id: string): Promise<{ payable: number; paid: numbe
 }
 
 /** Collect an unpaid (or partly paid) consultation fee later. Defaults to the full amount due. */
-export async function collectTokenFee(id: string, amount?: number) {
+export async function collectTokenFee(
+  id: string,
+  amount?: number,
+  actor?: ActorContext,
+  method: string = 'CASH',
+) {
   const state = await tokenFeeState(id);
   if (!state) throw new Error('Token not found.');
   if (state.due <= 0) throw new Error('This consultation fee is already fully paid.');
@@ -851,10 +1014,31 @@ export async function collectTokenFee(id: string, amount?: number) {
     now,
     id,
   );
+  await recordCashTransaction({
+    tokenId: id,
+    type: 'COLLECTION',
+    amount: collect,
+    method,
+    reason: 'Due fee collection',
+    actor,
+  });
+  await recordAuditLog({
+    action: 'FEE_COLLECTED',
+    entity: 'Token',
+    entityId: id,
+    details: { amount: collect, method },
+    actor,
+  });
   return getTokenById(id);
 }
 
-export async function refundTokenFee(id: string, amount?: number) {
+export async function refundTokenFee(
+  id: string,
+  amount?: number,
+  reason?: string,
+  actor?: ActorContext,
+  method: string = 'CASH',
+) {
   const token = await getTokenById(id);
   if (!token) throw new Error('Token not found.');
   const remaining = tokenNetFee(token.consultationFee, token.feeDiscount, token.feeRefunded);
@@ -873,20 +1057,71 @@ export async function refundTokenFee(id: string, amount?: number) {
     Date.now(),
     id,
   );
+  await recordCashTransaction({
+    tokenId: id,
+    type: 'REFUND',
+    amount: refund,
+    method,
+    reason: reason?.trim() || 'Consultation fee refund',
+    actor,
+  });
+  await recordAuditLog({
+    action: 'FEE_REFUNDED',
+    entity: 'Token',
+    entityId: id,
+    details: { amount: refund, reason: reason?.trim() || null, method },
+    actor,
+  });
   return getTokenById(id);
 }
 
-export async function deleteToken(id: string) {
+export async function deleteToken(id: string, reason?: string, actor?: ActorContext) {
   const db = getPrisma();
-  const token = await db.token.findUnique({ where: { id }, select: { patientId: true, doctorId: true, date: true } });
-  if (!token) return { ok: true };
-  const dayStart = new Date(`${token.date}T00:00:00.000Z`);
-  const dayEnd   = new Date(`${token.date}T23:59:59.999Z`);
-  await db.appointment.deleteMany({
-    where: { patientId: token.patientId, providerId: token.doctorId, startsAt: { gte: dayStart, lte: dayEnd } },
+  const token = await db.token.findUnique({
+    where: { id },
+    select: { id: true, patientId: true, doctorId: true, date: true, tokenNumber: true, status: true },
   });
-  await db.$executeRawUnsafe(`DELETE FROM "Prescription" WHERE tokenId = ?`, id);
-  await db.$executeRawUnsafe(`UPDATE "LabOrder" SET tokenId = NULL WHERE tokenId = ?`, id);
-  await db.token.delete({ where: { id } });
-  return { ok: true };
+  if (!token) return { ok: true, refunded: 0 };
+  if (token.status === 'CANCELLED') return { ok: true, refunded: 0 };
+  // Cancelled tokens are left out of the income report, so the fee in hand goes
+  // back to the patient (owner's choice). "Pay later" with nothing paid refunds 0.
+  let refunded = 0;
+  const fee = await tokenFeeState(id);
+  if (fee && fee.paid > 0) {
+    await refundTokenFee(id, fee.paid, `Token cancelled: ${reason?.trim() || 'no reason'}`, actor);
+    refunded = fee.paid;
+  }
+  const { dayStart, dayEnd } = localDayBoundsFromDateStr(token.date);
+  await db.appointment.updateMany({
+    where: {
+      patientId: token.patientId,
+      providerId: token.doctorId,
+      startsAt: { gte: dayStart, lte: dayEnd },
+      status: { notIn: ['COMPLETED', 'CANCELLED'] },
+    },
+    data: { status: 'CANCELLED' },
+  });
+  const now = Date.now();
+  await db.$executeRawUnsafe(
+    `UPDATE "Token" SET "status" = 'CANCELLED', "cancelledAt" = ?, "cancelledBy" = ?, "cancelledReason" = ?, "updatedAt" = ? WHERE id = ?`,
+    now,
+    actor?.userName ?? actor?.userId ?? null,
+    reason?.trim() || 'Cancelled',
+    now,
+    id,
+  );
+  await recordAuditLog({
+    action: 'TOKEN_CANCELLED',
+    entity: 'Token',
+    entityId: id,
+    details: {
+      tokenNumber: token.tokenNumber,
+      date: token.date,
+      previousStatus: token.status,
+      reason: reason?.trim() || null,
+      refunded,
+    },
+    actor,
+  });
+  return { ok: true, refunded };
 }

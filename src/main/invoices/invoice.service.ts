@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { getPrisma } from '../database/client';
+import { todayPK } from '../utils/date';
 
 export interface InvoiceItemInput {
   description: string;
@@ -53,7 +54,7 @@ function toInvoiceData(input: InvoiceInput): Omit<Prisma.InvoiceUncheckedCreateI
   const total = Math.max(0, subtotal - discount);
   return {
     patientId: input.patientId,
-    invoiceNumber: `INV-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${randomUUID().slice(0, 6).toUpperCase()}`,
+    invoiceNumber: `INV-${todayPK().replaceAll('-', '')}-${randomUUID().slice(0, 6).toUpperCase()}`,
     subtotal,
     discount,
     total,

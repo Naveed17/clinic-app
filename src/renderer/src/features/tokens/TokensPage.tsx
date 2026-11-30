@@ -69,9 +69,7 @@ const statusConfig: Record<string, { label: string; color: 'warning' | 'primary'
   WAITING: { label: 'Waiting', color: 'warning' },
   IN_PROGRESS: { label: 'In Progress', color: 'primary' },
   DONE: { label: 'Done', color: 'success' },
-  COMPLETED: { label: 'Done', color: 'success' },
   CALLED: { label: 'Called', color: 'primary' },
-  IN_CONSULTATION: { label: 'In Progress', color: 'primary' },
   CANCELLED: { label: 'Cancelled', color: 'default' },
   SKIPPED: { label: 'Skipped', color: 'default' },
 };
@@ -305,10 +303,11 @@ function FeeRefundDialog({ token, onClose }: { token: Token; onClose: () => void
   const remaining = tokenNetFee(token.consultationFee, token.feeDiscount, token.feeRefunded);
   const charged = tokenNetFee(token.consultationFee, token.feeDiscount, 0);
   const [amount, setAmount] = useState(String(remaining));
+  const [reason, setReason] = useState('');
   const mutation = useMutation({
     mutationFn: () => {
       const n = parseFloat(amount);
-      return window.clinic.tokens.refundFee(token.id, Number.isFinite(n) ? n : remaining);
+      return window.clinic.tokens.refundFee(token.id, Number.isFinite(n) ? n : remaining, reason.trim());
     },
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['tokens'] });
@@ -347,13 +346,21 @@ function FeeRefundDialog({ token, onClose }: { token: Token; onClose: () => void
               input: { startAdornment: <InputAdornment position="start">Rs.</InputAdornment> },
             }}
           />
+          <TextField
+            label="Reason for refund"
+            fullWidth
+            required
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            helperText="Saved with the refund in the cash record."
+          />
         </Stack>
       </DialogContent>
       <DialogActions sx={dialogActionsSx}>
         <Button onClick={onClose} disabled={mutation.isPending} sx={dialogCancelBtnSx}>Cancel</Button>
         <SubmitButton
           loading={mutation.isPending}
-          disabled={remaining <= 0}
+          disabled={remaining <= 0 || reason.trim().length < 3}
           onClick={() => mutation.mutate()}
         >
           Refund Fee
@@ -998,6 +1005,7 @@ export function TokensPage(): React.JSX.Element {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [printToken, setPrintToken] = useState<Token | null>(null);
   const [deleteToken, setDeleteToken] = useState<Token | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
   const [refundToken, setRefundToken] = useState<Token | null>(null);
 
   const { data: tokens = [], isLoading, isFetching, isError } = useQuery<Token[]>({
@@ -1020,7 +1028,11 @@ export function TokensPage(): React.JSX.Element {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => window.clinic.tokens.delete(id),
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => window.clinic.tokens.delete(id, reason),
+    onSuccess: (res) => {
+      const refunded = Number((res as { refunded?: number } | undefined)?.refunded ?? 0);
+      if (refunded > 0) showAppToast({ type: 'success', message: `Token cancelled. Rs. ${refunded.toLocaleString('en-PK')} refunded — return it to the patient.` });
+    },
     onSettled: async () => {
       await qc.invalidateQueries({ queryKey: ['tokens'] });
       setDeleteToken(null);
@@ -1052,10 +1064,10 @@ export function TokensPage(): React.JSX.Element {
   }, [filtered.length]);
 
   const waiting = tokens.filter((t) => t.status === 'WAITING' || t.status === 'CALLED').length;
-  const done = tokens.filter((t) => t.status === 'DONE' || t.status === 'COMPLETED').length;
+  const done = tokens.filter((t) => t.status === 'DONE').length;
   const skipped = tokens.filter((t) => t.status === 'SKIPPED' || t.status === 'CANCELLED').length;
 
-  const currentToken = filtered.find((t) => t.status === 'WAITING' || t.status === 'CALLED' || t.status === 'IN_PROGRESS' || t.status === 'IN_CONSULTATION');
+  const currentToken = filtered.find((t) => t.status === 'WAITING' || t.status === 'CALLED' || t.status === 'IN_PROGRESS');
 
   const softCard = {
     borderRadius: '20px',
@@ -1396,7 +1408,7 @@ export function TokensPage(): React.JSX.Element {
                               <IconButton
                                 size="small"
                                 color="error"
-                                onClick={() => setDeleteToken(token)}
+                                onClick={() => { setDeleteReason(''); setDeleteToken(token); }}
                                 sx={{ borderRadius: 1 }}
                               >
                                 <DeleteOutlineIcon fontSize="small" />
@@ -1546,14 +1558,38 @@ export function TokensPage(): React.JSX.Element {
       )}
       {printToken && <TokenPrintPreview token={printToken} onClose={() => setPrintToken(null)} />}
       {refundToken && <FeeRefundDialog token={refundToken} onClose={() => setRefundToken(null)} />}
-      <ConfirmDialog
-        open={Boolean(deleteToken)}
-        title="Delete token?"
-        message={deleteToken ? `Delete token #${String(deleteToken.tokenNumber).padStart(3, '0')} for ${[deleteToken.patient.firstName, deleteToken.patient.lastName].filter(Boolean).join(' ')}?` : ''}
-        loading={deleteMutation.isPending}
-        onClose={() => setDeleteToken(null)}
-        onConfirm={() => deleteToken && deleteMutation.mutate(deleteToken.id)}
-      />
+      {deleteToken && (
+        <Dialog open onClose={() => setDeleteToken(null)} fullWidth maxWidth="xs" PaperProps={dialogPaperProps}>
+          <FormDialogTitle
+            title={`Cancel token #${String(deleteToken.tokenNumber).padStart(3, '0')}?`}
+            subtitle={`${[deleteToken.patient.firstName, deleteToken.patient.lastName].filter(Boolean).join(' ')}. The token stays in the list as Cancelled, with who and why. Any fee collected for it is refunded.`}
+          />
+          <DialogContent sx={dialogContentSx}>
+            <TextField
+              sx={{ mt: 1 }}
+              label="Reason"
+              fullWidth
+              required
+              autoFocus
+              value={deleteReason}
+              onChange={(e) => setDeleteReason(e.target.value)}
+            />
+          </DialogContent>
+          <DialogActions sx={dialogActionsSx}>
+            <Button onClick={() => setDeleteToken(null)} disabled={deleteMutation.isPending} sx={dialogCancelBtnSx}>
+              Back
+            </Button>
+            <SubmitButton
+              color="error"
+              loading={deleteMutation.isPending}
+              disabled={deleteReason.trim().length < 3}
+              onClick={() => deleteMutation.mutate({ id: deleteToken.id, reason: deleteReason.trim() })}
+            >
+              Cancel token
+            </SubmitButton>
+          </DialogActions>
+        </Dialog>
+      )}
     </>
   );
 }

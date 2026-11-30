@@ -1098,9 +1098,14 @@ export function ConsultationPage(): React.JSX.Element {
     const dateStr = new Date(appointment.startsAt).toLocaleDateString('en-CA');
     try {
       const tokens: Token[] = await window.clinic.tokens.list(dateStr);
-      const t = tokens.find(
-        (tok) => tok.patientId === appointment.patientId && tok.doctorId === appointment.providerId,
-      );
+      const t = tokens
+        .filter(
+          (tok) =>
+            tok.patientId === appointment.patientId &&
+            tok.doctorId === appointment.providerId &&
+            tok.status !== 'CANCELLED',
+        )
+        .sort((a, b) => b.tokenNumber - a.tokenNumber)[0];
       setCurrentToken(t ?? null);
     } catch {
       // ignore

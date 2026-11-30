@@ -73,8 +73,8 @@ declare global {
         weekVisits: (patientId: string, doctorId: string, date: string) => Promise<unknown>;
         create: (input: unknown) => Promise<unknown>;
         updateStatus: (id: string, status: string) => Promise<unknown>;
-        refundFee: (id: string, amount?: number) => Promise<unknown>;
-        delete: (id: string) => Promise<unknown>;
+        refundFee: (id: string, amount?: number, reason?: string) => Promise<unknown>;
+        delete: (id: string, reason?: string) => Promise<unknown>;
         upsertPrescription: (tokenId: string, input: unknown) => Promise<unknown>;
       };
       lab: {
@@ -271,6 +271,9 @@ declare global {
         onServerFound: (handler: (server: { ip: string; port: number; name: string }) => void) => () => void;
         onLanReconnected: (handler: (url: string) => void) => () => void;
         onSystemResumed: (handler: () => void) => () => void;
+        onSyncRenumber: (
+          handler: (info: { entity: 'Token' | 'Patient'; id: string; date?: string; oldNumber: string | number; newNumber: string | number }) => void,
+        ) => () => void;
       };
       auth: {
         login: (

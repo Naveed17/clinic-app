@@ -8,6 +8,7 @@ import { getLicenseRuntimeMeta } from '../license/license.ipc';
 import { getSettings, isOnlineDatabaseMode } from '../config/settings';
 import { copyDirRecursive, getClinicDbPath, writeBackupZip } from './backup-zip';
 import { disconnectPrisma, resetPrismaConnection, getPrisma } from '../database/client';
+import { formatDatePK } from '../utils/date';
 import { getDocumentsRoot, resolveDocPath, toStoredDocPath } from './docs-paths';
 import { resetCloudPullCursor } from '../sync/sync.service';
 
@@ -343,7 +344,7 @@ export async function checkAndPerformDailyCloudBackup(): Promise<void> {
   if (!status.licenseKey) return;
 
   const now = new Date();
-  const todayStr = now.toISOString().slice(0, 10);
+  const todayStr = formatDatePK(now);
 
   if (status.schedule === 'daily') {
     if (status.lastBackupAt && status.lastBackupAt.startsWith(todayStr)) {

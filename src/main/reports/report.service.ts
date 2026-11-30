@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { getPrisma } from '../database/client';
+import { formatDatePK } from '../utils/date';
 
 function atStartOfDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -150,7 +151,7 @@ export async function getOpdDailyReport(input: OpdReportInput = {}) {
           JOIN "Patient" p ON p.id = t.patientId
           JOIN "User" u ON u.id = t.doctorId
           LEFT JOIN "DoctorProfile" dp ON dp.userId = t.doctorId
-          WHERE t.date >= ? AND t.date <= ? AND t.doctorId = ?
+          WHERE t.date >= ? AND t.date <= ? AND t.doctorId = ? AND t.status <> 'CANCELLED'
           ORDER BY t.date DESC, t.tokenNumber DESC
           `,
           dateFrom,
@@ -170,7 +171,7 @@ export async function getOpdDailyReport(input: OpdReportInput = {}) {
           JOIN "Patient" p ON p.id = t.patientId
           JOIN "User" u ON u.id = t.doctorId
           LEFT JOIN "DoctorProfile" dp ON dp.userId = t.doctorId
-          WHERE t.date >= ? AND t.date <= ?
+          WHERE t.date >= ? AND t.date <= ? AND t.status <> 'CANCELLED'
           ORDER BY t.date DESC, t.tokenNumber DESC
           `,
           dateFrom,
@@ -188,7 +189,7 @@ export async function getOpdDailyReport(input: OpdReportInput = {}) {
 
   const apptFeeMap = new Map<string, string>();
   for (const appt of matchingAppointments) {
-    const dStr = appt.startsAt.toISOString().slice(0, 10);
+    const dStr = formatDatePK(appt.startsAt);
     const key = `${appt.patientId}_${appt.providerId}_${dStr}`;
     if (!apptFeeMap.has(key)) {
       apptFeeMap.set(key, appt.feeType || 'PAID');
