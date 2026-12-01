@@ -212,8 +212,17 @@ export function WaitingRoomPage(): React.JSX.Element {
     () => mine.filter((t) => t.status === 'ON_HOLD').sort((a, b) => a.tokenNumber - b.tokenNumber),
     [mine],
   );
-  const currentToken = waitingAll[0] ?? null;
-  const waitingRest = waitingAll.slice(1);
+  // The patient with the doctor (Start visit → IN_PROGRESS) stays "now serving"
+  // until the visit is done; otherwise the first in the waiting line.
+  const inChamber = useMemo(
+    () =>
+      mine
+        .filter((t) => t.status === 'IN_PROGRESS' || t.status === 'CALLED')
+        .sort((a, b) => a.tokenNumber - b.tokenNumber)[0] ?? null,
+    [mine],
+  );
+  const currentToken = inChamber ?? waitingAll[0] ?? null;
+  const waitingRest = inChamber ? waitingAll : waitingAll.slice(1);
   const [waitingLimit, setWaitingLimit] = useState(20);
 
   useEffect(() => {
@@ -295,6 +304,10 @@ export function WaitingRoomPage(): React.JSX.Element {
   const startVisitMutation = useMutation({
     mutationFn: async (token: Token) => {
       const appt = await ensureLinkedAppointment(token);
+      // Token shows "with the doctor" too, so reception can't issue a second one.
+      if (token.status === 'WAITING' || token.status === 'CALLED') {
+        await window.clinic.tokens.updateStatus(token.id, 'IN_PROGRESS');
+      }
       if (appt.status === 'CHECKED_IN') return appt;
       return appointmentsService.updateStatus(appt.id, 'CHECKED_IN');
     },
@@ -1344,7 +1357,7 @@ export function WaitingRoomPage(): React.JSX.Element {
               }}
             >
               <Box sx={{ minWidth: 0 }}>
-                <Typography variant="caption" sx={{ opacity: 0.85, fontWeight: 700 }}>Up next in chair</Typography>
+                <Typography variant="caption" sx={{ opacity: 0.85, fontWeight: 700 }}>{inChamber ? 'With the doctor' : 'Up next in chair'}</Typography>
                 <Typography fontWeight={800} fontSize={15} sx={{ mt: 0.15 }} noWrap>
                   {currentToken.patient.firstName} {currentToken.patient.lastName}
                 </Typography>

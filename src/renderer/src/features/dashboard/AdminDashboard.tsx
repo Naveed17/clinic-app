@@ -732,7 +732,7 @@ function TokenQueuePanel(): React.JSX.Element {
 
   const waiting = tokens.filter((t) => t.status === 'WAITING').length;
   const done = tokens.filter((t) => t.status === 'DONE').length;
-  const current = tokens.find((t) => t.status === 'WAITING');
+  const current = tokens.find((t) => t.status === 'IN_PROGRESS' || t.status === 'CALLED') ?? tokens.find((t) => t.status === 'WAITING');
 
   return (
     <Paper

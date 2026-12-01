@@ -768,7 +768,7 @@ export async function completeWaitingTokenForVisit(
       patientId,
       doctorId,
       date,
-      status: 'WAITING',
+      status: { in: ['WAITING', 'CALLED', 'IN_PROGRESS'] },
     },
     orderBy: { tokenNumber: 'desc' },
     select: { id: true },

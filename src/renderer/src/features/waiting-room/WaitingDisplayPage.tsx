@@ -86,8 +86,15 @@ export function WaitingDisplayPage({ onExit }: { onExit?: () => void }): React.J
     return filteredTokens.filter((t) => t.status === 'ON_HOLD');
   }, [filteredTokens]);
 
-  const currentToken = waitingTokens[0] ?? null;
-  const upcomingTokens = waitingTokens.slice(1);
+  const inChamber = useMemo(
+    () =>
+      filteredTokens
+        .filter((t) => t.status === 'IN_PROGRESS' || t.status === 'CALLED')
+        .sort((a, b) => a.tokenNumber - b.tokenNumber)[0] ?? null,
+    [filteredTokens],
+  );
+  const currentToken = inChamber ?? waitingTokens[0] ?? null;
+  const upcomingTokens = inChamber ? waitingTokens : waitingTokens.slice(1);
 
   // Auto-announce when now serving token changes
   useEffect(() => {
