@@ -347,12 +347,11 @@ function FeeRefundDialog({ token, onClose }: { token: Token; onClose: () => void
             }}
           />
           <TextField
-            label="Reason for refund"
+            label="Reason for refund (optional)"
             fullWidth
-            required
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            helperText="Saved with the refund in the cash record."
+            helperText="Saved with the refund in the cash record, if given."
           />
         </Stack>
       </DialogContent>
@@ -360,7 +359,7 @@ function FeeRefundDialog({ token, onClose }: { token: Token; onClose: () => void
         <Button onClick={onClose} disabled={mutation.isPending} sx={dialogCancelBtnSx}>Cancel</Button>
         <SubmitButton
           loading={mutation.isPending}
-          disabled={remaining <= 0 || reason.trim().length < 3}
+          disabled={remaining <= 0}
           onClick={() => mutation.mutate()}
         >
           Refund Fee
