@@ -289,7 +289,7 @@ app.whenReady().then(async () => {
     console.log('[CareFlow] PowerMonitor: System entering sleep mode. Flushing database checkpoint...');
     try {
       const db = getPrisma();
-      await db.$executeRawUnsafe('PRAGMA wal_checkpoint(PASSIVE);').catch(() => {});
+      await db.$queryRawUnsafe('PRAGMA wal_checkpoint(PASSIVE);').catch(() => {});
     } catch { /* ignore */ }
     // NOTE: We deliberately do NOT call disconnectPrisma() here.
     // Local SQLite file connections should persist across sleep/resume seamlessly without tearing down the engine.

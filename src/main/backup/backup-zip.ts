@@ -14,7 +14,7 @@ export function defaultBackupFileName(at = new Date()): string {
 export async function writeBackupZip(zipPath: string): Promise<void> {
   try {
     const db = getPrisma();
-    await db.$executeRawUnsafe('PRAGMA wal_checkpoint(PASSIVE);').catch(() => { /* ignore non-sqlite */ });
+    await db.$queryRawUnsafe('PRAGMA wal_checkpoint(PASSIVE);').catch(() => { /* ignore non-sqlite */ });
   } catch {
     /* ignore */
   }

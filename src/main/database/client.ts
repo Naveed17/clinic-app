@@ -82,16 +82,30 @@ export function notifyDatabaseMutation(): void {
   }
 }
 
+/** How long SQLite waits for a lock before "database is locked", in seconds. */
+const SQLITE_BUSY_TIMEOUT_S = 15;
+
+/**
+ * SQLite settings. Run with $queryRawUnsafe: some PRAGMAs (busy_timeout, mmap_size) return a row,
+ * and $executeRawUnsafe rejects any statement that returns one. Each runs on its own so one
+ * failure can't skip the rest. busy_timeout is also set for every pooled connection through the
+ * `socket_timeout` URL parameter, since a PRAGMA here reaches only one connection.
+ */
 export async function applySqlitePragmas(database: PrismaClient): Promise<void> {
-  try {
-    await database.$queryRawUnsafe('PRAGMA journal_mode = WAL');
-    await database.$executeRawUnsafe('PRAGMA synchronous = NORMAL');
-    await database.$executeRawUnsafe('PRAGMA temp_store = MEMORY');
-    await database.$executeRawUnsafe('PRAGMA cache_size = -64000');
-    await database.$executeRawUnsafe('PRAGMA mmap_size = 0');
-    await database.$executeRawUnsafe('PRAGMA busy_timeout = 15000');
-  } catch {
-    /* Ignore pragma errors on non-SQLite backends */
+  const pragmas = [
+    'journal_mode = WAL',
+    'synchronous = NORMAL',
+    'temp_store = MEMORY',
+    'cache_size = -64000',
+    'mmap_size = 0',
+    `busy_timeout = ${SQLITE_BUSY_TIMEOUT_S * 1000}`,
+  ];
+  for (const pragma of pragmas) {
+    try {
+      await database.$queryRawUnsafe(`PRAGMA ${pragma}`);
+    } catch (err) {
+      console.warn(`[Database] PRAGMA ${pragma} failed:`, (err as Error)?.message || err);
+    }
   }
 }
 
@@ -259,7 +273,8 @@ export function getPrisma(): PrismaClient {
     currentDbPath = targetDbPath;
     const baseClient = new PrismaClient({
       datasources: {
-        db: { url: `file:${targetDbPath.replaceAll('\\', '/')}` },
+        // socket_timeout (seconds) is SQLite's busy_timeout for every pooled connection.
+        db: { url: `file:${targetDbPath.replaceAll('\\', '/')}?socket_timeout=${SQLITE_BUSY_TIMEOUT_S}` },
       },
     });
 
@@ -375,16 +390,7 @@ export async function initializeDatabase(database: PrismaClient = getPrisma()): 
 }
 
 async function initializeDatabaseSchema(database: PrismaClient): Promise<void> {
-  try {
-    await database.$queryRawUnsafe('PRAGMA journal_mode = WAL');
-    await database.$executeRawUnsafe('PRAGMA synchronous = NORMAL');
-    await database.$executeRawUnsafe('PRAGMA temp_store = MEMORY');
-    await database.$executeRawUnsafe('PRAGMA cache_size = -64000');
-    await database.$executeRawUnsafe('PRAGMA mmap_size = 0');
-    await database.$executeRawUnsafe('PRAGMA busy_timeout = 15000');
-  } catch {
-    /* Ignore pragma errors on non-SQLite backends */
-  }
+  await applySqlitePragmas(database);
 
   // Fast sequence table for atomic, zero-overhead sequence generation (e.g. MR numbers)
   await database.$executeRawUnsafe(`
