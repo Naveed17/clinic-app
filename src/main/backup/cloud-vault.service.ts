@@ -12,6 +12,12 @@ import { formatDatePK } from '../utils/date';
 import { getDocumentsRoot, resolveDocPath, toStoredDocPath } from './docs-paths';
 import { resetCloudPullCursor } from '../sync/sync.service';
 
+/** Time limit for every vault call that does not set its own, so a dead connection can't hang. */
+function fetch(input: string, init: RequestInit = {}, timeoutMs = 60_000): Promise<Response> {
+  return globalThis.fetch(input, { ...init, signal: init.signal ?? AbortSignal.timeout(timeoutMs) });
+}
+const LARGE_TRANSFER_TIMEOUT_MS = 15 * 60_000;
+
 export type CloudVaultSchedule = 'off' | 'daily' | 'weekly';
 
 export interface CloudVaultBackupItem {
@@ -178,7 +184,7 @@ export async function uploadBackupToCloudVault(
         'x-license-key': key,
       },
       body: formData,
-    });
+    }, LARGE_TRANSFER_TIMEOUT_MS);
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -250,7 +256,7 @@ export async function restoreFromCloudVault(
       headers: {
         'x-license-key': key,
       },
-    });
+    }, LARGE_TRANSFER_TIMEOUT_MS);
 
     if (!res.ok) {
       throw new Error(`Failed to download backup archive (${res.status} ${res.statusText})`);

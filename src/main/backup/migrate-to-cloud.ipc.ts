@@ -80,6 +80,8 @@ export async function clinicMigrateApi<T>(path: string, init?: RequestInit): Pro
   const response = await fetch(`${origin}${path}`, {
     ...init,
     headers: { ...jsonHeaders(), ...(init?.headers as Record<string, string> | undefined) },
+    // Used by background sync: a silent socket after sleep must not hang it forever.
+    signal: init?.signal ?? AbortSignal.timeout(5 * 60_000),
   });
   const raw = await response.text();
   let parsed: unknown = null;

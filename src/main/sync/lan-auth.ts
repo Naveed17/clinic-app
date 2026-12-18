@@ -21,7 +21,8 @@ export function lanFetch(url: string, init: RequestInit = {}): Promise<Response>
   const headers = new Headers(init.headers);
   const token = lanAuthToken();
   if (token) headers.set(LAN_AUTH_HEADER, token);
-  return fetch(url, { ...init, headers });
+  // Time limit unless the caller set one: after sleep a silent socket would otherwise hang forever.
+  return fetch(url, { ...init, headers, signal: init.signal ?? AbortSignal.timeout(120_000) });
 }
 
 /** Express guard for LAN sync routes. */

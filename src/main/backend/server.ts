@@ -93,8 +93,9 @@ export async function startBackendServer(port = Number(process.env.CLINIC_API_PO
     close: async () => {
       await new Promise<void>((resolve) => io.close(() => resolve()));
       await new Promise<void>((resolve, reject) => {
+        // io.close() already closes the attached HTTP server, so "not running" here is expected.
         httpServer.close((error) => {
-          if (error) {
+          if (error && (error as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING') {
             reject(error);
             return;
           }

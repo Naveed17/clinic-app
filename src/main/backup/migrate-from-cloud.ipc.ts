@@ -151,7 +151,7 @@ async function saveCloudFile(
   try {
     let buffer: Buffer | null = null;
     if (item.downloadUrl) {
-      const response = await fetch(item.downloadUrl);
+      const response = await fetch(item.downloadUrl, { signal: AbortSignal.timeout(5 * 60_000) });
       if (!response.ok) return 'failed';
       buffer = Buffer.from(await response.arrayBuffer());
     } else {
@@ -164,7 +164,7 @@ async function saveCloudFile(
       );
       if (full.skipped) return 'skipped';
       if (full.downloadUrl) {
-        const response = await fetch(full.downloadUrl);
+        const response = await fetch(full.downloadUrl, { signal: AbortSignal.timeout(5 * 60_000) });
         if (!response.ok) return 'failed';
         buffer = Buffer.from(await response.arrayBuffer());
       } else if (full.fileData) {

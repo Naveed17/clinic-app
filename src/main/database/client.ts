@@ -5,6 +5,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { existsSync, copyFileSync, writeFileSync } from 'node:fs';
 import { seedDefaultAdmin } from '../auth/seed';
 import { readCachedJson, readCachedText } from '../config/file-cache';
+import { logMainError } from '../crash-guard';
 
 function getSavedLicenseKey(): string | null {
   const userData = app.getPath('userData');
@@ -105,13 +106,153 @@ const READ_OPERATIONS = new Set([
   'groupBy',
 ]);
 
+/**
+ * A query that has not answered by now is treated as stuck (after sleep the engine can stop
+ * answering without ever throwing). Kept below the renderer's 30s IPC limit so the app recovers
+ * before the receptionist sees "timed out".
+ */
+const QUERY_TIMEOUT_MS = 20_000;
+/** Startup migrations can legitimately run long on a big database. */
+const SLOW_QUERY_TIMEOUT_MS = 10 * 60_000;
+let slowQueryDepth = 0;
+
+/** Run `fn` with the long time limit (startup migrations / schema checks only). */
+async function allowSlowQueries<T>(fn: () => Promise<T>): Promise<T> {
+  slowQueryDepth++;
+  try {
+    return await fn();
+  } finally {
+    slowQueryDepth--;
+  }
+}
+
+/** If the engine keeps getting stuck, stop resetting in a loop and just report the error. */
+const MAX_RESETS = 3;
+const RESET_WINDOW_MS = 2 * 60_000;
+let recentResets: number[] = [];
+
+const RESET_MESSAGE = 'Database connection was reset. Please try the action again.';
+
+class DatabaseTimeoutError extends Error {
+  constructor(label: string, ms: number) {
+    super(`Database query timed out after ${Math.round(ms / 1000)}s (${label}).`);
+    this.name = 'DatabaseTimeoutError';
+  }
+}
+
+/** Thrown to queries that were still running on a client when it was thrown away. */
+class DatabaseResetError extends Error {
+  constructor() {
+    super(RESET_MESSAGE);
+    this.name = 'DatabaseResetError';
+  }
+}
+
+/** Per-client bookkeeping: once dead, its in-flight queries are ended and new ones are rerouted. */
+interface ClientState {
+  dead: boolean;
+  pending: Set<(err: Error) => void>;
+}
+const clientStates = new WeakMap<object, ClientState>();
+
+/** The un-extended client behind `prisma`. */
+let prismaBase: PrismaClient | undefined;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string, state?: ClientState): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  let cancel: ((err: Error) => void) | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new DatabaseTimeoutError(label, ms)), ms);
+    cancel = reject;
+  });
+  if (state && cancel) state.pending.add(cancel);
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+    if (state && cancel) state.pending.delete(cancel);
+  });
+}
+
+/** Errors that mean this Prisma client can no longer be trusted: throw it away and open a new one. */
+function isConnectionBroken(err: unknown): boolean {
+  if (err instanceof DatabaseTimeoutError) return true;
+  const e = err as { message?: unknown; code?: unknown } | null;
+  const msg = String(e?.message || '');
+  return (
+    e?.code === 'P2024' ||
+    msg.includes('Engine has stopped') ||
+    msg.includes('Engine is not yet connected') ||
+    msg.includes("Can't reach database server") ||
+    msg.includes('Connection closed') ||
+    msg.includes('Response from the query engine was empty') ||
+    msg.includes('Timed out fetching a new connection from the connection pool')
+  );
+}
+
+/**
+ * Drop the given client, if it is still the current one, so the next getPrisma() opens a fresh
+ * engine. The old client is disconnected in the background: if it is stuck we don't wait for it.
+ */
+function discardClient(client: PrismaClient, reason: string): void {
+  if (prisma !== client) return;
+  const base = prismaBase;
+  prisma = undefined;
+  prismaBase = undefined;
+  const now = Date.now();
+  recentResets = [...recentResets.filter((t) => now - t < RESET_WINDOW_MS), now];
+  logMainError('database-recovery', `Prisma client reset: ${reason}`);
+  // End every query still waiting on the stuck client now, instead of each waiting its own 20s.
+  const state = clientStates.get(client);
+  if (state) {
+    state.dead = true;
+    for (const cancel of [...state.pending]) cancel(new DatabaseResetError());
+    state.pending.clear();
+  }
+  if (base) void withTimeout(base.$disconnect(), 5_000, '$disconnect').catch(() => {});
+}
+
+/** True while resets are rare enough that re-running a read on a fresh client is worth it. */
+function mayRetry(): boolean {
+  const now = Date.now();
+  return recentResets.filter((t) => now - t < RESET_WINDOW_MS).length <= MAX_RESETS;
+}
+
+/**
+ * Run a query on the CURRENT client. Used for queries that reach a client already thrown away
+ * (a service that held on to `getPrisma()` from before the reset) and for the one retry of a read.
+ * Returns undefined when the query cannot be forwarded.
+ */
+function runOnCurrentClient(model: string | undefined, operation: string, args: unknown): Promise<unknown> | undefined {
+  const current = getPrisma() as unknown as Record<string, unknown>;
+  if (model) {
+    const delegate = current[model.charAt(0).toLowerCase() + model.slice(1)] as Record<string, unknown> | undefined;
+    const fn = delegate?.[operation];
+    return typeof fn === 'function' ? (fn as (a: unknown) => Promise<unknown>).call(delegate, args) : undefined;
+  }
+  // $queryRawUnsafe / $executeRawUnsafe arrive as [sql, ...values].
+  const fn = current[operation];
+  if (Array.isArray(args) && typeof fn === 'function') {
+    return (fn as (...a: unknown[]) => Promise<unknown>).apply(current, args);
+  }
+  return undefined;
+}
+
+const MUTATION_OPERATIONS = new Set(['create', 'createMany', 'update', 'updateMany', 'upsert', 'delete', 'deleteMany']);
+
+/** Safe to run a second time: model reads, and raw queries that don't change data. */
+function isReadQuery(model: string | undefined, operation: string, args: unknown): boolean {
+  if (model) return READ_OPERATIONS.has(operation);
+  if (operation !== '$queryRawUnsafe' || !Array.isArray(args)) return false;
+  const sql = String(args[0] ?? '');
+  return /^\s*(select|with)\b/i.test(sql) && !/\b(insert|update|delete|replace|returning)\b/i.test(sql);
+}
+
 export function getPrisma(): PrismaClient {
   const targetDbPath = getClinicDbPath();
   if (prisma && currentDbPath !== targetDbPath) {
-    try {
-      void prisma.$disconnect();
-    } catch { /* ignore */ }
+    const base = prismaBase;
     prisma = undefined;
+    prismaBase = undefined;
+    if (base) void withTimeout(base.$disconnect(), 5_000, '$disconnect').catch(() => {});
   }
 
   if (!prisma) {
@@ -122,57 +263,55 @@ export function getPrisma(): PrismaClient {
       },
     });
 
+    const state: ClientState = { dead: false, pending: new Set() };
     const extended = baseClient.$extends({
       query: {
-        $allModels: {
-          async $allOperations({ model, operation, args, query }: { model: string; operation: string; args: any; query: (args: any) => Promise<any> }) {
-            try {
-              const result = await query(args);
-              if (
-                operation === 'create' ||
-                operation === 'createMany' ||
-                operation === 'update' ||
-                operation === 'updateMany' ||
-                operation === 'upsert' ||
-                operation === 'delete' ||
-                operation === 'deleteMany'
-              ) {
-                notifyDatabaseMutation();
-              }
-              return result;
-            } catch (err: any) {
-              const msg = String(err?.message || '');
-              const isEngineDead =
-                msg.includes('Engine has stopped') ||
-                msg.includes("Can't reach database server") ||
-                msg.includes('Connection closed') ||
-                msg.includes('Response from the query engine was empty');
-              if (isEngineDead) {
-                console.warn('[Database] Prisma engine dropped. Auto-recovering database connection...');
-                if (prisma === extended) {
-                  prisma = undefined;
-                  void baseClient.$disconnect().catch(() => {});
-                }
-                const fresh = getPrisma();
-                await applySqlitePragmas(fresh).catch(() => {});
-                // Only re-run reads. A write may already have been committed before the engine
-                // dropped; running it again could create a duplicate invoice / token.
-                if (READ_OPERATIONS.has(operation)) {
-                  const delegate = (fresh as any)[model.charAt(0).toLowerCase() + model.slice(1)];
-                  if (delegate && typeof delegate[operation] === 'function') {
-                    return await delegate[operation](args);
-                  }
-                }
-                throw new Error('Database connection was reset. Please try the action again.');
-              }
-              throw err;
+        // Top-level $allOperations covers model queries and raw SQL alike, so a stuck
+        // $queryRawUnsafe is caught too, not only findMany / create.
+        async $allOperations({ model, operation, args, query }: { model?: string; operation: string; args: any; query: (args: any) => Promise<any> }) {
+          const label = model ? `${model}.${operation}` : operation;
+          const isRead = isReadQuery(model, operation, args);
+
+          // This client was thrown away, but a service still holds it from before the reset.
+          // Reads go to the fresh client right away. Writes fail fast instead: inside a
+          // $transaction, running them elsewhere would break the all-or-nothing save.
+          if (state.dead) {
+            const forwarded = isRead ? runOnCurrentClient(model, operation, args) : undefined;
+            if (forwarded) return await forwarded;
+            throw new DatabaseResetError();
+          }
+
+          const ms = slowQueryDepth > 0 ? SLOW_QUERY_TIMEOUT_MS : QUERY_TIMEOUT_MS;
+          try {
+            const result = await withTimeout(query(args), ms, label, state);
+            if (model && MUTATION_OPERATIONS.has(operation)) {
+              notifyDatabaseMutation();
             }
-          },
+            return result;
+          } catch (err: unknown) {
+            const endedByReset = err instanceof DatabaseResetError;
+            if (!endedByReset && !isConnectionBroken(err)) throw err;
+            if (!endedByReset) {
+              const reason = `${label}: ${(err as Error)?.message || String(err)}`;
+              console.warn(`[Database] ${reason}. Reopening the database connection...`);
+              discardClient(extended as unknown as PrismaClient, reason);
+            }
+            // Re-run reads once on the fresh client. Never writes: one may already have been
+            // committed before the engine stopped answering, and running it again could create a
+            // duplicate invoice / token.
+            if (isRead && mayRetry()) {
+              const forwarded = runOnCurrentClient(model, operation, args);
+              if (forwarded) return await forwarded;
+            }
+            throw new DatabaseResetError();
+          }
         },
       },
     });
+    clientStates.set(extended, state);
 
     prisma = extended as unknown as PrismaClient;
+    prismaBase = baseClient;
     void applySqlitePragmas(prisma);
   }
 
@@ -184,7 +323,7 @@ export async function ensureDatabaseReady(): Promise<PrismaClient> {
   const targetDbPath = currentDbPath || getClinicDbPath();
   if (!initializedDbPaths.has(targetDbPath)) {
     if (!initPromise) {
-      initPromise = (async () => {
+      initPromise = allowSlowQueries(async () => {
         await initializeDatabase(db);
         try {
           await seedDefaultAdmin();
@@ -193,7 +332,7 @@ export async function ensureDatabaseReady(): Promise<PrismaClient> {
         }
         await ensureSoftDeleteColumns(db);
         initializedDbPaths.add(targetDbPath);
-      })().finally(() => {
+      }).finally(() => {
         initPromise = undefined;
       });
     }
@@ -231,6 +370,11 @@ export async function ensurePrescriptionPharmacyColumns(
 }
 
 export async function initializeDatabase(database: PrismaClient = getPrisma()): Promise<void> {
+  // Migrations / table rebuilds can take a while on a big database: give them the long limit.
+  await allowSlowQueries(() => initializeDatabaseSchema(database));
+}
+
+async function initializeDatabaseSchema(database: PrismaClient): Promise<void> {
   try {
     await database.$queryRawUnsafe('PRAGMA journal_mode = WAL');
     await database.$executeRawUnsafe('PRAGMA synchronous = NORMAL');
@@ -1293,32 +1437,40 @@ export async function ensureSoftDeleteColumns(database: PrismaClient = getPrisma
   }
 }
 
+/**
+ * Quick health check (used after the PC wakes from sleep). A check that errors OR simply never
+ * answers within 5s throws the client away, so the receptionist's next search gets a fresh engine
+ * instead of waiting on a stuck one.
+ */
 export async function ensurePrismaConnected(): Promise<PrismaClient> {
+  const db = getPrisma();
+  const base = prismaBase;
   try {
-    const db = getPrisma();
-    await db.$queryRawUnsafe('SELECT 1');
+    // Check on the base client so a hang here is judged by this 5s limit, not the raw-SQL one.
+    await withTimeout((base ?? db).$queryRawUnsafe('SELECT 1'), 5_000, 'health check');
     return db;
   } catch (err) {
-    console.warn('[Database] Health check failed, auto-recovering Prisma connection...', err);
-    prisma = undefined;
-    initializedDbPaths.clear();
-    initPromise = undefined;
+    console.warn('[Database] Health check failed, reopening the database connection...', err);
+    discardClient(db, `health check: ${(err as Error)?.message || String(err)}`);
     const fresh = getPrisma();
-    await applySqlitePragmas(fresh).catch(() => {});
-    await fresh.$queryRawUnsafe('SELECT 1').catch(() => {});
+    await withTimeout(fresh.$queryRawUnsafe('SELECT 1'), 5_000, 'health check (retry)').catch((e) => {
+      logMainError('database-recovery', `Health check still failing after reset: ${(e as Error)?.message || String(e)}`);
+    });
     return fresh;
   }
 }
 
 export async function disconnectPrisma(): Promise<void> {
   if (prisma) {
-    const old = prisma;
+    const old = prismaBase ?? prisma;
     prisma = undefined;
+    prismaBase = undefined;
     currentDbPath = undefined;
     initializedDbPaths.clear();
     initPromise = undefined;
     try {
-      await old.$disconnect();
+      // A stuck engine must not stall a restore or app quit.
+      await withTimeout(old.$disconnect(), 5_000, '$disconnect');
     } catch (err) {
       console.warn('[Database] Error disconnecting prisma:', err);
     }

@@ -9,6 +9,17 @@ import { pullMissingCloudDocuments } from '../backup/migrate-from-cloud.ipc';
 import { syncLanFiles } from './lan-files';
 import { lanFetch } from './lan-auth';
 import { onDatabaseMutation } from '../database/client';
+import { logMainError } from '../crash-guard';
+
+/**
+ * Every cloud call in this file gets a time limit unless it brings its own signal. After the PC
+ * wakes from sleep an old network connection can stay open but silent; without a limit that fetch
+ * never ends and `isSyncing` stays true, so sync stops for good until the app restarts.
+ */
+const SYNC_FETCH_TIMEOUT_MS = 60_000;
+function fetch(input: string, init: RequestInit = {}): Promise<Response> {
+  return globalThis.fetch(input, { ...init, signal: init.signal ?? AbortSignal.timeout(SYNC_FETCH_TIMEOUT_MS) });
+}
 import {
   extractChangesSince,
   extractManifest,
@@ -163,6 +174,9 @@ let syncStatus: SyncStatus = {
 
 let autoSyncTimer: NodeJS.Timeout | undefined;
 let isSyncing = false;
+/** When a new sync was first refused because one was already running (0 = not waiting). */
+let syncBusySince = 0;
+const SYNC_STUCK_MS = 30 * 60_000;
 
 function broadcastStatus(): void {
   for (const win of BrowserWindow.getAllWindows()) {
@@ -713,8 +727,15 @@ export async function triggerSync(opts?: { silent?: boolean; customPeerUrl?: str
   error?: string;
 }> {
   if (isSyncing) {
-    return { ok: false, error: 'Sync already in progress.' };
+    // Safety net: if a sync never finished (e.g. stuck across sleep), don't block sync forever.
+    if (!syncBusySince) syncBusySince = Date.now();
+    if (Date.now() - syncBusySince < SYNC_STUCK_MS) {
+      return { ok: false, error: 'Sync already in progress.' };
+    }
+    logMainError('sync-watchdog', `Sync flag stuck for over ${SYNC_STUCK_MS / 60_000} min; clearing it.`);
+    isSyncing = false;
   }
+  syncBusySince = 0;
 
   const lanTarget = resolveLanTarget(opts?.customPeerUrl);
   const cloudTarget = resolveCloudTarget(opts?.customPeerUrl);
