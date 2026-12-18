@@ -99,11 +99,19 @@ jobs:
             gh release create "$TAG" $FILES --title "$TAG" --generate-notes --latest
           fi
 
-      - name: Verify download links
+      # The repo is private, so anonymous download links return 404 even when the release is fine.
+      # Check through the API with the workflow token instead (the app's updater also uses a token).
+      - name: Verify release files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          BASE="https://github.com/${{ github.repository }}/releases/download/$TAG"
+          DRAFT=$(gh release view "$TAG" --json isDraft --jq '.isDraft')
+          [ "$DRAFT" = "false" ] || { echo "::error::Release $TAG is still a draft"; exit 1; }
           for name in CareFlow-Setup.exe CareFlow-Setup.exe.blockmap latest.yml; do
-            code=$(curl -sIL -o /dev/null -w '%{http_code}' "$BASE/$name")
-            echo "$code  $BASE/$name"
-            [ "$code" = "200" ] || exit 1
+            size=$(gh release view "$TAG" --json assets --jq ".assets[] | select(.name == \"$name\" and .state == \"uploaded\") | .size")
+            echo "${size:-missing}  $name"
+            [ -n "$size" ] && [ "$size" -gt 0 ] || { echo "::error::$name is missing or empty on release $TAG"; exit 1; }
           done
+          gh release download "$TAG" --pattern latest.yml --output - | grep -q "^version: $VERSION$" || {
+            echo "::error::latest.yml on release $TAG is not for version $VERSION"; exit 1;
+          }
