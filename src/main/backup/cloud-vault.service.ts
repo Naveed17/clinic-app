@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import AdmZip from 'adm-zip';
 import { getLicenseRuntimeMeta } from '../license/license.ipc';
 import { getSettings, isOnlineDatabaseMode } from '../config/settings';
-import { copyDirRecursive, getClinicDbPath, writeBackupZip } from './backup-zip';
+import { copyDirRecursive, getClinicDbPath, replaceClinicDatabase, writeBackupZip } from './backup-zip';
 import { disconnectPrisma, resetPrismaConnection, getPrisma } from '../database/client';
 import { formatDatePK } from '../utils/date';
 import { getDocumentsRoot, resolveDocPath, toStoredDocPath } from './docs-paths';
@@ -283,7 +283,7 @@ export async function restoreFromCloudVault(
     }
 
     // 3. Replace local SQLite DB
-    copyFileSync(zippedDb, getClinicDbPath());
+    replaceClinicDatabase(zippedDb);
     await resetPrismaConnection();
     await remapDocumentPaths();
     // Re-merge with the cloud on the next sync.

@@ -130,8 +130,8 @@ const QUERY_TIMEOUT_MS = 20_000;
 const SLOW_QUERY_TIMEOUT_MS = 10 * 60_000;
 let slowQueryDepth = 0;
 
-/** Run `fn` with the long time limit (startup migrations / schema checks only). */
-async function allowSlowQueries<T>(fn: () => Promise<T>): Promise<T> {
+/** Run `fn` with the long time limit (startup migrations, backup snapshots). */
+export async function allowSlowQueries<T>(fn: () => Promise<T>): Promise<T> {
   slowQueryDepth++;
   try {
     return await fn();

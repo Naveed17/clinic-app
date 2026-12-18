@@ -9,7 +9,7 @@ import { todayPK } from '../utils/date';
 import { getDocumentsRoot, resolveDocPath, toStoredDocPath } from './docs-paths';
 import { isOnlineDatabaseMode } from '../config/settings';
 import { resetCloudPullCursor } from '../sync/sync.service';
-import { copyDirRecursive, getClinicDbPath, writeBackupZip } from './backup-zip';
+import { copyDirRecursive, getClinicDbPath, replaceClinicDatabase, writeBackupZip } from './backup-zip';
 import {
   backupToGoogleDriveNow,
   connectGoogleDrive,
@@ -134,7 +134,7 @@ export function registerBackupIpc(): void {
         }
       }
 
-      copyFileSync(dbSource, getClinicDbPath());
+      replaceClinicDatabase(dbSource);
       await resetPrismaConnection();
       await remapDocumentPaths();
       // Online DB: re-merge with the cloud on next sync (restore never blocks cloud).
@@ -200,7 +200,7 @@ export function registerBackupIpc(): void {
       }
 
       event.sender.send('backup:google-progress', { percent: 85, label: 'Restoring clinic database…' });
-      copyFileSync(dbSource, getClinicDbPath());
+      replaceClinicDatabase(dbSource);
       await resetPrismaConnection();
       await remapDocumentPaths();
       // Online DB: re-merge with the cloud on next sync (restore never blocks cloud).
