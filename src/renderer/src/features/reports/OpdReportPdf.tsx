@@ -410,7 +410,7 @@ export function OpdReportDocument({
             <KpiRow
               items={[
                 ['Tokens', `${report.fees.count} (${report.fees.paidCount} Paid · ${(report.fees.discountedCount ?? 0) > 0 ? `${report.fees.discountedCount} Disc · ` : ''}${report.fees.halfCount} Half · ${report.fees.freeCount} Free)`],
-                ['Collected', money(report.fees.collected)],
+                ['Billed', money(report.fees.collected)],
                 ['Discount', money(report.fees.discounted)],
                 ['Refunded', money(report.fees.refunded)],
                 ['Net', money(report.fees.net)],
@@ -430,27 +430,29 @@ export function OpdReportDocument({
             {report.fees.byDoctor.length > 0 ? (
               <View style={styles.table}>
                 <View style={styles.tableHeader} wrap={false}>
-                  <Text style={[styles.th, { width: '24%' }]}>Doctor</Text>
+                  <Text style={[styles.th, { width: '20%' }]}>Doctor</Text>
                   <Text style={[styles.th, styles.numBold, { width: '7%' }]}>Tokens</Text>
                   <Text style={[styles.th, styles.numBold, { width: '7%' }]}>Paid</Text>
                   <Text style={[styles.th, styles.numBold, { width: '7%' }]}>Disc</Text>
                   <Text style={[styles.th, styles.numBold, { width: '7%' }]}>Half</Text>
                   <Text style={[styles.th, styles.numBold, { width: '7%' }]}>Free</Text>
-                  <Text style={[styles.th, styles.numBold, { width: '14%' }]}>Collected</Text>
-                  <Text style={[styles.th, styles.numBold, { width: '13%' }]}>Refunded</Text>
-                  <Text style={[styles.th, styles.numBold, { width: '14%' }]}>Net</Text>
+                  <Text style={[styles.th, styles.numBold, { width: '12%' }]}>Billed</Text>
+                  <Text style={[styles.th, styles.numBold, { width: '11%' }]}>Refunded</Text>
+                  <Text style={[styles.th, styles.numBold, { width: '11%' }]}>Net</Text>
+                  <Text style={[styles.th, styles.numBold, { width: '11%' }]}>Received</Text>
                 </View>
                 {report.fees.byDoctor.map((row) => (
                   <View key={row.doctorId} style={styles.tableRow} wrap={false}>
-                    <Text style={[styles.td, { width: '24%', paddingRight: 4 }]}>{row.doctorName}</Text>
+                    <Text style={[styles.td, { width: '20%', paddingRight: 4 }]}>{row.doctorName}</Text>
                     <Text style={[styles.num, { width: '7%' }]}>{String(row.tokens)}</Text>
                     <Text style={[styles.num, { width: '7%' }]}>{String(row.paidCount)}</Text>
                     <Text style={[styles.num, { width: '7%' }]}>{String(row.discountedCount ?? 0)}</Text>
                     <Text style={[styles.num, { width: '7%' }]}>{String(row.halfCount)}</Text>
                     <Text style={[styles.num, { width: '7%' }]}>{String(row.freeCount)}</Text>
-                    <Text style={[styles.num, { width: '14%' }]}>{money(row.collected)}</Text>
-                    <Text style={[styles.num, { width: '13%' }]}>{money(row.refunded)}</Text>
-                    <Text style={[styles.num, { width: '14%' }]}>{money(row.net)}</Text>
+                    <Text style={[styles.num, { width: '12%' }]}>{money(row.collected)}</Text>
+                    <Text style={[styles.num, { width: '11%' }]}>{money(row.refunded)}</Text>
+                    <Text style={[styles.num, { width: '11%' }]}>{money(row.net)}</Text>
+                    <Text style={[styles.num, { width: '11%' }]}>{money(row.received ?? row.net)}</Text>
                   </View>
                 ))}
               </View>

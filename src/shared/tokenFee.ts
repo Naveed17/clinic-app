@@ -29,6 +29,29 @@ export function tokenNetFee(
   return Math.max(0, tokenChargedFee(consultationFee, feeDiscount) - mapTokenFee(feeRefunded));
 }
 
+export interface TokenFeeParts {
+  consultationFee?: unknown;
+  feeDiscount?: unknown;
+  feeRefunded?: unknown;
+  /** Received when the token was issued. NULL = paid in full; 0 = pay later. */
+  feePaid?: unknown;
+  /** Received later. */
+  feeCollected?: unknown;
+}
+
+/**
+ * What has really been received for a token and what is still owed.
+ * payable = fee after discount and refunds; paid = money still held (received − refunded); due = payable − paid.
+ */
+export function tokenFeeStatus(t: TokenFeeParts): { payable: number; paidAtVisit: number; paid: number; due: number } {
+  const charged = tokenChargedFee(t.consultationFee, t.feeDiscount);
+  const payable = roundMoney(tokenNetFee(t.consultationFee, t.feeDiscount, t.feeRefunded));
+  const atVisit = t.feePaid === null || t.feePaid === undefined ? charged : Math.min(charged, mapTokenFee(t.feePaid));
+  const received = Math.min(charged, atVisit + mapTokenFee(t.feeCollected));
+  const paid = roundMoney(Math.max(0, received - mapTokenFee(t.feeRefunded)));
+  return { payable, paidAtVisit: roundMoney(Math.min(paid, atVisit)), paid, due: roundMoney(Math.max(0, payable - paid)) };
+}
+
 /** Inclusive start of the rolling 7-day window for a visit date (YYYY-MM-DD). */
 export function weekVisitFromDate(ymd: string): string {
   const [y, m, d] = ymd.split('-').map(Number);

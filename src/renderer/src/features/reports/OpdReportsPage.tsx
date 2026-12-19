@@ -912,9 +912,10 @@ export function OpdReportsPage(): React.JSX.Element {
                     <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>Discounted</TableCell>
                     <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>Half (50%)</TableCell>
                     <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>Free</TableCell>
-                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>Gross Collected</TableCell>
+                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>Billed</TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>Refunded</TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>Net Payable</TableCell>
+                    <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>Received</TableCell>
                     <TableCell align="center" sx={{ whiteSpace: 'nowrap', pr: 2 }}>Action</TableCell>
                   </TableRow>
                 </TableHead>
@@ -964,6 +965,7 @@ export function OpdReportsPage(): React.JSX.Element {
                             </Typography>
                           )}
                         </TableCell>
+                        <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{money(row.received ?? row.net)}</TableCell>
                         <TableCell align="center" sx={{ whiteSpace: 'nowrap', pr: 2 }}>
                           <Button
                             size="small"

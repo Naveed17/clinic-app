@@ -28,6 +28,7 @@ import { chipSx } from '@/components/TableUI';
 import { useAuth } from '@/features/auth/AuthContext';
 import { canAccess } from '@/app/access';
 import type { Token } from '@/types/token';
+import { tokenFeeStatus } from '@shared/tokenFee';
 
 const statusConfig: Record<string, { label: string; color: 'default' | 'warning' | 'info' | 'success' }> = {
   WAITING: { label: 'Waiting', color: 'warning' },
@@ -117,6 +118,7 @@ export function OpdFeeDetailPage(): React.JSX.Element {
   const discount = Number(token.feeDiscount ?? 0);
   const refunded = Number(token.feeRefunded ?? 0);
   const net = feeNet(token);
+  const { paid, due } = tokenFeeStatus(token);
 
   const summaryCards = [
     {
@@ -143,7 +145,7 @@ export function OpdFeeDetailPage(): React.JSX.Element {
     {
       label: 'Net fees',
       value: money(net),
-      note: 'Collected',
+      note: due > 0 ? `${money(paid)} received · ${money(due)} unpaid` : 'Collected',
       icon: <AccountBalanceWalletOutlinedIcon fontSize="small" />,
       color: theme.palette.success.main,
     },

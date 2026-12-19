@@ -287,11 +287,11 @@ function formatToolResultToNaturalText(toolUsed: string, data: any, _rawQ: strin
     }
 
     case 'reception_get_daily_report': {
-      const total = Number(data.totalCollected || 0).toLocaleString();
-      const cash = Number(data.cashCollected || 0).toLocaleString();
-      const card = Number(data.cardCollected || 0).toLocaleString();
-      const count = data.opdPatientsCount || 0;
-      return `Desk Counter Collection Report:\n• Total Collection: Rs. ${total}\n• Cash: Rs. ${cash}\n• Card / Online: Rs. ${card}\n• OPD Patient Visits: ${count}`;
+      const rs = (n: unknown) => `Rs. ${Number(n || 0).toLocaleString()}`;
+      const fees = data.opdDoctorFees || {};
+      const desk = data.totalCashDeskPosition || {};
+      const unpaid = Number(fees.unpaidPayLater || 0) > 0 ? `\n• Unpaid OPD Fees (pay later): ${rs(fees.unpaidPayLater)}` : '';
+      return `Desk Counter Collection Report:\n• Total Collection: ${rs(desk.totalCashInHandEstimated)}\n• OPD Fees Received: ${rs(desk.opdFeesReceived)}\n• Invoices Collected: ${rs(desk.invoicesCollected)}${unpaid}\n• OPD Patient Visits: ${fees.totalTokens || 0}`;
     }
 
     case 'doctor_get_today_appointments': {

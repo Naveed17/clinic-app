@@ -1,7 +1,7 @@
 import type { Token } from '@/types/token';
 import { POS_PAPER, POS_RECEIPT, resolveTokenSlipShade } from '@shared/invoicePaper';
 import { getCareflowLogoDataUrl } from '@/utils/careflowLogo';
-import { tokenNetFee } from '@shared/tokenFee';
+import { tokenFeeStatus, tokenNetFee } from '@shared/tokenFee';
 
 function escapeHtml(value: string): string {
   return value
@@ -63,6 +63,11 @@ export function buildTokenSlipHtml(
     } else if (Number(token.feeRefunded ?? 0) > 0) {
       fee = `<div class="row"><div class="lbl">Fee</div><div class="val">${escapeHtml(`${rs(feeAmount)} (refunded)`)}</div></div>`;
     }
+  }
+  const status = tokenFeeStatus(token);
+  if (status.due > 0 && token.status !== 'CANCELLED') {
+    if (status.paid > 0) fee += `<div class="row"><div class="lbl">Received</div><div class="val">${escapeHtml(rs(status.paid))}</div></div>`;
+    fee += `<div class="row"><div class="lbl">UNPAID</div><div class="val" style="font-weight:700">${escapeHtml(rs(status.due))}</div></div>`;
   }
   const reason = token.reason
     ? `<div class="row"><div class="lbl">Reason</div><div class="val">${escapeHtml(token.reason)}</div></div>`

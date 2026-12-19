@@ -9,16 +9,12 @@ import {
   Box,
   Button,
   Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
   FormControl,
   IconButton,
   InputLabel,
   MenuItem,
   Select,
   Stack,
-  TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
@@ -29,14 +25,10 @@ import { useAuth } from '@/features/auth/AuthContext';
 import type { LabOrder, LabOrderStatus } from '@/types/lab';
 import { tableSx, chipSx, actionBtnSx, TablePageShell, SearchField, TablePager, TableHead, TableBody, TableRow, TableCell } from '@/components/TableUI';
 import { TableRowsSkeleton } from '@/components/LoadingUI';
-import {
-  FormDialogTitle, SubmitButton, dialogActionsSx, dialogCancelBtnSx, dialogContentSx,
-  dialogPaperProps,
-} from '@/components/DialogUI';
 import { LabReportPrint } from './LabReportPrint';
 import { LabPricesDialog } from './LabPricesDialog';
 import { LabReportBuilderDialog } from './LabReportBuilderDialog';
-import { LAB_TEST_OPTIONS } from './labTestCatalog';
+import { NewLabOrderDialog } from './NewLabOrderDialog';
 import { labReportNumber } from './labReportNumber';
 import { DoctorAvatar } from '@/components/DoctorAvatar';
 
@@ -72,7 +64,6 @@ export function LabPage(): React.JSX.Element {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [builderOrder, setBuilderOrder] = useState<LabOrder | null>(null);
   const [printOrder, setPrintOrder] = useState<LabOrder | null>(null);
-  const [form, setForm] = useState({ patientId: '', test: '', notes: '' });
 
   const { data: orders = [], isLoading, isFetching, isError } = useQuery<LabOrder[]>({
     queryKey: ['lab-orders'],
@@ -80,29 +71,7 @@ export function LabPage(): React.JSX.Element {
     staleTime: 30_000,
   });
 
-  const { data: patients = [] } = useQuery<{ id: string; firstName: string; lastName: string }[]>({
-    queryKey: ['lab-patients'],
-    queryFn: () => window.clinic.lab.patients(),
-    enabled: dialogOpen,
-  });
-
   const invalidate = () => qc.invalidateQueries({ queryKey: ['lab-orders'] });
-
-  const createMutation = useMutation({
-    mutationFn: () =>
-      window.clinic.lab.create({
-        patientId: form.patientId,
-        orderedById: user!.id,
-        test: form.test,
-        notes: form.notes || undefined,
-      }),
-    onSuccess: () => {
-      invalidate();
-      setForm({ patientId: '', test: '', notes: '' });
-      setDialogOpen(false);
-    },
-    meta: { toast: 'Lab order created', errorToast: 'Unable to create lab order.' },
-  });
 
   const statusMutation = useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) =>
@@ -272,58 +241,7 @@ export function LabPage(): React.JSX.Element {
         </TableBody>
       </TablePageShell>
 
-      {/* New Order Dialog */}
-      <Dialog fullWidth maxWidth="xs" onClose={() => setDialogOpen(false)} open={dialogOpen} PaperProps={dialogPaperProps}>
-        <FormDialogTitle title="New Lab Order" subtitle="Create a lab test order for a patient." />
-        <DialogContent sx={dialogContentSx}>
-          <Stack spacing={2} sx={{ mt: 1 }}>
-            <FormControl fullWidth>
-              <InputLabel>Patient</InputLabel>
-              <Select
-                label="Patient"
-                onChange={(e) => setForm((f) => ({ ...f, patientId: e.target.value }))}
-                value={form.patientId}
-              >
-                {patients.map((p) => (
-                  <MenuItem key={p.id} value={p.id}>
-                    {p.firstName} {p.lastName}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            <FormControl fullWidth>
-              <InputLabel>Test</InputLabel>
-              <Select
-                label="Test"
-                onChange={(e) => setForm((f) => ({ ...f, test: e.target.value }))}
-                value={form.test}
-              >
-                {LAB_TEST_OPTIONS.map((test) => (
-                  <MenuItem key={test} value={test}>{test}</MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            <TextField
-              fullWidth
-              label="Notes (optional)"
-              multiline
-              onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-              rows={2}
-              value={form.notes}
-            />
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={dialogActionsSx}>
-          <Button onClick={() => setDialogOpen(false)} disabled={createMutation.isPending} sx={dialogCancelBtnSx}>Cancel</Button>
-          <SubmitButton
-            disabled={!form.patientId || !form.test}
-            loading={createMutation.isPending}
-            onClick={() => createMutation.mutate()}
-          >
-            Create order
-          </SubmitButton>
-        </DialogActions>
-      </Dialog>
+      {dialogOpen && user && <NewLabOrderDialog orderedById={user.id} onClose={() => setDialogOpen(false)} />}
 
       {builderOrder && (
         <LabReportBuilderDialog

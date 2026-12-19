@@ -1,4 +1,5 @@
 import { getPrisma } from '../database/client';
+import { tokenFeeStatus } from '../../shared/tokenFee';
 
 /**
  * Patient ledger: every charge and payment for one patient in date order, with a running
@@ -94,7 +95,7 @@ export async function getPatientLedger(patientId: string): Promise<PatientLedger
     const fee = round(Number(t.consultationFee) || 0);
     const discount = round(Number(t.feeDiscount) || 0);
     const refunded = round(Number(t.feeRefunded) || 0);
-    const net = round(Math.max(0, fee - discount - refunded));
+    const { payable: net, paidAtVisit: paidAtIssue, paid: held, due: tokenDue } = tokenFeeStatus(t);
     if (fee <= 0 && refunded <= 0) continue; // free visit: nothing to show in the money ledger
     const doctor = [t.firstName, t.lastName].filter(Boolean).join(' ').trim();
     const extras = [
@@ -106,9 +107,7 @@ export async function getPatientLedger(patientId: string): Promise<PatientLedger
     const date = t.date && /^\d{4}-\d{2}-\d{2}$/.test(t.date) && !created.startsWith(t.date)
       ? new Date(`${t.date}T09:00:00`).toISOString()
       : created;
-    const paidAtIssue = t.feePaid === null || t.feePaid === undefined ? net : round(Math.min(net, Number(t.feePaid) || 0));
-    const collected = round(Math.min(Math.max(0, net - paidAtIssue), Number(t.feeCollected) || 0));
-    const tokenDue = round(Math.max(0, net - paidAtIssue - collected));
+    const collected = round(held - paidAtIssue);
     const tokenRef = t.tokenNumber != null ? `Token #${Number(t.tokenNumber)}` : null;
     if (paidAtIssue < net) extras.push(paidAtIssue > 0 ? `paid Rs ${paidAtIssue} at visit` : 'unpaid at visit');
     raw.push({

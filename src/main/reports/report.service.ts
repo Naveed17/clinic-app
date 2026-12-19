@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { getPrisma } from '../database/client';
 import { formatDatePK } from '../utils/date';
+import { tokenFeeStatus } from '../../shared/tokenFee';
 
 function atStartOfDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -297,11 +298,8 @@ export async function getOpdDailyReport(input: OpdReportInput = {}) {
 
     const collected = roundMoney(Math.max(0, gross - discounted));
     const net = roundMoney(Math.max(0, collected - refunded));
-    // Pay-later tokens: feePaid = taken at the visit (NULL = paid in full), feeCollected = later.
-    const paidAtVisit =
-      token.feePaid === null || token.feePaid === undefined ? net : Math.min(net, roundMoney(Number(token.feePaid) || 0));
-    const received = roundMoney(Math.min(net, paidAtVisit + roundMoney(Number(token.feeCollected) || 0)));
-    const unpaid = roundMoney(Math.max(0, net - received));
+    // Pay-later tokens: only what was really received counts; the rest is unpaid.
+    const { paid: received, due: unpaid } = tokenFeeStatus({ ...token, consultationFee: gross, feeDiscount: discounted });
 
     return {
       id: token.id,

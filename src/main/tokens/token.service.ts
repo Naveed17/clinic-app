@@ -6,7 +6,7 @@ import { assertDoctorAvailableOnDate } from '../doctors/schedule.service';
 import {
   clampFeeDiscount,
   mapTokenFee,
-  tokenNetFee,
+  tokenFeeStatus,
   weekVisitFromDate,
 } from '../../shared/tokenFee';
 import { dateOfBirthToAge } from '../../shared/patientAge';
@@ -113,6 +113,8 @@ function mapTokenRecord(token: {
   consultationFee: unknown;
   feeDiscount?: unknown;
   feeRefunded?: unknown;
+  feePaid?: unknown;
+  feeCollected?: unknown;
   priority?: unknown;
   vitals?: unknown;
   createdAt: Date;
@@ -127,8 +129,8 @@ function mapTokenRecord(token: {
     feeDiscount: mapTokenFee(token.feeDiscount),
     feeRefunded: mapTokenFee(token.feeRefunded),
     // Prisma Decimal objects cannot cross IPC; send plain numbers.
-    ...('feePaid' in token ? { feePaid: (token as { feePaid?: unknown }).feePaid == null ? null : mapTokenFee((token as { feePaid?: unknown }).feePaid) } : {}),
-    ...('feeCollected' in token ? { feeCollected: mapTokenFee((token as { feeCollected?: unknown }).feeCollected) } : {}),
+    feePaid: token.feePaid == null ? null : mapTokenFee(token.feePaid),
+    feeCollected: mapTokenFee(token.feeCollected),
     priority: (token.priority as string) || 'NORMAL',
     vitals: token.vitals
       ? typeof token.vitals === 'string'
@@ -170,6 +172,8 @@ function mapJoinToken(r: Record<string, unknown>) {
     consultationFee: mapTokenFee(r.consultationFee),
     feeDiscount: mapTokenFee(r.feeDiscount),
     feeRefunded: mapTokenFee(r.feeRefunded),
+    feePaid: r.feePaid == null ? null : mapTokenFee(r.feePaid),
+    feeCollected: mapTokenFee(r.feeCollected),
     priority: (r.priority as string) || 'NORMAL',
     vitals: r.vitals
       ? typeof r.vitals === 'string'
@@ -572,6 +576,7 @@ export async function createToken(input: TokenInput, actor?: ActorContext) {
         patient: token.patient as Parameters<typeof mapPatientPerson>[0],
         feeDiscount,
         feeRefunded: (token as { feeRefunded?: unknown }).feeRefunded,
+        feePaid: paidAtIssue < payable - 0.009 ? paidAtIssue : null,
         priority: input.priority || 'NORMAL',
         vitals: input.vitals || null,
         prescription: null,
@@ -975,7 +980,7 @@ export async function countPriorVisitsThisWeek(
   return { count };
 }
 
-/** Fee still owed on a token: payable − (paid at issue) − (collected later) − refunded. */
+/** What was received and what is still owed on a token (see tokenFeeStatus). */
 async function tokenFeeState(id: string): Promise<{ payable: number; paid: number; due: number } | null> {
   const rows = await getPrisma().$queryRawUnsafe<Array<{
     consultationFee: number | null; feeDiscount: number | null; feeRefunded: number | null;
@@ -986,10 +991,7 @@ async function tokenFeeState(id: string): Promise<{ payable: number; paid: numbe
   );
   const r = rows[0];
   if (!r) return null;
-  const payable = Math.max(0, mapTokenFee(Number(r.consultationFee || 0) - Number(r.feeDiscount || 0) - Number(r.feeRefunded || 0)));
-  const atIssue = r.feePaid === null || r.feePaid === undefined ? payable : Number(r.feePaid);
-  const paid = mapTokenFee(Math.min(payable, atIssue + Number(r.feeCollected || 0)));
-  return { payable, paid, due: mapTokenFee(Math.max(0, payable - paid)) };
+  return tokenFeeStatus(r);
 }
 
 /** Collect an unpaid (or partly paid) consultation fee later. Defaults to the full amount due. */
@@ -1041,14 +1043,17 @@ export async function refundTokenFee(
 ) {
   const token = await getTokenById(id);
   if (!token) throw new Error('Token not found.');
-  const remaining = tokenNetFee(token.consultationFee, token.feeDiscount, token.feeRefunded);
-  if (remaining <= 0) throw new Error('No consultation fee left to refund.');
+  // Only money really received can go back; a pay-later fee has nothing to refund until it is collected.
+  const { paid: remaining, due } = tokenFeeStatus(token);
+  if (remaining <= 0) {
+    throw new Error(due > 0 ? 'This fee has not been received yet, so there is nothing to refund.' : 'No consultation fee left to refund.');
+  }
   const refund =
     amount === undefined || amount === null || Number.isNaN(Number(amount))
       ? remaining
       : mapTokenFee(amount);
   if (!Number.isFinite(refund) || refund <= 0) throw new Error('Refund amount must be greater than 0.');
-  if (refund > remaining) throw new Error('Refund cannot exceed the collected consultation fee.');
+  if (refund > remaining) throw new Error(`Refund cannot exceed the Rs. ${remaining} received.`);
   const already = mapTokenFee(token.feeRefunded);
   const db = getPrisma();
   await db.$executeRawUnsafe(

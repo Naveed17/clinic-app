@@ -3,10 +3,6 @@ import {
   Dialog,
   DialogActions,
   DialogContent,
-  FormControl,
-  InputLabel,
-  MenuItem,
-  Select,
   Stack,
   TextField,
 } from '@mui/material';
@@ -20,7 +16,8 @@ import {
   FormDialogTitle,
   SubmitButton,
 } from '@/components/DialogUI';
-import { LAB_TEST_OPTIONS } from './labTestCatalog';
+import { LabTestAutocomplete } from './LabTestAutocomplete';
+import type { LabTestDef } from './labTestCatalog';
 
 export function OrderLabDialog({
   open,
@@ -38,7 +35,7 @@ export function OrderLabDialog({
   onClose: () => void;
 }): React.JSX.Element {
   const qc = useQueryClient();
-  const [test, setTest] = useState('');
+  const [test, setTest] = useState<LabTestDef | null>(null);
   const [notes, setNotes] = useState('');
 
   const mutation = useMutation({
@@ -47,7 +44,7 @@ export function OrderLabDialog({
         patientId,
         orderedById,
         tokenId: tokenId || undefined,
-        test,
+        test: test!.name,
         notes: notes.trim() || undefined,
       }),
     onSuccess: async () => {
@@ -55,7 +52,7 @@ export function OrderLabDialog({
         qc.invalidateQueries({ queryKey: ['lab-orders'] }),
         qc.invalidateQueries({ queryKey: ['lab-orders-token'] }),
       ]);
-      setTest('');
+      setTest(null);
       setNotes('');
       onClose();
     },
@@ -64,7 +61,7 @@ export function OrderLabDialog({
 
   function handleClose(): void {
     if (mutation.isPending) return;
-    setTest('');
+    setTest(null);
     setNotes('');
     onClose();
   }
@@ -74,16 +71,7 @@ export function OrderLabDialog({
       <FormDialogTitle title="Order lab test" subtitle={`${patientName} — sent to the laboratory queue.`} />
       <DialogContent sx={dialogContentSx}>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <FormControl fullWidth>
-            <InputLabel>Test</InputLabel>
-            <Select label="Test" value={test} onChange={(e) => setTest(String(e.target.value))}>
-              {LAB_TEST_OPTIONS.map((name) => (
-                <MenuItem key={name} value={name}>
-                  {name}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+          <LabTestAutocomplete value={test} onChange={setTest} disabled={mutation.isPending} />
           <TextField
             fullWidth
             label="Notes (optional)"

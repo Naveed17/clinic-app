@@ -4,6 +4,7 @@ import UndoOutlinedIcon from '@mui/icons-material/UndoOutlined';
 import CheckCircleOutlinedIcon from '@mui/icons-material/CheckCircleOutlined';
 import SkipNextOutlinedIcon from '@mui/icons-material/SkipNextOutlined';
 import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
+import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import CloseOutlinedIcon from '@mui/icons-material/CloseOutlined';
 import HourglassEmptyOutlinedIcon from '@mui/icons-material/HourglassEmptyOutlined';
@@ -63,7 +64,7 @@ import { POS_PAPER, POS_RECEIPT, resolveTokenSlipShade } from '@shared/invoicePa
 import { labResultPreview } from '@/features/lab/labReportPayload';
 import { DoctorAvatar } from '@/components/DoctorAvatar';
 import { TokenFeeFields } from '@/features/tokens/TokenFeeFields';
-import { tokenNetFee } from '@shared/tokenFee';
+import { tokenFeeStatus, tokenNetFee } from '@shared/tokenFee';
 
 const statusConfig: Record<string, { label: string; color: 'warning' | 'primary' | 'success' | 'default' | 'info' }> = {
   WAITING: { label: 'Waiting', color: 'warning' },
@@ -73,6 +74,13 @@ const statusConfig: Record<string, { label: string; color: 'warning' | 'primary'
   CANCELLED: { label: 'Cancelled', color: 'default' },
   SKIPPED: { label: 'Skipped', color: 'default' },
 };
+
+const rupees = (n: number): string => `Rs. ${new Intl.NumberFormat('en-PK', { maximumFractionDigits: 2 }).format(n)}`;
+
+/** Fee still to be received; a cancelled token owes nothing. */
+function tokenDue(token: Token): number {
+  return token.status === 'CANCELLED' ? 0 : tokenFeeStatus(token).due;
+}
 
 function todayStr(): string {
   return new Date().toLocaleDateString('en-CA');
@@ -300,8 +308,7 @@ export function IssueTokenDialog({ open, onClose, date, defaultPatientId, defaul
 
 function FeeRefundDialog({ token, onClose }: { token: Token; onClose: () => void }): React.JSX.Element {
   const qc = useQueryClient();
-  const remaining = tokenNetFee(token.consultationFee, token.feeDiscount, token.feeRefunded);
-  const charged = tokenNetFee(token.consultationFee, token.feeDiscount, 0);
+  const { paid: remaining, due } = tokenFeeStatus(token);
   const [amount, setAmount] = useState(String(remaining));
   const [reason, setReason] = useState('');
   const mutation = useMutation({
@@ -327,7 +334,8 @@ function FeeRefundDialog({ token, onClose }: { token: Token; onClose: () => void
             <Alert severity="error">{(mutation.error as Error)?.message || 'Failed to refund fee.'}</Alert>
           )}
           <Typography variant="body2" color="text.secondary">
-            Collected: <strong>Rs. {new Intl.NumberFormat('en-PK', { maximumFractionDigits: 2 }).format(charged)}</strong>
+            Received: <strong>{rupees(remaining + Number(token.feeRefunded ?? 0))}</strong>
+            {due > 0 ? ` · Unpaid: ${rupees(due)}` : ''}
             {Number(token.feeDiscount ?? 0) > 0
               ? ` · Discount: Rs. ${new Intl.NumberFormat('en-PK', { maximumFractionDigits: 2 }).format(Number(token.feeDiscount))}`
               : ''}
@@ -370,6 +378,65 @@ function FeeRefundDialog({ token, onClose }: { token: Token; onClose: () => void
 }
 
 
+
+/** Take an unpaid (pay later) consultation fee, in full or in part. */
+function CollectFeeDialog({ token, onClose }: { token: Token; onClose: () => void }): React.JSX.Element {
+  const qc = useQueryClient();
+  const { due, paid } = tokenFeeStatus(token);
+  const [amount, setAmount] = useState(String(due));
+  const value = parseFloat(amount);
+  const valid = value > 0 && value <= due;
+  const mutation = useMutation({
+    mutationFn: () => window.clinic.tokens.collectFee(token.id, value),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['tokens'] }),
+        qc.invalidateQueries({ queryKey: ['patient-ledger'] }),
+      ]);
+      onClose();
+    },
+    meta: { toast: 'Consultation fee received', errorToast: 'Could not record the payment.' },
+  });
+  return (
+    <Dialog open onClose={() => !mutation.isPending && onClose()} fullWidth maxWidth="xs" PaperProps={dialogPaperProps}>
+      <FormDialogTitle
+        title={`Collect fee — Token #${String(token.tokenNumber).padStart(3, '0')}`}
+        subtitle={`Receive the unpaid consultation fee from ${[token.patient.firstName, token.patient.lastName].filter(Boolean).join(' ')}.`}
+      />
+      <DialogContent sx={dialogContentSx}>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          {mutation.isError && (
+            <Alert severity="error">{(mutation.error as Error)?.message || 'Could not record the payment.'}</Alert>
+          )}
+          <Typography variant="body2" color="text.secondary">
+            Unpaid: <strong>{rupees(due)}</strong>
+            {paid > 0 ? ` · Already received: ${rupees(paid)}` : ''}
+          </Typography>
+          <TextField
+            label="Amount received"
+            type="number"
+            fullWidth
+            autoFocus
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            error={value > due}
+            helperText={value > due ? `Only ${rupees(due)} is due.` : undefined}
+            slotProps={{
+              htmlInput: { min: 0, max: due, step: 'any' },
+              input: { startAdornment: <InputAdornment position="start">Rs.</InputAdornment> },
+            }}
+          />
+        </Stack>
+      </DialogContent>
+      <DialogActions sx={dialogActionsSx}>
+        <Button onClick={onClose} disabled={mutation.isPending} sx={dialogCancelBtnSx}>Cancel</Button>
+        <SubmitButton loading={mutation.isPending} disabled={!valid} onClick={() => mutation.mutate()}>
+          Record payment
+        </SubmitButton>
+      </DialogActions>
+    </Dialog>
+  );
+}
 
 const ts = StyleSheet.create({
   page: {
@@ -490,6 +557,12 @@ export function TokenSlipDocument({
                   Rs. {new Intl.NumberFormat('en-PK', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(tokenNetFee(token.consultationFee, token.feeDiscount, token.feeRefunded))}
                   {Number(token.feeRefunded ?? 0) > 0 ? ' (refunded)' : ''}
                 </Text>
+              </View>
+            ) : null}
+            {tokenDue(token) > 0 ? (
+              <View style={ts.row}>
+                <Text style={ts.lbl}>UNPAID</Text>
+                <Text style={{ ...valStyle, fontWeight: 'bold' }}>{rupees(tokenDue(token))}</Text>
               </View>
             ) : null}
           </>
@@ -1006,6 +1079,8 @@ export function TokensPage(): React.JSX.Element {
   const [deleteToken, setDeleteToken] = useState<Token | null>(null);
   const [deleteReason, setDeleteReason] = useState('');
   const [refundToken, setRefundToken] = useState<Token | null>(null);
+  const [collectToken, setCollectToken] = useState<Token | null>(null);
+  const canCollectFee = isAdmin || user?.role === 'receptionist';
 
   const { data: tokens = [], isLoading, isFetching, isError } = useQuery<Token[]>({
     queryKey: ['tokens', date],
@@ -1346,6 +1421,14 @@ export function TokensPage(): React.JSX.Element {
                                 sx={{ height: 18, fontSize: 10, fontWeight: 800, borderRadius: 1 }}
                               />
                             )}
+                            {tokenDue(token) > 0 && (
+                              <Chip
+                                label={`Unpaid ${rupees(tokenDue(token))}`}
+                                size="small"
+                                color="error"
+                                sx={{ height: 18, fontSize: 10, fontWeight: 800, borderRadius: 1, flexShrink: 0 }}
+                              />
+                            )}
                           </Stack>
                           <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block' }}>
                             Dr. {token.doctor.firstName} {token.doctor.lastName}
@@ -1370,7 +1453,14 @@ export function TokensPage(): React.JSX.Element {
                               <PrintOutlinedIcon fontSize="small" />
                             </IconButton>
                           </Tooltip>
-                          {!isAdmin && tokenNetFee(token.consultationFee, token.feeDiscount, token.feeRefunded) > 0 && (
+                          {canCollectFee && tokenDue(token) > 0 && (
+                            <Tooltip title="Collect unpaid fee">
+                              <IconButton size="small" color="primary" onClick={() => setCollectToken(token)} sx={{ borderRadius: 1 }}>
+                                <PaymentsOutlinedIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+                          {!isAdmin && tokenFeeStatus(token).paid > 0 && (
                             <Tooltip title="Refund consultation fee">
                               <IconButton size="small" onClick={() => setRefundToken(token)} sx={{ borderRadius: 1 }}>
                                 <UndoOutlinedIcon fontSize="small" />
@@ -1556,6 +1646,7 @@ export function TokensPage(): React.JSX.Element {
         />
       )}
       {printToken && <TokenPrintPreview token={printToken} onClose={() => setPrintToken(null)} />}
+      {collectToken && <CollectFeeDialog token={collectToken} onClose={() => setCollectToken(null)} />}
       {refundToken && <FeeRefundDialog token={refundToken} onClose={() => setRefundToken(null)} />}
       {deleteToken && (
         <Dialog open onClose={() => setDeleteToken(null)} fullWidth maxWidth="xs" PaperProps={dialogPaperProps}>

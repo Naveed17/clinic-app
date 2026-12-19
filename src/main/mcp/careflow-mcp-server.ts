@@ -224,6 +224,8 @@ export async function getDoctorOpdFeeReport(doctorId: string, dateFrom?: string,
     discounted: report.fees.discounted,
     refunded: report.fees.refunded,
     net: report.fees.net,
+    received: report.fees.received,
+    unpaid: report.fees.unpaid,
   };
 
   return {
@@ -241,6 +243,8 @@ export async function getDoctorOpdFeeReport(doctorId: string, dateFrom?: string,
       totalDiscount: doctorFeeStats.discounted,
       totalRefunded: doctorFeeStats.refunded,
       netDoctorEarnings: doctorFeeStats.net,
+      receivedSoFar: doctorFeeStats.received,
+      unpaidPayLater: doctorFeeStats.unpaid,
     },
     patientListSample: report.fees.rows.slice(0, 50).map((r) => ({
       token: r.tokenNumber,
@@ -269,14 +273,16 @@ export async function getReceptionDailyReport(date?: string, dateFrom?: string, 
       paidTokens: report.fees.paidCount,
       halfFeeTokens: report.fees.halfCount,
       freeTokens: report.fees.freeCount,
-      totalCollected: report.fees.collected,
+      totalBilled: report.fees.collected,
       totalDiscount: report.fees.discounted,
       totalRefunded: report.fees.refunded,
-      netOpdCollected: report.fees.net,
+      netOpdCollected: report.fees.received,
+      unpaidPayLater: report.fees.unpaid,
       byDoctor: report.fees.byDoctor.map((d) => ({
         doctorName: d.doctorName,
         patients: d.tokens,
-        netCollected: d.net,
+        netCollected: d.received,
+        unpaidPayLater: d.unpaid,
       })),
     },
     clinicInvoices: {
@@ -287,9 +293,9 @@ export async function getReceptionDailyReport(date?: string, dateFrom?: string, 
       outstandingPendingBalance: report.invoices.outstanding,
     },
     totalCashDeskPosition: {
-      opdFeesNet: report.fees.net,
+      opdFeesReceived: report.fees.received,
       invoicesCollected: report.invoices.collected,
-      totalCashInHandEstimated: report.fees.net + report.invoices.collected,
+      totalCashInHandEstimated: report.fees.received + report.invoices.collected,
     },
   };
 }
@@ -445,7 +451,8 @@ export async function getAdminFullOpdAndRevenueReport(dateFrom?: string, dateTo?
       grossConsultationBilled: report.fees.collected + report.fees.discounted,
       totalDiscountsGiven: report.fees.discounted,
       totalRefunds: report.fees.refunded,
-      netConsultationCollected: report.fees.net,
+      netConsultationCollected: report.fees.received,
+      unpaidPayLater: report.fees.unpaid,
       doctorsBreakdown: report.fees.byDoctor.map((doc) => ({
         doctorId: doc.doctorId,
         doctorName: doc.doctorName,
@@ -456,7 +463,8 @@ export async function getAdminFullOpdAndRevenueReport(dateFrom?: string, dateTo?
         grossFee: doc.collected + doc.discounted,
         discount: doc.discounted,
         refunded: doc.refunded,
-        netCollected: doc.net,
+        netCollected: doc.received,
+        unpaidPayLater: doc.unpaid,
       })),
     },
     clinicInvoicesAndBilling: {
@@ -467,8 +475,8 @@ export async function getAdminFullOpdAndRevenueReport(dateFrom?: string, dateTo?
       totalOutstandingBalance: report.invoices.outstanding,
     },
     combinedFinancialPerformance: {
-      totalClinicCollections: report.fees.net + report.invoices.collected,
-      totalOutstandingDues: report.invoices.outstanding,
+      totalClinicCollections: report.fees.received + report.invoices.collected,
+      totalOutstandingDues: report.invoices.outstanding + report.fees.unpaid,
       totalDiscountsGranted: report.fees.discounted,
     },
   };

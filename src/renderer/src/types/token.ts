@@ -40,6 +40,10 @@ export interface Token {
   consultationFee?: number;
   feeDiscount?: number;
   feeRefunded?: number;
+  /** Received at issue; null = paid in full, 0 = pay later. */
+  feePaid?: number | null;
+  /** Received later. */
+  feeCollected?: number;
   createdAt: string;
   updatedAt?: string;
   patient: TokenPerson;
