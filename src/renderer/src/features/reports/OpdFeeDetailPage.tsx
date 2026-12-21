@@ -56,11 +56,24 @@ export function OpdFeeDetailPage(): React.JSX.Element {
   const { user } = useAuth();
   const canOpenPatient = user?.role ? canAccess(user.role, '/patients/:id') : false;
 
+  const isDark = theme.palette.mode === 'dark';
   const softCard = {
-    borderRadius: '20px',
+    borderRadius: '24px',
     border: '1px solid',
     borderColor: 'divider',
-    boxShadow: `0 4px 18px ${alpha(theme.palette.common.black, 0.04)}`,
+    bgcolor: 'background.paper',
+    boxShadow: isDark ? 'none' : `0 4px 20px ${alpha(theme.palette.common.black, 0.03)}`,
+  } as const;
+  const sectionIconSx = {
+    width: 40,
+    height: 40,
+    borderRadius: '12px',
+    display: 'grid',
+    placeItems: 'center',
+    flexShrink: 0,
+    color: 'common.white',
+    background: `linear-gradient(135deg, ${theme.palette.primary.dark} 0%, ${theme.palette.primary.main} 100%)`,
+    boxShadow: `0 6px 16px ${alpha(theme.palette.primary.main, 0.3)}`,
   } as const;
 
   function goBack(): void {
@@ -210,126 +223,217 @@ export function OpdFeeDetailPage(): React.JSX.Element {
 
   return (
     <Stack spacing={2.5} sx={{ pb: 2 }}>
-      <Box
+      <Paper
+        elevation={0}
         sx={{
-          display: 'flex',
-          alignItems: { sm: 'flex-end' },
-          flexDirection: { xs: 'column', sm: 'row' },
-          gap: 2,
-          justifyContent: 'space-between',
+          p: { xs: 2.25, md: 2.75 },
+          borderRadius: '24px',
+          border: 'none',
+          background: `linear-gradient(135deg, ${theme.palette.primary.dark} 0%, ${theme.palette.primary.main} 55%, ${theme.palette.primary.light} 100%)`,
+          color: 'common.white',
+          position: 'relative',
+          overflow: 'hidden',
+          boxShadow: `0 12px 32px ${alpha(theme.palette.primary.main, isDark ? 0.18 : 0.28)}`,
         }}
       >
-        <Stack direction="row" alignItems="flex-start" spacing={1.5}>
-          <Tooltip title="Back">
-            <IconButton
-              onClick={() => goBack()}
-              size="small"
-              sx={{ mt: 0.5, border: '1px solid', borderColor: 'divider', borderRadius: 2 }}
-            >
-              <ArrowBackOutlinedIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-          <Box>
-            <Typography variant="body2" color="text.secondary" fontWeight={600}>
-              Doctor fee details
-            </Typography>
-            <Stack direction="row" alignItems="center" gap={1.25} flexWrap="wrap" sx={{ mt: 0.25 }}>
-              <Typography variant="h4" fontWeight={900} sx={{ letterSpacing: '-0.02em' }}>
-                Token #{String(token.tokenNumber).padStart(3, '0')}
+        <Box sx={{ position: 'absolute', left: -70, bottom: -120, width: 220, height: 220, borderRadius: '50%', border: `2px solid ${alpha(theme.palette.common.white, 0.14)}`, pointerEvents: 'none' }} />
+        <Box sx={{ position: 'absolute', right: -50, top: -110, width: 280, height: 280, borderRadius: '50%', border: `2px solid ${alpha(theme.palette.common.white, 0.18)}`, pointerEvents: 'none' }} />
+        <Box sx={{ position: 'absolute', right: 70, top: -170, width: 360, height: 360, borderRadius: '50%', border: `2px solid ${alpha(theme.palette.common.white, 0.1)}`, pointerEvents: 'none' }} />
+        <Box sx={{ position: 'absolute', right: '38%', bottom: -60, width: 120, height: 120, borderRadius: '50%', bgcolor: alpha(theme.palette.common.white, 0.06), pointerEvents: 'none' }} />
+        <Box
+          sx={{
+            position: 'relative',
+            zIndex: 1,
+            display: 'flex',
+            alignItems: { sm: 'center' },
+            flexDirection: { xs: 'column', sm: 'row' },
+            gap: 2,
+            justifyContent: 'space-between',
+          }}
+        >
+          <Stack direction="row" alignItems="center" spacing={1.75}>
+            <Tooltip title="Back">
+              <IconButton
+                onClick={() => goBack()}
+                size="small"
+                sx={{
+                  color: 'common.white',
+                  bgcolor: alpha(theme.palette.common.white, 0.18),
+                  border: `1px solid ${alpha(theme.palette.common.white, 0.28)}`,
+                  '&:hover': { bgcolor: alpha(theme.palette.common.white, 0.28) },
+                }}
+              >
+                <ArrowBackOutlinedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+            <DoctorAvatar src={token.doctor.avatar} name={doctorLabel} size={52} />
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="caption" fontWeight={700} sx={{ textTransform: 'uppercase', letterSpacing: '0.08em', opacity: 0.9 }}>
+                Doctor fee details
               </Typography>
-              <Chip color={status.color} label={status.label} size="small" sx={chipSx} />
-            </Stack>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }} fontWeight={500}>
-              {patientLabel} · {doctorLabel}
-            </Typography>
-          </Box>
-        </Stack>
+              <Stack direction="row" alignItems="center" gap={1.25} flexWrap="wrap">
+                <Typography variant="h4" fontWeight={900} sx={{ letterSpacing: '-0.02em', lineHeight: 1.15 }}>
+                  Token #{String(token.tokenNumber).padStart(3, '0')}
+                </Typography>
+                <Chip
+                  color={status.color}
+                  label={status.label}
+                  size="small"
+                  sx={{ ...chipSx, borderRadius: 99, boxShadow: `0 2px 8px ${alpha(theme.palette.common.black, 0.15)}` }}
+                />
+              </Stack>
+              <Typography variant="body2" sx={{ mt: 0.25, opacity: 0.9 }} fontWeight={500}>
+                {patientLabel} · {doctorLabel}
+              </Typography>
+            </Box>
+          </Stack>
 
-        <Stack direction="row" gap={1} flexWrap="wrap">
-          {canOpenPatient && (
+          <Stack direction="row" gap={1} flexWrap="wrap">
+            {canOpenPatient && (
+              <Button
+                variant="outlined"
+                sx={{
+                  borderRadius: 99,
+                  fontWeight: 700,
+                  px: 2,
+                  textTransform: 'none',
+                  color: 'common.white',
+                  borderColor: alpha(theme.palette.common.white, 0.6),
+                  '&:hover': { borderColor: 'common.white', bgcolor: alpha(theme.palette.common.white, 0.12) },
+                }}
+                onClick={() => navigate(`/patients/${token.patientId}`, { state: { from: location.pathname } })}
+              >
+                Open patient
+              </Button>
+            )}
             <Button
-              variant="outlined"
-              sx={{ borderRadius: 2, fontWeight: 700, textTransform: 'none' }}
-              onClick={() => navigate(`/patients/${token.patientId}`, { state: { from: location.pathname } })}
+              variant="contained"
+              sx={{
+                borderRadius: 99,
+                fontWeight: 800,
+                px: 2.25,
+                textTransform: 'none',
+                bgcolor: 'common.white',
+                color: 'primary.dark',
+                boxShadow: `0 6px 16px ${alpha(theme.palette.common.black, 0.15)}`,
+                '&:hover': { bgcolor: alpha(theme.palette.common.white, 0.9) },
+              }}
+              onClick={() => goBack()}
             >
-              Open patient
+              Back to reports
             </Button>
-          )}
-          <Button
-            variant="contained"
-            sx={{ borderRadius: 2, fontWeight: 700, textTransform: 'none' }}
-            onClick={() => goBack()}
-          >
-            Back to reports
-          </Button>
-        </Stack>
-      </Box>
+          </Stack>
+        </Box>
+      </Paper>
 
+      {/* KPI cards — same style as OPD Reports (colored 4px left border, round icon) */}
       <Box
         sx={{
           display: 'grid',
-          gap: 1.75,
-          gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' },
+          gap: 2,
+          gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, minmax(0, 1fr))' },
         }}
       >
         {summaryCards.map((c) => (
-          <Paper key={c.label} elevation={0} sx={{ p: 2.25, ...softCard, position: 'relative', overflow: 'hidden' }}>
-            <Box
-              sx={{
-                position: 'absolute',
-                top: -18,
-                right: -18,
-                width: 72,
-                height: 72,
-                borderRadius: '50%',
-                bgcolor: alpha(c.color, 0.1),
-              }}
-            />
-            <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
-              <Box>
-                <Typography variant="caption" color="text.secondary" fontWeight={700}>
-                  {c.label}
-                </Typography>
-                <Typography fontWeight={900} fontSize={20} sx={{ mt: 0.25, letterSpacing: '-0.02em' }}>
-                  {c.value}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" fontWeight={600}>
-                  {c.note}
-                </Typography>
+          <Paper
+            key={c.label}
+            elevation={0}
+            sx={{
+              ...softCard,
+              p: 1.75,
+              borderLeft: '4px solid',
+              borderLeftColor: c.color,
+              minWidth: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              transition: 'transform 0.2s, box-shadow 0.2s',
+              '&:hover': {
+                transform: 'translateY(-2px)',
+                boxShadow: isDark ? 'none' : `0 8px 24px ${alpha(theme.palette.common.black, 0.06)}`,
+              },
+            }}
+          >
+            <Stack direction="row" alignItems="flex-start" justifyContent="space-between" spacing={1}>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography fontWeight={800} fontSize={13.5} noWrap>{c.label}</Typography>
+                <Typography fontSize={11.5} color="text.secondary" noWrap>{c.note}</Typography>
               </Box>
               <Box
                 sx={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 2,
+                  width: 34,
+                  height: 34,
+                  borderRadius: '50%',
+                  flexShrink: 0,
                   display: 'grid',
                   placeItems: 'center',
-                  bgcolor: alpha(c.color, 0.12),
                   color: c.color,
+                  bgcolor: alpha(c.color, isDark ? 0.18 : 0.1),
+                  '& svg': { fontSize: 18 },
                 }}
               >
                 {c.icon}
               </Box>
             </Stack>
+            <Typography
+              fontWeight={900}
+              sx={{ mt: 'auto', pt: 1.25, fontSize: 22, lineHeight: 1.1, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+            >
+              {c.value}
+            </Typography>
           </Paper>
         ))}
       </Box>
 
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: '1.2fr 0.8fr' } }}>
-        <Paper elevation={0} sx={{ ...softCard, p: 2.5 }}>
-          <Typography fontWeight={800} sx={{ mb: 2 }}>
-            Visit details
-          </Typography>
-          <Stack spacing={1.75}>
+      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1.6fr) minmax(260px, 0.8fr)' } }}>
+        {/* Visit details */}
+        <Paper elevation={0} sx={{ ...softCard, overflow: 'hidden' }}>
+          <Stack direction="row" spacing={1.5} alignItems="center" sx={{ px: 2.5, py: 1.75, borderBottom: '1px solid', borderColor: 'divider' }}>
+            <Box sx={sectionIconSx}>
+              <ConfirmationNumberOutlinedIcon sx={{ fontSize: 20 }} />
+            </Box>
+            <Box>
+              <Typography fontWeight={800} fontSize={15}>Visit details</Typography>
+              <Typography variant="caption" color="text.secondary">Token, patient, doctor and fee type for this visit.</Typography>
+            </Box>
+          </Stack>
+          <Box sx={{ p: 2, display: 'grid', gap: 1.25, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
             {detailRows.map((row) => (
-              <Stack key={row.label} direction="row" spacing={1.5} alignItems="flex-start">
-                <Box sx={{ mt: 0.15 }}>{row.icon}</Box>
+              <Stack
+                key={row.label}
+                direction="row"
+                spacing={1.25}
+                alignItems="flex-start"
+                sx={{
+                  p: 1.5,
+                  minWidth: 0,
+                  borderRadius: '16px',
+                  bgcolor: alpha(theme.palette.primary.main, isDark ? 0.06 : 0.03),
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  gridColumn: row.label === 'Reason' || row.label === 'Notes' ? { sm: '1 / -1' } : 'auto',
+                }}
+              >
+                <Box
+                  sx={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: '50%',
+                    flexShrink: 0,
+                    display: 'grid',
+                    placeItems: 'center',
+                    color: 'primary.main',
+                    bgcolor: alpha(theme.palette.primary.main, isDark ? 0.16 : 0.1),
+                    '& svg': { fontSize: '17px !important', color: 'inherit !important' },
+                  }}
+                >
+                  {row.icon}
+                </Box>
                 <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                  <Typography fontSize={11} color="text.secondary" fontWeight={700} sx={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                     {row.label}
                   </Typography>
                   {typeof row.value === 'string' ? (
-                    <Typography fontWeight={700} fontSize={14}>
+                    <Typography fontWeight={700} fontSize={14} sx={{ wordBreak: 'break-word' }}>
                       {row.value}
                     </Typography>
                   ) : (
@@ -343,30 +447,30 @@ export function OpdFeeDetailPage(): React.JSX.Element {
                 </Box>
               </Stack>
             ))}
-          </Stack>
+          </Box>
         </Paper>
 
-        <Paper elevation={0} sx={{ ...softCard, p: 2.5 }}>
-          <Typography fontWeight={800} sx={{ mb: 2 }}>
-            Doctor
-          </Typography>
-          <Stack direction="row" spacing={1.5} alignItems="center">
-            <DoctorAvatar
-              src={token.doctor.avatar}
-              name={doctorLabel}
-              size={52}
-            />
-            <Box sx={{ minWidth: 0 }}>
-              <Typography fontWeight={800} noWrap>
-                {doctorLabel}
-              </Typography>
-              <Typography variant="body2" color="text.secondary" fontWeight={600}>
-                Consultation {money(fee)}
-              </Typography>
+        {/* Doctor card — same style as the OPD Reports doctor card */}
+        <Paper elevation={0} sx={{ ...softCard, p: 2, display: 'flex', flexDirection: 'column' }}>
+          <Box>
+            <Typography fontWeight={800} fontSize={15}>Doctor</Typography>
+            <Typography fontSize={11.5} color="text.secondary">Consulted on this token</Typography>
+          </Box>
+          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', py: 2 }}>
+            <Box sx={{ p: '4px', borderRadius: '50%', border: '3px solid', borderColor: alpha(theme.palette.primary.main, 0.35) }}>
+              <DoctorAvatar src={token.doctor.avatar} name={doctorLabel} size={88} />
             </Box>
-          </Stack>
+            <Typography fontWeight={800} fontSize={16} sx={{ mt: 1.5, maxWidth: '100%' }} noWrap>
+              {doctorLabel}
+            </Typography>
+            <Chip
+              label={`Consultation ${money(fee)}`}
+              size="small"
+              sx={{ mt: 0.75, height: 22, fontSize: 11.5, fontWeight: 700, borderRadius: 99, color: 'primary.main', bgcolor: alpha(theme.palette.primary.main, isDark ? 0.16 : 0.1) }}
+            />
+          </Box>
           {token.prescription ? (
-            <Box sx={{ mt: 2.5, p: 1.5, borderRadius: 2, bgcolor: alpha(theme.palette.primary.main, 0.06) }}>
+            <Box sx={{ mt: 'auto', p: 1.5, borderRadius: '16px', bgcolor: alpha(theme.palette.primary.main, isDark ? 0.1 : 0.06), border: '1px solid', borderColor: alpha(theme.palette.primary.main, 0.16) }}>
               <Typography variant="caption" color="text.secondary" fontWeight={700}>
                 Prescription
               </Typography>
@@ -382,9 +486,11 @@ export function OpdFeeDetailPage(): React.JSX.Element {
               </Typography>
             </Box>
           ) : (
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }} fontWeight={600}>
-              No prescription linked to this token.
-            </Typography>
+            <Box sx={{ mt: 'auto', p: 1.5, borderRadius: '16px', border: '1px dashed', borderColor: 'divider', textAlign: 'center' }}>
+              <Typography variant="body2" color="text.secondary" fontWeight={600}>
+                No prescription linked to this token.
+              </Typography>
+            </Box>
           )}
         </Paper>
       </Box>

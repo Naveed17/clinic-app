@@ -1,3 +1,5 @@
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
@@ -8,12 +10,8 @@ import MoneyOffOutlinedIcon from '@mui/icons-material/MoneyOffOutlined';
 import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
-import TrendingUpOutlinedIcon from '@mui/icons-material/TrendingUpOutlined';
-import CalendarTodayOutlinedIcon from '@mui/icons-material/CalendarTodayOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import RestartAltOutlinedIcon from '@mui/icons-material/RestartAltOutlined';
-import FilterAltOutlinedIcon from '@mui/icons-material/FilterAltOutlined';
-import CheckCircleOutlineOutlinedIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import {
   Alert,
   Avatar,
@@ -54,7 +52,7 @@ import {
 } from '@/components/TableUI';
 import { DoctorAvatar } from '@/components/DoctorAvatar';
 import { reportsService } from '@/services/reports.service';
-import type { OpdDailyReport, OpdInvoiceRow, OpdFeeRow } from '@/types/report';
+import type { OpdDailyReport } from '@/types/report';
 import type { TokenPerson } from '@/types/token';
 import { OpdReportPrint } from '@/features/reports/OpdReportPrint';
 import type { OpdPrintSection } from '@/features/reports/OpdReportPdf';
@@ -124,7 +122,16 @@ function getThisMonthRange(): [string, string] {
   return [toYmd(first), toYmd(now)];
 }
 
-function getActiveDatePreset(from: string, to: string): 'today' | 'yesterday' | 'week' | 'month' | 'custom' {
+type DatePresetKey = 'today' | 'yesterday' | 'week' | 'month';
+
+function getPresetRange(preset: DatePresetKey): [string, string] {
+  if (preset === 'today') return [todayYmd(), todayYmd()];
+  if (preset === 'yesterday') return [getYesterdayYmd(), getYesterdayYmd()];
+  if (preset === 'week') return getThisWeekRange();
+  return getThisMonthRange();
+}
+
+function getActiveDatePreset(from: string, to: string): DatePresetKey | 'custom' {
   const t = todayYmd();
   if (from === t && to === t) return 'today';
   const y = getYesterdayYmd();
@@ -171,11 +178,11 @@ function formatInvoiceWhen(iso: string): string {
   return new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short' });
 }
 
-function exportToCsv(filename: string, rows: Record<string, any>[], headers: { key: string; label: string }[]) {
+function exportToCsv<T extends object>(filename: string, rows: T[], headers: { key: string; label: string }[]) {
   if (!rows || rows.length === 0) return;
   const headerLine = headers.map(h => `"${h.label.replace(/"/g, '""')}"`).join(',');
   const dataLines = rows.map(r =>
-    headers.map(h => `"${String(r[h.key] ?? '').replace(/"/g, '""')}"`).join(',')
+    headers.map(h => `"${String((r as Record<string, unknown>)[h.key] ?? '').replace(/"/g, '""')}"`).join(',')
   );
   const csvContent = '\uFEFF' + [headerLine, ...dataLines].join('\r\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -205,7 +212,16 @@ export function OpdReportsPage(): React.JSX.Element {
   const [isPageChanging, setIsPageChanging] = useState(false);
   const [preview, setPreview] = useState<{ report: OpdDailyReport; section: OpdPrintSection } | null>(null);
 
-  const activePreset = useMemo(() => getActiveDatePreset(dateFrom, dateTo), [dateFrom, dateTo]);
+  // Remember which preset was clicked: on a Monday "This Week" and on the 1st "This Month" have the same
+  // range as "Today", so matching by dates alone would always highlight "Today".
+  const [chosenPreset, setChosenPreset] = useState<DatePresetKey | null>('today');
+  const activePreset = useMemo(() => {
+    if (chosenPreset) {
+      const [from, to] = getPresetRange(chosenPreset);
+      if (from === dateFrom && to === dateTo) return chosenPreset;
+    }
+    return getActiveDatePreset(dateFrom, dateTo);
+  }, [chosenPreset, dateFrom, dateTo]);
 
   const handlePageChange = (newPage: number) => {
     setIsPageChanging(true);
@@ -224,7 +240,7 @@ export function OpdReportsPage(): React.JSX.Element {
     queryFn: () => window.clinic.tokens.doctors(),
     staleTime: 60_000,
   });
-  const doctorList = doctors.data ?? [];
+  const doctorList = useMemo(() => doctors.data ?? [], [doctors.data]);
   const doctorById = useMemo(() => new Map(doctorList.map((doctor) => [doctor.id, doctor])), [doctorList]);
   const doctorByName = useMemo(() => {
     const map = new Map<string, TokenPerson>();
@@ -318,10 +334,12 @@ export function OpdReportsPage(): React.JSX.Element {
   // Collection efficiency
   const totalBilled = data?.invoices.billed ?? 0;
   const totalCollected = data?.invoices.collected ?? 0;
-  const collectionRate = totalBilled > 0 ? Math.min(100, Math.round((totalCollected / totalBilled) * 100)) : 100;
+  // No bills in the period → no rate (show a dash, not 100%)
+  const collectionRate: number | null = totalBilled > 0 ? Math.min(100, Math.round((totalCollected / totalBilled) * 100)) : null;
 
   // Preset handlers
-  const handlePresetSelect = (preset: 'today' | 'yesterday' | 'week' | 'month') => {
+  const handlePresetSelect = (preset: DatePresetKey) => {
+    setChosenPreset(preset);
     if (preset === 'today') {
       const t = todayYmd();
       setDateFrom(t);
@@ -415,8 +433,8 @@ export function OpdReportsPage(): React.JSX.Element {
       {
         label: 'Collected Revenue',
         value: money(data?.invoices.collected ?? 0),
-        subText: `Recovery rate: ${collectionRate}%`,
-        badge: `${collectionRate}% Collected`,
+        subText: collectionRate === null ? 'Recovery rate: —' : `Recovery rate: ${collectionRate}%`,
+        badge: collectionRate === null ? 'No bills yet' : `${collectionRate}% Collected`,
         icon: <AccountBalanceWalletOutlinedIcon fontSize="medium" />,
         color: theme.palette.success.main,
         bg: alpha(theme.palette.success.main, 0.08),
@@ -497,127 +515,326 @@ export function OpdReportsPage(): React.JSX.Element {
     setPreview({ report: data, section });
   }
 
+  // ── Look & feel (shared with the Dashboard cards) ──
+  const isDark = theme.palette.mode === 'dark';
+  const cardSx = {
+    borderRadius: '24px',
+    border: '1px solid',
+    borderColor: 'divider',
+    bgcolor: 'background.paper',
+    boxShadow: isDark ? 'none' : `0 4px 20px ${alpha(theme.palette.common.black, 0.03)}`,
+  } as const;
+  // White field used for Date range and Doctor on the green banner
+  const fieldDarkBg = `color-mix(in srgb, ${theme.palette.primary.main} 14%, ${theme.palette.background.paper} 86%)`;
+  const bannerFieldSx = {
+    height: 44,
+    borderRadius: '12px',
+    // Dark mode: same surface as the cards (slight green tint), not the near-black input colour
+    bgcolor: isDark ? `${fieldDarkBg} !important` : 'background.paper',
+    backdropFilter: 'none',
+    '& .MuiSelect-select, & .MuiOutlinedInput-input': { bgcolor: 'transparent !important' },
+    boxShadow: `0 4px 14px ${alpha(theme.palette.common.black, 0.12)}`,
+    transition: 'box-shadow 0.15s',
+    '&:hover': { boxShadow: `0 6px 18px ${alpha(theme.palette.common.black, 0.18)}` },
+    '&.Mui-focused': { boxShadow: `0 0 0 3px ${alpha(theme.palette.common.white, 0.45)}` },
+  } as const;
+  const roundBtnSx = {
+    width: 30,
+    height: 30,
+    border: '1px solid',
+    borderColor: 'divider',
+    color: 'text.secondary',
+  } as const;
+  const squareBtnSx = {
+    width: 40,
+    height: 40,
+    borderRadius: '12px',
+    border: '1px solid',
+    borderColor: 'divider',
+    color: 'text.primary',
+    '&:hover': { color: 'primary.main', borderColor: alpha(theme.palette.primary.main, 0.4), bgcolor: alpha(theme.palette.primary.main, 0.06) },
+  } as const;
+  const selectedDoctor = doctorId ? doctorById.get(doctorId) : undefined;
+  const selectedDoctorRow = doctorId ? data?.fees.byDoctor.find((row) => row.doctorId === doctorId) : undefined;
+  function stepDoctor(direction: 1 | -1): void {
+    if (doctorList.length === 0) return;
+    // Cycle: All Doctors → each doctor → back to All Doctors
+    const ids = ['', ...doctorList.map((doctor) => doctor.id)];
+    const current = Math.max(0, ids.indexOf(doctorId));
+    setDoctorId(ids[(current + direction + ids.length) % ids.length]);
+  }
+  const donutTrack = alpha(theme.palette.text.primary, isDark ? 0.12 : 0.07);
+  const feeLegend = [
+    { label: 'Paid', count: overallPaid, color: theme.palette.primary.main },
+    { label: 'Discount', count: overallDiscounted, color: theme.palette.info.main },
+    { label: 'Half', count: overallHalf, color: theme.palette.warning.main },
+    { label: 'Free', count: overallFree, color: theme.palette.success.main },
+  ];
+  // Invoices tab: how many bills in the period are paid, partial, unpaid or refunded/void (counts only)
+  const invoiceStatusLegend = (() => {
+    const counts = { paid: 0, partial: 0, unpaid: 0, closed: 0 };
+    for (const row of data?.invoices.rows ?? []) {
+      const status = String(row.status || '').toUpperCase();
+      if (status === 'PAID') counts.paid += 1;
+      else if (status === 'PARTIALLY_PAID') counts.partial += 1;
+      else if (status === 'REFUNDED' || status === 'VOID') counts.closed += 1;
+      else counts.unpaid += 1;
+    }
+    return [
+      { label: 'Paid', count: counts.paid, color: theme.palette.success.main },
+      { label: 'Partial', count: counts.partial, color: theme.palette.warning.main },
+      { label: 'Unpaid', count: counts.unpaid, color: theme.palette.error.main },
+      { label: 'Refunded / Void', count: counts.closed, color: theme.palette.text.disabled },
+    ];
+  })();
+  const donutItems = tab === 'invoices' ? invoiceStatusLegend : feeLegend;
+  const donutTotal = tab === 'invoices' ? (data?.invoices.rows.length ?? 0) : (data?.fees.count ?? 0);
+  const donutBackground = (() => {
+    if (donutTotal <= 0) return `conic-gradient(${donutTrack} 0 100%)`;
+    let start = 0;
+    const stops = donutItems.map((item) => {
+      const end = start + (item.count / donutTotal) * 100;
+      const stop = `${item.color} ${start}% ${end}%`;
+      start = end;
+      return stop;
+    });
+    if (start < 100) stops.push(`${donutTrack} ${start}% 100%`);
+    return `conic-gradient(${stops.join(', ')})`;
+  })();
+  const donutLegend = donutItems.map((item) => ({ label: item.label, value: String(item.count), color: item.color }));
+  const sectionTabSx = {
+    position: 'relative' as const,
+    zIndex: 1,
+    minHeight: 0,
+    pl: 0.75,
+    pr: 2.5,
+    py: 0.75,
+    borderRadius: 99,
+    fontSize: 14,
+    fontWeight: 700,
+    textTransform: 'none' as const,
+    color: 'text.secondary',
+    alignItems: 'flex-start',
+    '&.Mui-selected': { fontWeight: 800, color: 'text.primary' },
+  };
+  const sectionTabs = [
+    {
+      value: 'invoices' as const,
+      label: 'Invoices & Billing',
+      hint: 'Bills, payments and dues',
+      count: invoiceRows.length,
+      icon: <ReceiptLongOutlinedIcon sx={{ fontSize: 18 }} />,
+    },
+    {
+      value: 'fees' as const,
+      label: 'Doctor Fees (Tokens)',
+      hint: 'Consultation fees and doctor settlement',
+      count: feeRows.length,
+      icon: <LocalHospitalOutlinedIcon sx={{ fontSize: 18 }} />,
+    },
+  ];
+  const datePresets: { key: 'today' | 'yesterday' | 'week' | 'month'; label: string }[] = [
+    { key: 'today', label: 'Today' },
+    { key: 'yesterday', label: 'Yesterday' },
+    { key: 'week', label: 'This Week' },
+    { key: 'month', label: 'This Month' },
+  ];
+  const periodLabel = isRange
+    ? `${formatShortYmd(dateFrom)} – ${formatShortYmd(dateTo)}`
+    : (() => {
+      const [y, m, d] = dateFrom.split('-').map(Number);
+      return new Date(y, (m || 1) - 1, d || 1).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    })();
+
   return (
     <>
-      <Stack spacing={2.5} sx={{ pb: 3 }}>
-        {/* Top Header Card */}
+      <Stack spacing={2.5} sx={{ pb: 3, minWidth: 0 }}>
+        {/* ── Header banner: title + filters (Dashboard-style gradient with rings) ── */}
         <Paper
           elevation={0}
           sx={{
-            p: { xs: 2, sm: 2.5 },
-            borderRadius: 1,
-            border: '1px solid',
-            borderColor: 'divider',
-            bgcolor: 'background.paper',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.04)',
+            p: { xs: 2.25, md: 2.75 },
+            borderRadius: '24px',
+            border: 'none',
+            background: `linear-gradient(135deg, ${theme.palette.primary.dark} 0%, ${theme.palette.primary.main} 55%, ${theme.palette.primary.light} 100%)`,
+            color: 'common.white',
+            position: 'relative',
+            overflow: 'hidden',
+            boxShadow: `0 12px 32px ${alpha(theme.palette.primary.main, isDark ? 0.18 : 0.28)}`,
           }}
         >
+          {/* Decorative rings */}
+          <Box sx={{ position: 'absolute', left: -70, bottom: -120, width: 220, height: 220, borderRadius: '50%', border: `2px solid ${alpha(theme.palette.common.white, 0.14)}`, pointerEvents: 'none' }} />
+          <Box sx={{ position: 'absolute', right: -50, top: -110, width: 280, height: 280, borderRadius: '50%', border: `2px solid ${alpha(theme.palette.common.white, 0.18)}`, pointerEvents: 'none' }} />
+          <Box sx={{ position: 'absolute', right: 70, top: -170, width: 360, height: 360, borderRadius: '50%', border: `2px solid ${alpha(theme.palette.common.white, 0.1)}`, pointerEvents: 'none' }} />
+          <Box sx={{ position: 'absolute', right: '38%', bottom: -60, width: 120, height: 120, borderRadius: '50%', bgcolor: alpha(theme.palette.common.white, 0.06), pointerEvents: 'none' }} />
+
           <Box
             sx={{
+              position: 'relative',
+              zIndex: 1,
               display: 'flex',
-              flexDirection: { xs: 'column', md: 'row' },
+              flexDirection: { xs: 'column', lg: 'row' },
+              alignItems: { xs: 'flex-start', lg: 'center' },
               justifyContent: 'space-between',
-              alignItems: { xs: 'flex-start', md: 'center' },
-              gap: 2,
+              gap: 2.25,
             }}
           >
-            {/* Title & Description */}
-            <Box>
+            <Box sx={{ minWidth: 0 }}>
               <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
-                <Box
-                  sx={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: '50%',
-                    bgcolor: 'primary.main',
-                    boxShadow: (th) => `0 0 10px ${th.palette.primary.main}`,
-                  }}
-                />
-                <Typography variant="caption" color="text.secondary" fontWeight={700} sx={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                <Box sx={{ width: 30, height: 30, borderRadius: '10px', display: 'grid', placeItems: 'center', bgcolor: alpha(theme.palette.common.white, 0.2) }}>
+                  <AssessmentOutlinedIcon sx={{ fontSize: 18 }} />
+                </Box>
+                <Typography variant="caption" fontWeight={700} sx={{ textTransform: 'uppercase', letterSpacing: '0.08em', opacity: 0.9 }}>
                   Daily Settlement & Financial Audit
                 </Typography>
               </Stack>
               <Typography variant="h4" fontWeight={900} sx={{ letterSpacing: '-0.02em', lineHeight: 1.15 }}>
                 OPD Reports
               </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, maxWidth: 540 }}>
-                Invoices and doctor consultation fees for a day or date range. Pick a doctor if they ask for their settlement.
+              <Typography variant="body2" sx={{ mt: 0.5, opacity: 0.9, fontWeight: 600 }}>
+                {periodLabel}
               </Typography>
             </Box>
 
-            {/* Quick Actions & Date Controls */}
-            <Stack direction="column" alignItems={{ xs: 'flex-start', md: 'flex-end' }} spacing={1.5} width={{ xs: '100%', md: 'auto' }}>
-              {/* Presets */}
-              <Stack direction="row" spacing={0.75} alignItems="center" flexWrap="wrap">
-                <Chip
-                  label="Today"
-                  size="small"
-                  onClick={() => handlePresetSelect('today')}
-                  color={activePreset === 'today' ? 'primary' : 'default'}
-                  variant={activePreset === 'today' ? 'filled' : 'outlined'}
-                  sx={{ fontWeight: 700, borderRadius: 999, cursor: 'pointer', height: 28, fontSize: 12, px: 0.5 }}
-                />
-                <Chip
-                  label="Yesterday"
-                  size="small"
-                  onClick={() => handlePresetSelect('yesterday')}
-                  color={activePreset === 'yesterday' ? 'primary' : 'default'}
-                  variant={activePreset === 'yesterday' ? 'filled' : 'outlined'}
-                  sx={{ fontWeight: 700, borderRadius: 999, cursor: 'pointer', height: 28, fontSize: 12, px: 0.5 }}
-                />
-                <Chip
-                  label="This Week"
-                  size="small"
-                  onClick={() => handlePresetSelect('week')}
-                  color={activePreset === 'week' ? 'primary' : 'default'}
-                  variant={activePreset === 'week' ? 'filled' : 'outlined'}
-                  sx={{ fontWeight: 700, borderRadius: 999, cursor: 'pointer', height: 28, fontSize: 12, px: 0.5 }}
-                />
-                <Chip
-                  label="This Month"
-                  size="small"
-                  onClick={() => handlePresetSelect('month')}
-                  color={activePreset === 'month' ? 'primary' : 'default'}
-                  variant={activePreset === 'month' ? 'filled' : 'outlined'}
-                  sx={{ fontWeight: 700, borderRadius: 999, cursor: 'pointer', height: 28, fontSize: 12, px: 0.5 }}
-                />
-              </Stack>
-
-              {/* DatePicker & Doctor Filter & Action Buttons */}
-              <Stack direction="row" gap={1.25} alignItems="center" flexWrap="wrap" width="100%">
-                <LocalizationProvider dateAdapter={AdapterDateFns}>
-                  <DateRangePickerField
-                    dateFrom={dateFrom}
-                    dateTo={dateTo}
-                    onChange={(from, to) => {
-                      setDateFrom(from);
-                      setDateTo(to);
+            <Stack direction="column" alignItems={{ xs: 'flex-start', lg: 'flex-end' }} spacing={1.25} sx={{ flexShrink: 0, maxWidth: '100%' }}>
+              {/* Presets — MUI Tabs with a sliding white pill */}
+              <Tabs
+                value={activePreset === 'custom' ? false : activePreset}
+                onChange={(_e, next: 'today' | 'yesterday' | 'week' | 'month') => handlePresetSelect(next)}
+                aria-label="Date presets"
+                sx={{
+                  minHeight: 0,
+                  p: '4px',
+                  borderRadius: 99,
+                  bgcolor: isDark ? fieldDarkBg : alpha(theme.palette.common.white, 0.16),
+                  border: `1px solid ${isDark ? theme.palette.divider : alpha(theme.palette.common.white, 0.22)}`,
+                  '& .MuiTabs-indicator': {
+                    height: '100%',
+                    borderRadius: 99,
+                    bgcolor: isDark ? 'primary.main' : 'common.white',
+                    boxShadow: `0 2px 8px ${alpha(theme.palette.common.black, 0.15)}`,
+                    zIndex: 0,
+                    transition: 'all 300ms cubic-bezier(0.4, 0, 0.2, 1)',
+                  },
+                }}
+              >
+                {datePresets.map((preset) => (
+                  <Tab
+                    key={preset.key}
+                    value={preset.key}
+                    label={preset.label}
+                    disableRipple
+                    sx={{
+                      position: 'relative',
+                      zIndex: 1,
+                      minHeight: 0,
+                      minWidth: 0,
+                      px: 1.75,
+                      py: 0.7,
+                      borderRadius: 99,
+                      fontSize: 13,
+                      fontWeight: 600,
+                      lineHeight: 1.6,
+                      textTransform: 'none',
+                      color: isDark ? 'text.secondary' : 'common.white',
+                      transition: 'color 250ms',
+                      '&:hover': { bgcolor: alpha(theme.palette.common.white, isDark ? 0.05 : 0.1), color: isDark ? 'text.primary' : undefined },
+                      '&.Mui-selected': { color: isDark ? 'primary.contrastText' : 'primary.dark', fontWeight: 800 },
                     }}
                   />
-                </LocalizationProvider>
+                ))}
+              </Tabs>
 
-                <FormControl size="small" sx={{ minWidth: 200, height: 40 }}>
-                  <InputLabel sx={{ fontSize: 13 }}>Doctor</InputLabel>
+              <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                {/* Date + doctor — two matching white fields (label inside, same height) */}
+                <Box
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 1,
+                    flexWrap: 'wrap',
+                    color: 'text.primary',
+                    // Date range field: same shape as the doctor field
+                    '& .MuiTextField-root': { minWidth: 230, width: 230 },
+                    '& .MuiTextField-root .MuiOutlinedInput-root': {
+                      ...bannerFieldSx,
+                      pr: 1.25,
+                      // The shared field is read-only, which the theme paints grey; keep it white like the doctor field
+                      '&.Mui-readOnly, &.Mui-readOnly:hover': {
+                        backgroundColor: `${isDark ? fieldDarkBg : theme.palette.background.paper} !important`,
+                        boxShadow: `0 4px 14px ${alpha(theme.palette.common.black, 0.12)} !important`,
+                      },
+                    },
+                    '& .MuiTextField-root .MuiOutlinedInput-input.MuiInputBase-readOnly, & .MuiTextField-root .MuiOutlinedInput-input': {
+                      color: 'text.primary',
+                      WebkitTextFillColor: theme.palette.text.primary,
+                    },
+                    '& .MuiTextField-root .MuiOutlinedInput-input': {
+                      pt: '19px',
+                      pb: '5px',
+                      pl: 1.75,
+                      fontSize: 13,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    },
+                    '& .MuiTextField-root .MuiInputLabel-root': {
+                      transform: 'translate(14px, 6px) scale(1)',
+                      fontSize: 10.5,
+                      fontWeight: 600,
+                      color: 'text.secondary',
+                    },
+                    '& .MuiTextField-root .MuiOutlinedInput-notchedOutline': { border: 'none' },
+                    '& .MuiTextField-root .MuiOutlinedInput-notchedOutline legend': { display: 'none' },
+                  }}
+                >
+                  <LocalizationProvider dateAdapter={AdapterDateFns}>
+                    <DateRangePickerField
+                      dateFrom={dateFrom}
+                      dateTo={dateTo}
+                      onChange={(from, to) => {
+                        setDateFrom(from);
+                        setDateTo(to);
+                      }}
+                    />
+                  </LocalizationProvider>
+
                   <Select
-                    label="Doctor"
+                    size="small"
                     value={doctorId}
+                    displayEmpty
                     onChange={(e) => setDoctorId(String(e.target.value))}
-                    sx={{ borderRadius: 1, '& .MuiOutlinedInput-notchedOutline': { borderRadius: 1 } }}
+                    inputProps={{ 'aria-label': 'Doctor' }}
                     MenuProps={selectMenuProps}
+                    sx={{
+                      ...bannerFieldSx,
+                      minWidth: 210,
+                      '& .MuiOutlinedInput-notchedOutline': { border: 'none' },
+                      '& .MuiSelect-select': { display: 'flex', alignItems: 'center', py: 0, pl: 1.75, height: '100% !important' },
+                    }}
                     renderValue={(value) => {
-                      if (!value) return 'All Doctors';
-                      const doctor = doctorById.get(String(value));
-                      const name = doctor ? doctorLabel(doctor) : 'Doctor';
+                      const doctor = value ? doctorById.get(String(value)) : undefined;
                       return (
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, height: '100%' }}>
-                          <DoctorAvatar src={doctor?.avatar} name={name} size={22} />
-                          <Typography fontSize={13} noWrap>{name}</Typography>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                          <Box sx={{ minWidth: 0, lineHeight: 1.15 }}>
+                            <Typography fontSize={10.5} color="text.secondary" fontWeight={600} sx={{ lineHeight: 1.2 }}>
+                              Doctor
+                            </Typography>
+                            <Typography fontSize={13} fontWeight={700} noWrap sx={{ lineHeight: 1.25 }}>
+                              {doctor ? doctorLabel(doctor) : 'All Doctors'}
+                            </Typography>
+                          </Box>
                         </Box>
                       );
                     }}
                   >
                     <MenuItem value="">
-                      <em>All Doctors</em>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
+                        <Box sx={{ width: 26, height: 26, borderRadius: '50%', display: 'grid', placeItems: 'center', bgcolor: alpha(theme.palette.primary.main, 0.14), color: 'primary.main' }}>
+                          <LocalHospitalOutlinedIcon sx={{ fontSize: 15 }} />
+                        </Box>
+                        <Typography fontSize={13}>All Doctors</Typography>
+                      </Box>
                     </MenuItem>
                     {doctorList.map((doctor) => (
                       <MenuItem key={doctor.id} value={doctor.id}>
@@ -628,7 +845,7 @@ export function OpdReportsPage(): React.JSX.Element {
                       </MenuItem>
                     ))}
                   </Select>
-                </FormControl>
+                </Box>
 
                 <Button
                   variant="outlined"
@@ -639,14 +856,17 @@ export function OpdReportsPage(): React.JSX.Element {
                     borderRadius: 999,
                     fontWeight: 700,
                     px: 2,
-                    height: 40,
+                    height: 42,
                     textTransform: 'none',
-                    borderColor: 'divider',
+                    color: isDark ? 'text.primary' : 'common.white',
+                    bgcolor: isDark ? fieldDarkBg : 'transparent',
+                    borderColor: isDark ? theme.palette.divider : alpha(theme.palette.common.white, 0.6),
+                    '&:hover': { borderColor: isDark ? alpha(theme.palette.primary.main, 0.5) : 'common.white', bgcolor: isDark ? fieldDarkBg : alpha(theme.palette.common.white, 0.12) },
+                    '&.Mui-disabled': { color: alpha(theme.palette.common.white, isDark ? 0.35 : 0.55), borderColor: isDark ? theme.palette.divider : alpha(theme.palette.common.white, 0.3), bgcolor: isDark ? fieldDarkBg : 'transparent' },
                   }}
                 >
                   Export CSV
                 </Button>
-
                 <Button
                   variant="contained"
                   disabled={!data}
@@ -655,11 +875,14 @@ export function OpdReportsPage(): React.JSX.Element {
                   sx={{
                     borderRadius: 999,
                     fontWeight: 800,
-                    px: 2.75,
-                    height: 40,
-                    flexShrink: 0,
+                    px: 2.5,
+                    height: 42,
                     textTransform: 'none',
-                    boxShadow: (th) => `0 4px 14px ${alpha(th.palette.primary.main, 0.4)}`,
+                    bgcolor: isDark ? fieldDarkBg : 'common.white',
+                    color: isDark ? 'primary.light' : 'primary.dark',
+                    boxShadow: `0 6px 16px ${alpha(theme.palette.common.black, 0.15)}`,
+                    '&:hover': { bgcolor: isDark ? fieldDarkBg : alpha(theme.palette.common.white, 0.9), boxShadow: isDark ? `0 0 0 2px ${alpha(theme.palette.primary.main, 0.5)}` : undefined },
+                    '&.Mui-disabled': { bgcolor: isDark ? fieldDarkBg : alpha(theme.palette.common.white, 0.35), color: alpha(theme.palette.common.white, isDark ? 0.35 : 0.7) },
                   }}
                 >
                   Print all
@@ -669,209 +892,322 @@ export function OpdReportsPage(): React.JSX.Element {
           </Box>
         </Paper>
 
-        {/* 4 Glassmorphic KPI Cards */}
+        {/* ── Section switcher: changes the cards, the doctor summary and the table below ── */}
+        <Paper
+          elevation={0}
+          sx={{
+            ...cardSx,
+            borderRadius: 99,
+            p: 0.75,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1.5,
+            flexWrap: 'wrap',
+          }}
+        >
+          <Tabs
+            value={tab}
+            onChange={(_e, next: 'invoices' | 'fees') => {
+              setTab(next);
+              setSearch('');
+              setStatusFilter('ALL');
+              setFeeTypeFilter('ALL');
+            }}
+            aria-label="Report section"
+            sx={{
+              bgcolor: alpha(theme.palette.text.primary, isDark ? 0.08 : 0.05),
+              borderRadius: 99,
+              p: '4px',
+              minHeight: 0,
+              '& .MuiTabs-indicator': {
+                height: '100%',
+                borderRadius: 99,
+                bgcolor: 'background.paper',
+                boxShadow: theme.shadows[3],
+                zIndex: 0,
+                transition: 'all 300ms cubic-bezier(0.4, 0, 0.2, 1)',
+              },
+            }}
+          >
+            {sectionTabs.map((section) => {
+              const selected = tab === section.value;
+              return (
+                <Tab
+                  key={section.value}
+                  value={section.value}
+                  disableRipple
+                  sx={sectionTabSx}
+                  label={
+                    <Stack direction="row" spacing={1.25} alignItems="center">
+                      <Box
+                        sx={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: '50%',
+                          display: 'grid',
+                          placeItems: 'center',
+                          flexShrink: 0,
+                          color: selected ? 'common.white' : 'text.secondary',
+                          background: selected
+                            ? `linear-gradient(135deg, ${theme.palette.primary.dark} 0%, ${theme.palette.primary.main} 100%)`
+                            : alpha(theme.palette.text.primary, 0.06),
+                          transition: 'background 250ms, color 250ms',
+                        }}
+                      >
+                        {section.icon}
+                      </Box>
+                      <Box sx={{ textAlign: 'left' }}>
+                        <Stack direction="row" spacing={0.75} alignItems="center">
+                          <span>{section.label}</span>
+                          <Chip
+                            label={String(section.count)}
+                            size="small"
+                            color={selected ? 'primary' : 'default'}
+                            sx={{ fontWeight: 700, height: 20, fontSize: 11, borderRadius: 99 }}
+                          />
+                        </Stack>
+                        <Typography component="span" sx={{ display: 'block', fontSize: 11, fontWeight: 500, color: 'text.secondary', lineHeight: 1.3 }}>
+                          {section.hint}
+                        </Typography>
+                      </Box>
+                    </Stack>
+                  }
+                />
+              );
+            })}
+          </Tabs>
+          <Typography fontSize={12} color="text.secondary" sx={{ px: 1.5, display: { xs: 'none', md: 'block' } }}>
+            Cards, summary and table below follow this selection
+          </Typography>
+        </Paper>
+
+        {/* ── Cards row: Doctor card · Donut card · KPI cards ── */}
         {report.isLoading ? (
           <StatCardsSkeleton count={summaryCards.length} />
         ) : (
-          <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: `repeat(${summaryCards.length}, 1fr)` } }}>
-            {summaryCards.map((card) => (
-              <Paper
-                key={card.label}
-                elevation={0}
-                sx={{
-                  p: 2.5,
-                  borderRadius: 1,
-                  bgcolor: (th) =>
-                    th.palette.mode === 'dark'
-                      ? alpha(card.color, 0.05)
-                      : '#ffffff',
-                  border: '1px solid',
-                  borderColor: card.borderColor,
-                  position: 'relative',
-                  overflow: 'hidden',
-                  transition: 'transform 0.2s, box-shadow 0.2s',
-                  '&:hover': {
-                    transform: 'translateY(-2px)',
-                    boxShadow: (th) => `0 6px 20px ${alpha(card.color, 0.15)}`,
-                  },
-                }}
-              >
-                {/* Background Glow accent */}
-                <Box
-                  sx={{
-                    position: 'absolute',
-                    top: -24,
-                    right: -24,
-                    width: 80,
-                    height: 80,
-                    borderRadius: '50%',
-                    bgcolor: alpha(card.color, 0.08),
-                    filter: 'blur(16px)',
-                    pointerEvents: 'none',
-                  }}
-                />
-
-                <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', mb: 1.5 }}>
-                  <Box
-                    sx={{
-                      width: 42,
-                      height: 42,
-                      borderRadius: 1,
-                      bgcolor: card.bg,
-                      color: card.color,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    {card.icon}
-                  </Box>
-                  <Chip
-                    label={card.badge}
-                    size="small"
-                    sx={{
-                      fontSize: 11,
-                      fontWeight: 700,
-                      height: 22,
-                      borderRadius: 1,
-                      bgcolor: alpha(card.color, 0.12),
-                      color: card.color,
-                      border: `1px solid ${alpha(card.color, 0.25)}`,
-                    }}
-                  />
-                </Box>
-
-                <Typography variant="body2" color="text.secondary" fontWeight={600} sx={{ fontSize: 13 }}>
-                  {card.label}
-                </Typography>
-                <Typography fontWeight={900} fontSize={22} sx={{ lineHeight: 1.25, my: 0.5, letterSpacing: '-0.01em' }}>
-                  {card.value}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" fontWeight={500} sx={{ display: 'block', fontSize: 11.5 }}>
-                  {card.subText}
-                </Typography>
-              </Paper>
-            ))}
-          </Box>
-        )}
-
-        {/* Visual Analytics / Settlement Bar */}
-        {data && (
-          <Paper
-            elevation={0}
+          <Box
             sx={{
-              p: 2,
-              borderRadius: 1,
-              border: '1px solid',
-              borderColor: 'divider',
-              bgcolor: (th) => (th.palette.mode === 'dark' ? alpha(th.palette.background.paper, 0.6) : '#f8fafc'),
+              display: 'grid',
+              gap: 2,
+              gridTemplateColumns: { xs: '1fr', md: '1fr 1fr', lg: '250px 320px minmax(0, 1fr)' },
+              alignItems: 'stretch',
             }}
           >
-            {tab === 'invoices' ? (
-              <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, alignItems: { xs: 'flex-start', md: 'center' }, justifyContent: 'space-between', gap: 2 }}>
-                <Box sx={{ flex: 1, width: '100%' }}>
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-                    <Typography fontSize={13} fontWeight={700}>
-                      Collection Status ({collectionRate}% Recovered)
-                    </Typography>
-                    <Typography fontSize={12} color="text.secondary">
-                      Collected: <strong>{money(totalCollected)}</strong> of {money(totalBilled)}
-                    </Typography>
+            {/* Doctor card (reference card 1) */}
+            <Paper elevation={0} sx={{ ...cardSx, p: 2, display: 'flex', flexDirection: 'column' }}>
+              <Stack direction="row" alignItems="center" justifyContent="space-between">
+                <Box>
+                  <Typography fontWeight={800} fontSize={15}>Doctor</Typography>
+                  <Typography fontSize={11.5} color="text.secondary">
+                    {doctorId ? 'Settlement for one doctor' : `${doctorList.length} doctors`}
+                  </Typography>
+                </Box>
+                <Stack direction="row" spacing={0.5}>
+                  <IconButton size="small" aria-label="Previous doctor" onClick={() => stepDoctor(-1)} disabled={doctorList.length === 0} sx={roundBtnSx}>
+                    <ChevronLeftIcon fontSize="small" />
+                  </IconButton>
+                  <IconButton size="small" aria-label="Next doctor" onClick={() => stepDoctor(1)} disabled={doctorList.length === 0} sx={roundBtnSx}>
+                    <ChevronRightIcon fontSize="small" />
+                  </IconButton>
+                </Stack>
+              </Stack>
+
+              <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', py: 2 }}>
+                {selectedDoctor ? (
+                  <Box sx={{ p: '4px', borderRadius: '50%', border: '3px solid', borderColor: alpha(theme.palette.primary.main, 0.35) }}>
+                    <DoctorAvatar src={selectedDoctor.avatar} name={doctorLabel(selectedDoctor)} size={92} />
                   </Box>
-                  <Box
-                    sx={{
-                      height: 8,
-                      borderRadius: 1,
-                      bgcolor: (th) => alpha(th.palette.divider, 0.3),
-                      overflow: 'hidden',
-                      display: 'flex',
-                    }}
-                  >
-                    <Box
-                      sx={{
-                        width: `${collectionRate}%`,
-                        bgcolor: 'success.main',
-                        transition: 'width 0.4s ease-in-out',
-                      }}
-                    />
-                    <Box
-                      sx={{
-                        width: `${100 - collectionRate}%`,
-                        bgcolor: 'warning.main',
-                        transition: 'width 0.4s ease-in-out',
-                      }}
-                    />
+                ) : (
+                  <Box sx={{ display: 'flex', justifyContent: 'center', '& > *:not(:first-of-type)': { ml: -1.5 } }}>
+                    {doctorList.slice(0, 3).map((doctor) => (
+                      <Box key={doctor.id} sx={{ borderRadius: '50%', border: '3px solid', borderColor: 'background.paper', bgcolor: 'background.paper' }}>
+                        <DoctorAvatar src={doctor.avatar} name={doctorLabel(doctor)} size={doctorList.length === 1 ? 92 : 60} />
+                      </Box>
+                    ))}
+                    {doctorList.length === 0 ? (
+                      <Box sx={{ width: 92, height: 92, borderRadius: '50%', display: 'grid', placeItems: 'center', bgcolor: alpha(theme.palette.primary.main, 0.1), color: 'primary.main' }}>
+                        <LocalHospitalOutlinedIcon sx={{ fontSize: 40 }} />
+                      </Box>
+                    ) : null}
+                  </Box>
+                )}
+                <Typography fontWeight={800} fontSize={16} sx={{ mt: 1.5, maxWidth: '100%' }} noWrap>
+                  {selectedDoctor ? `Dr. ${doctorLabel(selectedDoctor).replace(/^Dr\.?\s*/i, '')}` : 'All Doctors'}
+                </Typography>
+                <Typography fontSize={12} color="text.secondary">
+                  {selectedDoctorRow
+                    ? `${selectedDoctorRow.tokens} tokens · Net ${money(selectedDoctorRow.net)}`
+                    : 'Use the arrows to pick a doctor'}
+                </Typography>
+              </Box>
+
+              <Stack direction="row" spacing={1} justifyContent="center">
+                <Tooltip title="Print all">
+                  <span>
+                    <IconButton aria-label="Print all" onClick={() => handlePrint('all')} disabled={!data} sx={squareBtnSx}>
+                      <PrintOutlinedIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Tooltip title="Export CSV">
+                  <span>
+                    <IconButton
+                      aria-label="Export CSV"
+                      onClick={handleExportCsv}
+                      disabled={!data || (tab === 'invoices' ? invoiceRows.length === 0 : feeRows.length === 0)}
+                      sx={squareBtnSx}
+                    >
+                      <FileDownloadOutlinedIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Tooltip title="Show all doctors">
+                  <span>
+                    <IconButton aria-label="Show all doctors" onClick={() => setDoctorId('')} disabled={!doctorId} sx={squareBtnSx}>
+                      <RestartAltOutlinedIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+              </Stack>
+            </Paper>
+
+            {/* Donut card (reference card 3) */}
+            <Paper elevation={0} sx={{ ...cardSx, p: 2, display: 'flex', flexDirection: 'column' }}>
+              <Stack direction="row" alignItems="flex-start" justifyContent="space-between" spacing={1}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography fontWeight={800} fontSize={15} noWrap>
+                    {tab === 'invoices' ? 'Bill Status' : 'OPD Checkup Distribution'}
+                  </Typography>
+                  <Typography fontSize={11.5} color="text.secondary" noWrap>
+                    {tab === 'invoices'
+                      ? `Collected: ${money(totalCollected)} of ${money(totalBilled)}`
+                      : `${data?.fees.byDoctor.length ?? 0} Active Doctors · Net: ${money(data?.fees.net ?? 0)}`}
+                  </Typography>
+                </Box>
+                <Tooltip title={tab === 'invoices' ? 'Print invoices' : 'Print doctor fees'}>
+                  <span>
+                    <IconButton
+                      size="small"
+                      aria-label={tab === 'invoices' ? 'Print invoices' : 'Print doctor fees'}
+                      onClick={() => handlePrint(tab === 'invoices' ? 'invoices' : 'fees')}
+                      disabled={!data}
+                      sx={roundBtnSx}
+                    >
+                      <PrintOutlinedIcon sx={{ fontSize: 16 }} />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+              </Stack>
+
+              <Box sx={{ display: 'grid', placeItems: 'center', py: 1.75 }}>
+                <Box
+                  role="img"
+                  aria-label={tab === 'invoices' ? `${donutTotal} bills` : `${donutTotal} patients`}
+                  sx={{ width: 150, height: 150, borderRadius: '50%', background: donutBackground, display: 'grid', placeItems: 'center' }}
+                >
+                  <Box sx={{ width: 112, height: 112, borderRadius: '50%', bgcolor: 'background.paper', display: 'grid', placeItems: 'center', textAlign: 'center' }}>
+                    <Box>
+                      <Typography fontWeight={900} fontSize={30} sx={{ lineHeight: 1, letterSpacing: '-0.03em', color: donutTotal > 0 ? 'text.primary' : 'text.disabled' }}>
+                        {donutTotal}
+                      </Typography>
+                      <Typography fontSize={11} color="text.secondary" fontWeight={600} sx={{ mt: 0.4 }}>
+                        {donutTotal > 0
+                          ? (tab === 'invoices' ? 'Bills' : 'Patients')
+                          : (tab === 'invoices' ? 'No bills yet' : 'No visits yet')}
+                      </Typography>
+                    </Box>
                   </Box>
                 </Box>
-                <Stack direction="row" spacing={1} flexWrap="wrap">
-                  <Chip
-                    icon={<CheckCircleOutlineOutlinedIcon style={{ fontSize: 14 }} />}
-                    label={`Collected: ${money(totalCollected)}`}
-                    size="small"
-                    color="success"
-                    variant="outlined"
-                    sx={{ fontWeight: 700, fontSize: 11.5 }}
-                  />
-                  <Chip
-                    icon={<UndoOutlinedIcon style={{ fontSize: 14 }} />}
-                    label={`Due: ${money(data.invoices.outstanding)}`}
-                    size="small"
-                    color="warning"
-                    variant="outlined"
-                    sx={{ fontWeight: 700, fontSize: 11.5 }}
-                  />
-                </Stack>
               </Box>
-            ) : (
-              <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, alignItems: { xs: 'flex-start', md: 'center' }, justifyContent: 'space-between', gap: 2 }}>
-                <Box sx={{ flex: 1, width: '100%' }}>
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-                    <Typography fontSize={13} fontWeight={700}>
-                      OPD Checkup Distribution ({data.fees.count} Patients)
+
+              <Box sx={{ display: 'grid', gridTemplateColumns: `repeat(${donutLegend.length}, minmax(0, 1fr))`, gap: 1.25, mt: 'auto' }}>
+                {donutLegend.map((item) => (
+                  <Box key={item.label} sx={{ minWidth: 0 }}>
+                    <Typography fontWeight={900} fontSize={donutLegend.length > 2 ? 15 : 14} noWrap sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                      {item.value}
                     </Typography>
-                    <Typography fontSize={12} color="text.secondary">
-                      {overallPaid} Paid · {overallDiscounted} Discount · {overallHalf} Half · {overallFree} Free
+                    <Box sx={{ height: 5, borderRadius: 99, bgcolor: item.color, my: 0.6 }} />
+                    <Typography fontSize={11} color="text.secondary" fontWeight={600} sx={{ lineHeight: 1.25 }}>
+                      {item.label}
                     </Typography>
                   </Box>
-                  <Box
-                    sx={{
-                      height: 8,
-                      borderRadius: 1,
-                      bgcolor: (th) => alpha(th.palette.divider, 0.3),
-                      overflow: 'hidden',
-                      display: 'flex',
-                    }}
-                  >
-                    <Box sx={{ width: `${data.fees.count > 0 ? (overallPaid / data.fees.count) * 100 : 0}%`, bgcolor: 'primary.main' }} />
-                    <Box sx={{ width: `${data.fees.count > 0 ? (overallDiscounted / data.fees.count) * 100 : 0}%`, bgcolor: 'info.main' }} />
-                    <Box sx={{ width: `${data.fees.count > 0 ? (overallHalf / data.fees.count) * 100 : 0}%`, bgcolor: 'warning.main' }} />
-                    <Box sx={{ width: `${data.fees.count > 0 ? (overallFree / data.fees.count) * 100 : 0}%`, bgcolor: 'success.main' }} />
-                  </Box>
-                </Box>
-                <Stack direction="row" spacing={1} flexWrap="wrap">
-                  <Chip label={`${data.fees.byDoctor.length} Active Doctors`} size="small" variant="filled" sx={{ fontWeight: 700, fontSize: 11.5 }} />
-                  <Chip label={`Net: ${money(data.fees.net)}`} size="small" color="primary" sx={{ fontWeight: 800, fontSize: 11.5 }} />
-                </Stack>
+                ))}
               </Box>
-            )}
-          </Paper>
+            </Paper>
+
+            {/* KPI cards */}
+            <Box
+              sx={{
+                display: 'grid',
+                gap: 2,
+                gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+                gridColumn: { md: '1 / -1', lg: 'auto' },
+              }}
+            >
+              {summaryCards.map((card, index) => (
+                <Paper
+                  key={card.label}
+                  elevation={0}
+                  sx={{
+                    ...cardSx,
+                    p: 1.75,
+                    borderLeft: '4px solid',
+                    borderLeftColor: card.color,
+                    minWidth: 0,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gridColumn: { sm: summaryCards.length % 2 === 1 && index === summaryCards.length - 1 ? '1 / -1' : 'auto' },
+                    transition: 'transform 0.2s, box-shadow 0.2s',
+                    '&:hover': {
+                      transform: 'translateY(-2px)',
+                      boxShadow: isDark ? 'none' : `0 8px 24px ${alpha(theme.palette.common.black, 0.06)}`,
+                    },
+                  }}
+                >
+                  <Stack direction="row" alignItems="flex-start" justifyContent="space-between" spacing={1}>
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography fontWeight={800} fontSize={13.5} noWrap>{card.label}</Typography>
+                      <Typography fontSize={11.5} color="text.secondary" noWrap>{card.subText}</Typography>
+                    </Box>
+                    <Box
+                      sx={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: '50%',
+                        flexShrink: 0,
+                        display: 'grid',
+                        placeItems: 'center',
+                        color: card.color,
+                        bgcolor: alpha(card.color, isDark ? 0.18 : 0.1),
+                        '& svg': { fontSize: 18 },
+                      }}
+                    >
+                      {card.icon}
+                    </Box>
+                  </Stack>
+                  <Stack direction="row" alignItems="flex-end" justifyContent="space-between" spacing={1} sx={{ mt: 'auto', pt: 1.25 }}>
+                    <Typography fontWeight={900} sx={{ fontSize: 22, lineHeight: 1.1, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
+                      {card.value}
+                    </Typography>
+                    <Chip
+                      label={card.badge}
+                      size="small"
+                      sx={{ height: 20, fontSize: 10.5, fontWeight: 700, borderRadius: 99, flexShrink: 0, maxWidth: '50%', color: card.color, bgcolor: alpha(card.color, isDark ? 0.18 : 0.1) }}
+                    />
+                  </Stack>
+                </Paper>
+              ))}
+            </Box>
+          </Box>
         )}
 
         {/* Doctor Settlement Cards / Table (When in Fees tab) */}
         {tab === 'fees' && (data?.fees.byDoctor.length ?? 0) > 0 ? (
-          <Paper
-            elevation={0}
-            sx={{
-              borderRadius: 1,
-              border: '1px solid',
-              borderColor: 'divider',
-              overflow: 'hidden',
-              boxShadow: '0 4px 18px rgba(0,0,0,0.03)',
-            }}
-          >
+          <Paper elevation={0} sx={{ ...cardSx, overflow: 'hidden' }}>
             <Box
               sx={{
-                px: 2.5,
+                px: { xs: 2, md: 2.5 },
                 py: 1.75,
                 borderBottom: '1px solid',
                 borderColor: 'divider',
@@ -880,18 +1216,34 @@ export function OpdReportsPage(): React.JSX.Element {
                 justifyContent: 'space-between',
                 flexWrap: 'wrap',
                 gap: 1.5,
-                bgcolor: (th) => (th.palette.mode === 'dark' ? alpha(th.palette.primary.main, 0.04) : alpha(th.palette.primary.main, 0.02)),
               }}
             >
-              <Box>
-                <Typography fontWeight={800} fontSize={15} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  Doctor Settlement Summary
-                  <Chip label={`${data?.fees.byDoctor.length} Doctors`} size="small" color="primary" variant="outlined" sx={{ fontWeight: 700, height: 20, fontSize: 10.5, borderRadius: 1 }} />
-                </Typography>
-                <Typography variant="caption" color="text.secondary">
-                  Per-doctor consultation fee breakdown, discounts, waivers & net payable amount.
-                </Typography>
-              </Box>
+              <Stack direction="row" spacing={1.5} alignItems="center" sx={{ minWidth: 0 }}>
+                <Box
+                  sx={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: '12px',
+                    display: 'grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                    color: 'common.white',
+                    background: `linear-gradient(135deg, ${theme.palette.primary.dark} 0%, ${theme.palette.primary.main} 100%)`,
+                    boxShadow: `0 6px 16px ${alpha(theme.palette.primary.main, 0.3)}`,
+                  }}
+                >
+                  <AccountBalanceWalletOutlinedIcon sx={{ fontSize: 20 }} />
+                </Box>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography fontWeight={800} fontSize={15} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    Doctor Settlement Summary
+                    <Chip label={`${data?.fees.byDoctor.length} Doctors`} size="small" color="primary" sx={{ fontWeight: 700, height: 20, fontSize: 10.5, borderRadius: 99 }} />
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    Per-doctor consultation fee breakdown, discounts, waivers & net payable amount.
+                  </Typography>
+                </Box>
+              </Stack>
               <Button
                 size="small"
                 variant="outlined"
@@ -941,31 +1293,66 @@ export function OpdReportsPage(): React.JSX.Element {
                           <DoctorCell name={row.doctorName} avatar={doctorById.get(row.doctorId)?.avatar} />
                         </TableCell>
                         <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>
-                          <Typography fontWeight={800} fontSize={14}>{row.tokens}</Typography>
+                          {/* Round mix ring around the token count: paid / discounted / half / free share */}
+                          {(() => {
+                            const segs = [
+                              { n: pCount, c: theme.palette.primary.main },
+                              { n: dCount, c: theme.palette.info.main },
+                              { n: hCount, c: theme.palette.warning.main },
+                              { n: fCount, c: theme.palette.success.main },
+                            ];
+                            const total = segs.reduce((s, x) => s + x.n, 0);
+                            let acc = 0;
+                            const ring =
+                              total > 0
+                                ? `conic-gradient(${segs
+                                    .filter((x) => x.n > 0)
+                                    .map((x) => {
+                                      const from = (acc / total) * 360;
+                                      acc += x.n;
+                                      return `${x.c} ${from}deg ${(acc / total) * 360}deg`;
+                                    })
+                                    .join(', ')})`
+                                : donutTrack;
+                            return (
+                              <Box sx={{ mx: 'auto', width: 38, height: 38, borderRadius: '50%', background: ring, display: 'grid', placeItems: 'center' }}>
+                                <Box sx={{ width: 30, height: 30, borderRadius: '50%', bgcolor: 'background.paper', display: 'grid', placeItems: 'center' }}>
+                                  <Typography fontWeight={800} fontSize={14} sx={{ fontVariantNumeric: 'tabular-nums' }}>{row.tokens}</Typography>
+                                </Box>
+                              </Box>
+                            );
+                          })()}
                         </TableCell>
-                        <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>
-                          <Chip label={String(pCount)} size="small" color="primary" variant="outlined" sx={{ fontWeight: 700, minWidth: 28, borderRadius: 1 }} />
+                        {[
+                          { n: pCount, c: theme.palette.primary.main },
+                          { n: dCount, c: theme.palette.info.main },
+                          { n: hCount, c: theme.palette.warning.main },
+                          { n: fCount, c: theme.palette.success.main },
+                        ].map((cnt, i) => (
+                          <TableCell key={i} align="center" sx={{ whiteSpace: 'nowrap' }}>
+                            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                              <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: cnt.n > 0 ? cnt.c : donutTrack }} />
+                              <Typography fontSize={14} fontWeight={cnt.n > 0 ? 800 : 500} color={cnt.n > 0 ? 'text.primary' : 'text.disabled'} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                                {cnt.n}
+                              </Typography>
+                            </Box>
+                          </TableCell>
+                        ))}
+                        <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{money(row.collected)}</TableCell>
+                        <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', color: row.refunded > 0 ? 'error.main' : 'text.disabled', fontWeight: row.refunded > 0 ? 700 : 400 }}>
+                          {money(row.refunded)}
                         </TableCell>
-                        <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>
-                          <Chip label={String(dCount)} size="small" color="info" variant={dCount > 0 ? 'filled' : 'outlined'} sx={{ fontWeight: 700, minWidth: 28, borderRadius: 1 }} />
-                        </TableCell>
-                        <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>
-                          <Chip label={String(hCount)} size="small" color="warning" variant={hCount > 0 ? 'filled' : 'outlined'} sx={{ fontWeight: 700, minWidth: 28, borderRadius: 1 }} />
-                        </TableCell>
-                        <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>
-                          <Chip label={String(fCount)} size="small" color="success" variant={fCount > 0 ? 'filled' : 'outlined'} sx={{ fontWeight: 700, minWidth: 28, borderRadius: 1 }} />
-                        </TableCell>
-                        <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{money(row.collected)}</TableCell>
-                        <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{money(row.refunded)}</TableCell>
                         <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                          <Typography fontWeight={900} color="success.main" fontSize={14.5}>{money(row.net)}</Typography>
+                          <Typography fontWeight={900} color="success.main" fontSize={14.5} sx={{ fontVariantNumeric: 'tabular-nums' }}>{money(row.net)}</Typography>
                           {(row.unpaid ?? 0) > 0 && (
-                            <Typography fontSize={11.5} fontWeight={700} color="error.main">
+                            <Typography fontSize={11.5} fontWeight={700} color="error.main" sx={{ mt: 0.25 }}>
                               Unpaid {money(row.unpaid ?? 0)}
                             </Typography>
                           )}
                         </TableCell>
-                        <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{money(row.received ?? row.net)}</TableCell>
+                        <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontWeight: 700 }}>
+                          {money(row.received ?? row.net)}
+                        </TableCell>
                         <TableCell align="center" sx={{ whiteSpace: 'nowrap', pr: 2 }}>
                           <Button
                             size="small"
@@ -989,12 +1376,9 @@ export function OpdReportsPage(): React.JSX.Element {
         <Paper
           elevation={0}
           sx={{
-            borderRadius: 1,
-            border: '1px solid',
-            borderColor: 'divider',
+            ...cardSx,
             overflow: 'hidden',
             position: 'relative',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.04)',
           }}
         >
           <FetchingBar show={(report.isFetching && !report.isLoading) || isPageChanging} />
@@ -1002,8 +1386,8 @@ export function OpdReportsPage(): React.JSX.Element {
           {/* Table Header Controls */}
           <Box
             sx={{
-              px: 2.5,
-              py: 1.5,
+              px: { xs: 2, md: 2.5 },
+              py: 1.75,
               borderBottom: '1px solid',
               borderColor: 'divider',
               display: 'flex',
@@ -1013,57 +1397,32 @@ export function OpdReportsPage(): React.JSX.Element {
               flexWrap: 'wrap',
             }}
           >
-            {/* Tabs */}
-            <Tabs
-              value={tab}
-              onChange={(_e, next: 'invoices' | 'fees') => {
-                setTab(next);
-                setSearch('');
-                setStatusFilter('ALL');
-                setFeeTypeFilter('ALL');
-              }}
-              sx={{
-                minHeight: 44,
-                '& .MuiTabs-indicator': { height: 3, borderRadius: '3px 3px 0 0' },
-                '& .MuiTab-root': {
-                  minHeight: 44,
-                  py: 1,
-                  px: 2,
-                  fontWeight: 800,
-                  fontSize: 14,
-                  textTransform: 'none',
-                },
-              }}
-            >
-              <Tab
-                value="invoices"
-                label={
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <span>Invoices & Billing</span>
-                    <Chip
-                      label={String(invoiceRows.length)}
-                      size="small"
-                      color={tab === 'invoices' ? 'primary' : 'default'}
-                      sx={{ fontWeight: 700, height: 20, fontSize: 11 }}
-                    />
-                  </Box>
-                }
-              />
-              <Tab
-                value="fees"
-                label={
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <span>Doctor Fees (Tokens)</span>
-                    <Chip
-                      label={String(feeRows.length)}
-                      size="small"
-                      color={tab === 'fees' ? 'primary' : 'default'}
-                      sx={{ fontWeight: 700, height: 20, fontSize: 11 }}
-                    />
-                  </Box>
-                }
-              />
-            </Tabs>
+            {/* Table title (section is chosen in the switcher above) */}
+            <Stack direction="row" spacing={1.25} alignItems="center" sx={{ minWidth: 0 }}>
+              <Box
+                sx={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: '12px',
+                  display: 'grid',
+                  placeItems: 'center',
+                  flexShrink: 0,
+                  color: 'primary.main',
+                  bgcolor: alpha(theme.palette.primary.main, isDark ? 0.16 : 0.1),
+                }}
+              >
+                {tab === 'invoices' ? <ReceiptLongOutlinedIcon sx={{ fontSize: 19 }} /> : <LocalHospitalOutlinedIcon sx={{ fontSize: 19 }} />}
+              </Box>
+              <Typography fontWeight={800} fontSize={15} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                {tab === 'invoices' ? 'Invoices & Billing' : 'Doctor Fees (Tokens)'}
+                <Chip
+                  label={String(tab === 'invoices' ? invoiceRows.length : feeRows.length)}
+                  size="small"
+                  color="primary"
+                  sx={{ fontWeight: 700, height: 20, fontSize: 11, borderRadius: 99 }}
+                />
+              </Typography>
+            </Stack>
 
             {/* Filters & Actions */}
             <Stack direction="row" alignItems="center" spacing={1.25} flexWrap="wrap" sx={{ ml: 'auto' }}>
@@ -1078,7 +1437,7 @@ export function OpdReportsPage(): React.JSX.Element {
                       setFeeTypeFilter(String(e.target.value));
                       setPage(0);
                     }}
-                    sx={{ borderRadius: 1, fontSize: 13 }}
+                    sx={{ borderRadius: '12px', fontSize: 13 }}
                     MenuProps={selectMenuProps}
                   >
                     <MenuItem value="ALL">All Fee Types</MenuItem>
@@ -1100,7 +1459,7 @@ export function OpdReportsPage(): React.JSX.Element {
                     setStatusFilter(String(e.target.value));
                     setPage(0);
                   }}
-                  sx={{ borderRadius: 1, fontSize: 13 }}
+                  sx={{ borderRadius: '12px', fontSize: 13 }}
                   MenuProps={selectMenuProps}
                 >
                   <MenuItem value="ALL">All Status</MenuItem>
@@ -1125,12 +1484,12 @@ export function OpdReportsPage(): React.JSX.Element {
                 value={search}
                 onChange={setSearch}
                 placeholder={tab === 'invoices' ? 'Search invoice or patient...' : 'Search token, patient or MR#...'}
-                sx={{ width: { xs: '100%', sm: 240 }, '& .MuiOutlinedInput-root': { borderRadius: 1 } }}
+                sx={{ width: { xs: '100%', sm: 240 }, '& .MuiOutlinedInput-root': { borderRadius: 99 } }}
               />
 
               {hasActiveFilters && (
                 <Tooltip title="Reset all filters">
-                  <IconButton size="small" onClick={handleResetFilters} sx={{ color: 'text.secondary', borderRadius: 1 }}>
+                  <IconButton size="small" onClick={handleResetFilters} sx={{ color: 'text.secondary', border: '1px solid', borderColor: 'divider' }}>
                     <RestartAltOutlinedIcon fontSize="small" />
                   </IconButton>
                 </Tooltip>
@@ -1157,13 +1516,13 @@ export function OpdReportsPage(): React.JSX.Element {
           </Box>
 
           {report.isError ? (
-            <Alert severity="error" sx={{ m: 2, borderRadius: 1 }}>
+            <Alert severity="error" sx={{ m: 2, borderRadius: '14px' }}>
               Unable to load OPD report. Please check your connection and retry.
             </Alert>
           ) : null}
 
           {/* Table Container */}
-          <Box sx={{ px: 2, py: 1.5, maxHeight: 'calc(100vh - 420px)', overflowY: 'auto' }}>
+          <Box sx={{ px: 2, py: 1.5, maxHeight: 'calc(100vh - 300px)', overflow: 'auto' }}>
             {tab === 'invoices' ? (
               <Table stickyHeader sx={{ borderCollapse: 'separate', borderSpacing: '0 6px' }}>
                 <TableHead sx={tableSx.head}>
@@ -1336,7 +1695,7 @@ export function OpdReportsPage(): React.JSX.Element {
                               size="small"
                               color="primary"
                               variant="filled"
-                              sx={{ fontWeight: 800, fontFamily: 'monospace', fontSize: 12, borderRadius: 1 }}
+                              sx={{ fontWeight: 800, fontFamily: 'monospace', fontSize: 12, borderRadius: '8px' }}
                             />
                           </TableCell>
                           <TableCell sx={{ whiteSpace: 'nowrap' }}>
@@ -1407,9 +1766,9 @@ export function OpdReportsPage(): React.JSX.Element {
               sx={{
                 px: 2.5,
                 py: 1.5,
-                borderTop: '1.5px solid',
+                borderTop: '1px solid',
                 borderColor: 'divider',
-                bgcolor: (th) => (th.palette.mode === 'dark' ? alpha(th.palette.common.black, 0.25) : alpha(th.palette.grey[100], 0.7)),
+                bgcolor: alpha(theme.palette.primary.main, isDark ? 0.06 : 0.035),
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
