@@ -2,7 +2,7 @@ import { getPrisma } from '../database/client';
 import { listInvoices } from '../invoices/invoice.service';
 import {
   PAYMENT_METHODS,
-  baseUnitOf,
+  productBaseUnit,
   returnShare,
   roundMoney,
   roundUnitPrice,
@@ -38,8 +38,10 @@ export async function getBill(id: string): Promise<BillDetail | null> {
   const batchIds = lines.flatMap((l) => (l.batchId ? [l.batchId] : []));
   const batches = await db.medicineBatch.findMany({
     where: { id: { in: batchIds } },
-    select: { id: true, batchNumber: true, medicine: { select: { unit: true } } },
+    select: { id: true, batchNumber: true, medicine: { select: { id: true, unit: true } } },
   });
+  const details = await db.pharmacyProduct.findMany({ where: { id: { in: batches.map((b) => b.medicine.id) } } });
+  const unitsById = new Map(details.map((d) => [d.id, d.packUnits]));
   const batchById = new Map(batches.map((b) => [b.id, b]));
   const back = returnedSoFar(lines);
 
@@ -64,7 +66,7 @@ export async function getBill(id: string): Promise<BillDetail | null> {
           id: l.id,
           name: l.name,
           type: l.lineType === 'SERVICE' ? ('SERVICE' as const) : ('MEDICINE' as const),
-          unit: l.lineType === 'SERVICE' ? '' : baseUnitOf(batch?.medicine.unit ?? ''),
+          unit: l.lineType === 'SERVICE' ? '' : productBaseUnit(batch?.medicine.unit ?? '', unitsById.get(batch?.medicine.id ?? '')),
           batchNumber: batch?.batchNumber ?? null,
           sold: l.baseQuantity,
           returned: back.get(l.id) ?? 0,

@@ -1,6 +1,6 @@
 import { getPrisma } from '../database/client';
 import { formatMedicineDisplayName } from '../../shared/medicineCatalog';
-import { baseUnitOf, roundMoney, type ReportDay, type SalesReport } from '../../shared/pharmacy';
+import { productBaseUnit, roundMoney, type ReportDay, type SalesReport } from '../../shared/pharmacy';
 import { formatDatePK, localDayBoundsFromDateStr } from '../utils/date';
 
 const isYmd = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -102,8 +102,9 @@ export async function salesReport(range: { from: string; to: string }): Promise<
   for (const m of movements) dayOf(m.createdAt).losses -= m.quantity * Number(m.unitCost);
 
   // Names. Everything is read at once: a year of ids would be too long for an IN list.
-  const [catalog, batches, invoices] = await Promise.all([
+  const [catalog, details, batches, invoices] = await Promise.all([
     db.medicine.findMany({ select: { id: true, name: true, mg: true, unit: true } }),
+    db.pharmacyProduct.findMany({ select: { id: true, packUnits: true } }),
     movements.length > 0 ? db.medicineBatch.findMany({ select: { id: true, batchNumber: true } }) : [],
     Promise.all(
       [...new Set([...returns.values()].map((r) => r.saleId))].map((id) =>
@@ -112,6 +113,8 @@ export async function salesReport(range: { from: string; to: string }): Promise<
     ),
   ]);
   const medicineById = new Map(catalog.map((m) => [m.id, m]));
+  const unitsById = new Map(details.map((d) => [d.id, d.packUnits]));
+  const unitOf = (id: string): string => productBaseUnit(medicineById.get(id)?.unit ?? '', unitsById.get(id));
   const batchById = new Map(batches.map((b) => [b.id, b.batchNumber]));
   const invoiceById = new Map(invoices.flatMap((i) => (i ? [[i.id, i] as const] : [])));
 
@@ -127,7 +130,7 @@ export async function salesReport(range: { from: string; to: string }): Promise<
       .map((m) => {
         const net = roundMoney(m.net);
         const cost = roundMoney(m.cost);
-        return { ...m, unit: baseUnitOf(medicineById.get(m.id)?.unit ?? ''), net, cost, profit: roundMoney(net - cost) };
+        return { ...m, unit: unitOf(m.id), net, cost, profit: roundMoney(net - cost) };
       })
       .sort((a, b) => b.net - a.net),
     payments: payments.map((p) => ({ method: p.method, amount: roundMoney(Number(p.amount)) })),
@@ -145,7 +148,7 @@ export async function salesReport(range: { from: string; to: string }): Promise<
         id: m.id,
         at: m.createdAt.toISOString(),
         name: medicine ? formatMedicineDisplayName(medicine.name, medicine.mg) : '',
-        unit: baseUnitOf(medicine?.unit ?? ''),
+        unit: unitOf(m.medicineId),
         batchNumber: batchById.get(m.batchId) ?? '',
         quantity: m.quantity,
         value: roundMoney(m.quantity * Number(m.unitCost)),

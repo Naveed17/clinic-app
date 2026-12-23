@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Alert, Box, Button, Dialog, DialogActions, DialogContent, LinearProgress, MenuItem, Stack,
-  Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography,
+  TableBody, TableCell, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
@@ -9,8 +9,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FormDialogTitle, SubmitButton, dialogActionsSx, dialogCancelBtnSx, dialogContentSx, dialogPaperProps,
 } from '@/components/DialogUI';
+import { tableSx } from '@/components/TableUI';
 import type { ImportResult, ImportRow } from '@shared/pharmacy';
 import { pharmacyCall } from './pharmacyApi';
+import { CardTable, MedicineCell } from './PharmacyTable';
 import {
   IMPORT_FIELDS, guessColumns, readRows, templateCsv, type ColumnMap, type FileUnit,
 } from './productImport';
@@ -144,7 +146,6 @@ export function ProductImportDialog({ onClose }: { onClose: () => void }): React
                       <TextField
                         key={f.key}
                         select
-                        size="small"
                         label={f.label}
                         required={f.key === 'name'}
                         value={columns[f.key] ?? ''}
@@ -162,11 +163,11 @@ export function ProductImportDialog({ onClose }: { onClose: () => void }): React
                   </Box>
                 </Box>
                 <Stack direction="row" spacing={1.5}>
-                  <TextField select size="small" label="Prices in the file are for one" value={priceUnit} sx={{ minWidth: 230 }}
+                  <TextField select label="Prices in the file are for one" value={priceUnit} sx={{ minWidth: 230 }}
                     onChange={(e) => setPriceUnit(e.target.value as FileUnit)}>
                     {UNITS.map((u) => <MenuItem key={u.value} value={u.value}>{u.label}</MenuItem>)}
                   </TextField>
-                  <TextField select size="small" label="Stock quantity is counted in" value={quantityUnit} sx={{ minWidth: 230 }}
+                  <TextField select label="Stock quantity is counted in" value={quantityUnit} sx={{ minWidth: 230 }}
                     onChange={(e) => setQuantityUnit(e.target.value as FileUnit)}>
                     {UNITS.map((u) => <MenuItem key={u.value} value={u.value}>{u.label}</MenuItem>)}
                   </TextField>
@@ -179,8 +180,8 @@ export function ProductImportDialog({ onClose }: { onClose: () => void }): React
                       Ready to import: {good.length}.
                       {bad.length > 0 && ` Left out because of a problem: ${bad.length}.`}
                     </Alert>
-                    <Table size="small">
-                      <TableHead>
+                    <CardTable>
+                      <TableHead sx={tableSx.head}>
                         <TableRow>
                           <TableCell>Row</TableCell>
                           <TableCell>Medicine</TableCell>
@@ -191,16 +192,16 @@ export function ProductImportDialog({ onClose }: { onClose: () => void }): React
                       </TableHead>
                       <TableBody>
                         {shown.map((r) => (
-                          <TableRow key={r.line}>
+                          <TableRow key={r.line} sx={tableSx.row}>
                             <TableCell>{r.line}</TableCell>
-                            <TableCell>{r.name || '—'}{r.row?.mg ? ` ${r.row.mg}mg` : ''}</TableCell>
+                            <TableCell><MedicineCell wrap name={`${r.name || '—'}${r.row?.mg ? ` ${r.row.mg}mg` : ''}`} /></TableCell>
                             <TableCell align="right">{r.row?.salePrice ?? '—'}</TableCell>
                             <TableCell align="right">{r.row?.opening?.quantity ?? '—'}</TableCell>
                             <TableCell sx={{ color: 'error.main' }}>{r.problems.join('. ')}</TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
-                    </Table>
+                    </CardTable>
                     {rows.length > SHOWN && (
                       <Typography variant="body2" color="text.secondary">Showing {SHOWN} of {rows.length} rows.</Typography>
                     )}

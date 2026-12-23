@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { getPrisma } from '../database/client';
 import { formatMedicineDisplayName } from '../../shared/medicineCatalog';
 import {
-  baseUnitOf,
   hasExpiry,
   parsePacks,
+  productBaseUnit,
   purchaseTotals,
   roundMoney,
   roundUnitPrice,
+  type LastPurchase,
   type PurchaseDetail,
   type PurchaseInput,
   type PurchaseReturnInput,
@@ -50,6 +51,18 @@ function purchaseMoment(day: string): Date {
  * Receive a supplier's bill. The bill, batches, stock, supplier balance and new sale prices are
  * saved together or not at all.
  */
+export async function lastPurchase(medicineId: string): Promise<LastPurchase | null> {
+  const db = getPrisma();
+  const item = await db.pharmacyPurchaseItem.findFirst({
+    where: { medicineId, returnOfItemId: null, unitCost: { gt: 0 } },
+    orderBy: { createdAt: 'desc' },
+  });
+  if (!item) return null;
+  const purchase = await db.pharmacyPurchase.findUnique({ where: { id: item.purchaseId }, select: { supplierId: true } });
+  const supplier = purchase && (await db.pharmacySupplier.findUnique({ where: { id: purchase.supplierId } }));
+  return { unit: item.unit, unitCost: Number(item.unitCost), supplierName: supplier?.name ?? '' };
+}
+
 export async function savePurchase(
   input: PurchaseInput,
   actor: ActorContext,
@@ -82,7 +95,8 @@ export async function savePurchase(
       const medicine = await tx.medicine.findUnique({ where: { id: String(l.medicineId ?? '') }, include: { batches: true } });
       if (!medicine || medicine.isDeleted) throw new Error('One of the medicines no longer exists.');
       const label = formatMedicineDisplayName(medicine.name, medicine.mg);
-      const packs = parsePacks((await tx.pharmacyProduct.findUnique({ where: { id: medicine.id } }))?.packUnits);
+      const packUnits = (await tx.pharmacyProduct.findUnique({ where: { id: medicine.id } }))?.packUnits;
+      const packs = parsePacks(packUnits);
       const unitSize = requireInt(l.unitSize, `${label}: unit`, 1);
       const pack = packs.find((p) => p.size === unitSize);
       if (unitSize !== 1 && !pack) throw new Error(`${label}: its pack size has changed. Choose the unit again.`);
@@ -96,7 +110,7 @@ export async function savePurchase(
         label,
         batchNumber: l.batchNumber,
         expiry: l.expiry ?? null,
-        unit: pack?.unit ?? baseUnitOf(medicine.unit),
+        unit: pack?.unit ?? productBaseUnit(medicine.unit, packUnits),
         unitSize,
         quantity,
         freeQuantity,
@@ -250,7 +264,10 @@ export async function returnPurchase(
           name: item.name,
           batchNumber: item.batchNumber,
           expiryDate: item.expiryDate,
-          unit: baseUnitOf((await tx.medicine.findUnique({ where: { id: item.medicineId } }))?.unit ?? ''),
+          unit: productBaseUnit(
+            (await tx.medicine.findUnique({ where: { id: item.medicineId } }))?.unit ?? '',
+            (await tx.pharmacyProduct.findUnique({ where: { id: item.medicineId } }))?.packUnits,
+          ),
           unitSize: 1,
           quantity,
           baseQuantity: quantity,

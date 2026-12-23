@@ -3,7 +3,7 @@ import { Avatar, Box, Button, Stack, Typography, type SxProps, type Theme } from
 import { useEffect, useRef, useState } from 'react';
 import { fileToAvatarDataUrl } from '@/utils/avatarImage';
 
-export type AvatarFallback = 'doctor' | 'admin' | 'receptionist' | 'lab_technician' | 'initials';
+export type AvatarFallback = 'doctor' | 'admin' | 'receptionist' | 'lab_technician' | 'pharmacist' | 'initials';
 
 export function avatarFallbackFromRole(role?: string | null): AvatarFallback {
   const key = String(role || '').toLowerCase();
@@ -11,6 +11,7 @@ export function avatarFallbackFromRole(role?: string | null): AvatarFallback {
   if (key === 'admin') return 'admin';
   if (key === 'receptionist') return 'receptionist';
   if (key === 'lab_technician' || key === 'lab technician') return 'lab_technician';
+  if (key === 'pharmacist') return 'pharmacist';
   return 'initials';
 }
 
@@ -83,10 +84,22 @@ function DefaultLabMark(): React.JSX.Element {
   );
 }
 
+function DefaultPharmacistMark(): React.JSX.Element {
+  return (
+    <MarkFrame>
+      <path d="M68 92l15-18" stroke="#0F766E" strokeWidth="6" strokeLinecap="round" />
+      <path d="M43 90h42c0 11-5 18-12 21v4H55v-4c-7-3-12-10-12-21z" fill="#14B8A6" />
+      <rect x="40" y="87" width="48" height="6" rx="3" fill="#0F766E" />
+      <path d="M64 96v12M58 102h12" stroke="#F8FAFC" strokeWidth="3.4" strokeLinecap="round" />
+    </MarkFrame>
+  );
+}
+
 function FallbackMark({ fallback }: { fallback: AvatarFallback }): React.JSX.Element | null {
   if (fallback === 'admin') return <DefaultAdminMark />;
   if (fallback === 'receptionist') return <DefaultReceptionistMark />;
   if (fallback === 'lab_technician') return <DefaultLabMark />;
+  if (fallback === 'pharmacist') return <DefaultPharmacistMark />;
   if (fallback === 'doctor') return <DefaultDoctorMark />;
   return null;
 }
@@ -102,6 +115,7 @@ const FALLBACK_LABEL: Record<AvatarFallback, string> = {
   admin: 'Admin',
   receptionist: 'Receptionist',
   lab_technician: 'Lab technician',
+  pharmacist: 'Pharmacist',
   initials: 'Staff',
 };
 

@@ -1,9 +1,11 @@
+import { useMemo } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import {
-  baseUnitOf,
+  categoryKey,
   parseExpiryMonth,
   roundMoney,
   type PackUnit,
+  type PharmacyCategory,
   type PharmacyOp,
   type PharmacyOpInput,
   type PharmacyOpOutput,
@@ -35,6 +37,28 @@ export function usePharmacyQuery<K extends PharmacyOp>(
   });
 }
 
+const TYPE_LABEL: Record<string, string> = { Tab: 'Tablet', 'D/W': 'Drip (D/W)', 'D/S': 'Drip (D/S)' };
+/** The type of a medicine in full, "Tab" → "Tablet". */
+export const typeLabel = (type: string): string => TYPE_LABEL[type] ?? type;
+
+/** All categories, one spelling each: the saved ones, and those that products got from a file. */
+export function useCategories(): PharmacyCategory[] {
+  const { data: saved } = usePharmacyQuery('categories.list', undefined);
+  const { data: products } = usePharmacyQuery('products.list', undefined);
+  return useMemo(() => {
+    const found = new Map((saved ?? []).map((c) => [categoryKey(c.name), c]));
+    for (const { category } of products ?? []) {
+      if (category && !found.has(categoryKey(category))) found.set(categoryKey(category), { name: category.trim(), units: [] });
+    }
+    return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [saved, products]);
+}
+export function useCategoryNames(): string[] {
+  return useCategories().map((c) => c.name);
+}
+/** In the address of the Products page: medicines without a category. */
+export const NO_CATEGORY = '-';
+
 export const money = (value: number): string =>
   `Rs. ${new Intl.NumberFormat('en-PK', { maximumFractionDigits: 2 }).format(Number(value) || 0)}`;
 
@@ -43,8 +67,13 @@ export function formatExpiry(iso: string | null): string {
   return iso ? `${iso.slice(5, 7)}/${iso.slice(0, 4)}` : 'No expiry';
 }
 
-export function unitOptions(type: string, packs: PackUnit[]): PackUnit[] {
-  return [{ unit: baseUnitOf(type), size: 1 }, ...packs];
+/** Units that usually hold several of a smaller one. */
+export const PACK_UNITS = ['Strip', 'Roll', 'Bag', 'Pack', 'Box', 'Carton'];
+/** Smallest first: the first one a category has is offered as the smallest unit of its products. */
+export const UNITS = ['Tablet', 'Capsule', 'Piece', 'Bottle', 'Injection', 'Vial', 'Ampoule', 'Tube', 'Sachet', ...PACK_UNITS];
+
+export function unitOptions(baseUnit: string, packs: PackUnit[]): PackUnit[] {
+  return [{ unit: baseUnit, size: 1 }, ...packs];
 }
 
 /** Text of a price field: the price of one unit shown for a pack of `size`. */
@@ -84,6 +113,10 @@ export function formatDay(ymd: string): string {
   const [y = 0, m = 1, d = 1] = ymd.split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
+
+/** "2026-12" → "Dec 2026" */
+export const formatMonth = (ym: string): string =>
+  new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1).toLocaleDateString('en', { month: 'short', year: 'numeric' });
 
 export function saveCsv(name: string, header: string[], rows: Array<Array<string | number>>): void {
   const cell = (v: string | number): string => {

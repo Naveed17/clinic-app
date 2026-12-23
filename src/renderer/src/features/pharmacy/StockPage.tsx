@@ -6,9 +6,10 @@ import { TableRowsSkeleton } from '@/components/LoadingUI';
 import {
   SearchField, TableBody, TableCell, TableHead, TablePageShell, TablePager, TableRow, chipSx, tableSx,
 } from '@/components/TableUI';
-import { COUNT_REASONS, baseUnitOf, expiresSoon, formatStock, type StockBatch } from '@shared/pharmacy';
-import { formatExpiry, money, num, pharmacyCall, usePharmacyQuery } from './pharmacyApi';
+import { COUNT_REASONS, expiresSoon, formatStock, type StockBatch } from '@shared/pharmacy';
+import { formatExpiry, money, num, pharmacyCall, typeLabel, usePharmacyQuery } from './pharmacyApi';
 import { NumberField } from './PharmacyFields';
+import { EmptyRow, Figure, IconText, MedicineCell } from './PharmacyTable';
 
 const PER_PAGE = 25;
 type Show = 'all' | 'soon' | 'expired';
@@ -104,10 +105,10 @@ export function StockPage(): React.JSX.Element {
           {error && <Alert severity="error" sx={{ m: 2 }}>{error.message}</Alert>}
           {countId && (
             <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ px: 2.5, py: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
-              <TextField select size="small" label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} sx={{ minWidth: 200 }}>
+              <TextField select label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} sx={{ minWidth: 200 }}>
                 {COUNT_REASONS.map((r) => <MenuItem key={r} value={r}>{r}</MenuItem>)}
               </TextField>
-              <TextField size="small" label="Note" required={reason === OTHER} value={note} onChange={(e) => setNote(e.target.value)} sx={{ flex: 1, minWidth: 160 }} />
+              <TextField label="Note" required={reason === OTHER} value={note} onChange={(e) => setNote(e.target.value)} sx={{ flex: 1, minWidth: 160 }} />
               <Typography variant="body2" color="text.secondary">{typed.length} entered</Typography>
               <Button onClick={() => openCount(false)} disabled={mutation.isPending}>Cancel</Button>
               <SubmitButton
@@ -146,27 +147,27 @@ export function StockPage(): React.JSX.Element {
         {isLoading ? (
           <TableRowsSkeleton cols={countId ? 9 : 8} />
         ) : filtered.length === 0 ? (
-          <TableRow>
-            <TableCell colSpan={countId ? 9 : 8} sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}>
-              {batches.length === 0 ? 'No stock yet. Enter a purchase in Stock In, or add opening stock in Products.' : 'No batches found.'}
-            </TableCell>
-          </TableRow>
+          <EmptyRow cols={countId ? 9 : 8}>
+            {batches.length === 0 ? 'No stock yet. Enter a purchase in Stock In, or add opening stock in Products.' : 'No batches found.'}
+          </EmptyRow>
         ) : (
           filtered.slice(current * PER_PAGE, (current + 1) * PER_PAGE).map((b) => {
             const state = stateOf(b);
             return (
               <TableRow key={b.batchId} sx={tableSx.row}>
-                <TableCell><Typography fontSize={13.5} fontWeight={600}>{b.name}</Typography></TableCell>
-                <TableCell>{b.batchNumber}</TableCell>
+                <TableCell><MedicineCell name={b.name} sub={typeLabel(b.type)} /></TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>{b.batchNumber}</TableCell>
                 <TableCell>
-                  {formatExpiry(b.expiryDate)}
-                  {state !== 'ok' && (
-                    <Chip size="small" color={state === 'expired' ? 'error' : 'warning'} label={state === 'expired' ? 'Expired' : 'Soon'} sx={{ ...chipSx, ml: 1 }} />
-                  )}
+                  <IconText tone={state === 'expired' ? 'error' : state === 'soon' ? 'warning' : 'info'}>
+                    {formatExpiry(b.expiryDate)}
+                    {state !== 'ok' && (
+                      <Chip size="small" color={state === 'expired' ? 'error' : 'warning'} label={state === 'expired' ? 'Expired' : 'Soon'} sx={{ ...chipSx, ml: 1 }} />
+                    )}
+                  </IconText>
                 </TableCell>
-                <TableCell>
-                  {formatStock(b.quantity, b.packs, baseUnitOf(b.type))}
-                  {countId && b.quantity > 0 && b.packs.length > 0 && <Typography fontSize={12} color="text.secondary">{b.quantity} single</Typography>}
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                  {formatStock(b.quantity, b.packs, b.baseUnit)}
+                  {countId && b.quantity > 0 && b.packs.length > 0 && <Typography fontSize={11.5} color="text.secondary">{b.quantity} single</Typography>}
                 </TableCell>
                 {countId && (
                   <TableCell sx={{ width: 180 }}>
@@ -178,9 +179,9 @@ export function StockPage(): React.JSX.Element {
                     />
                   </TableCell>
                 )}
-                <TableCell align="right">{money(b.unitCost)}</TableCell>
-                <TableCell align="right">{money(b.salePrice)}</TableCell>
-                <TableCell align="right">{money(b.quantity * b.unitCost)}</TableCell>
+                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{money(b.unitCost)}</TableCell>
+                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{money(b.salePrice)}</TableCell>
+                <TableCell align="right"><Figure value={money(b.quantity * b.unitCost)} /></TableCell>
                 <TableCell>{b.rack ?? '—'}</TableCell>
               </TableRow>
             );

@@ -1,26 +1,68 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, Dialog, DialogContent, MenuItem, Paper, Stack, TextField, Typography,
+  Alert, Box, Button, Chip, Dialog, DialogContent, MenuItem, Paper, Stack, TextField, ToggleButton, ToggleButtonGroup,
+  Typography, type Theme,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
+import AccountBalanceOutlinedIcon from '@mui/icons-material/AccountBalanceOutlined';
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
+import CloseOutlinedIcon from '@mui/icons-material/CloseOutlined';
+import CreditCardOutlinedIcon from '@mui/icons-material/CreditCardOutlined';
+import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
+import PhoneAndroidOutlinedIcon from '@mui/icons-material/PhoneAndroidOutlined';
+import RestartAltOutlinedIcon from '@mui/icons-material/RestartAltOutlined';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ConfirmDialog, SubmitButton, dialogPaperProps } from '@/components/DialogUI';
 import { PatientAutocomplete } from '@/components/PatientAutocomplete';
-import { softCardSx } from '@/components/TableUI';
+import { chipSx, softCardSx } from '@/components/TableUI';
 import { useAuth } from '@/features/auth/AuthContext';
 import {
   PAYMENT_METHODS, roundMoney, saleTotals, type PosProduct, type PrescriptionItem, type SaleShortage,
 } from '@shared/pharmacy';
 import { money, num, pharmacyCall, usePharmacyQuery } from './pharmacyApi';
 import { NumberField } from './PharmacyFields';
+import { RowAction } from './PharmacyTable';
 import { PosCart, ProductSearch } from './PosCart';
 import { SavedDialog, ShortageDialog, type SavedBill } from './PosDialogs';
 import {
   draftFromPrescription, linePrice, medicineLine, newDraft, serviceLine, useDraft, type CartLine, type Draft,
 } from './posDraft';
 import { PrescriptionTable } from './PrescriptionTable';
+
+const METHOD_ICON: Record<(typeof PAYMENT_METHODS)[number]['value'], React.ReactNode> = {
+  CASH: <PaymentsOutlinedIcon />,
+  BANK_TRANSFER: <AccountBalanceOutlinedIcon />,
+  MOBILE_WALLET: <PhoneAndroidOutlinedIcon />,
+  CARD: <CreditCardOutlinedIcon />,
+};
+/** The tinted strips of a card, as the toolbar and the pager of the tables have. */
+const bandSx = { px: 2, py: 1.5, bgcolor: (t: Theme) => alpha(t.palette.primary.main, 0.02) };
+/** On a low window its middle scrolls and the save button stays. */
+const payPanelSx = {
+  ...softCardSx,
+  overflow: 'hidden',
+  display: 'flex',
+  flexDirection: 'column',
+  alignSelf: 'start',
+  maxHeight: '100%',
+  // There the save button is as low as the chat button, so it ends before it.
+  '@media (min-width: 1200px) and (max-height: 940px)': { '& .save': { pr: 9 } },
+} as const;
+const methodsSx = {
+  display: 'grid',
+  gridTemplateColumns: '1fr 1fr',
+  gap: 1,
+  '& .MuiToggleButton-root.MuiToggleButton-root': {
+    m: 0, gap: 1, py: 0.9, justifyContent: 'flex-start', textTransform: 'none', fontSize: 13, fontWeight: 600,
+    border: '1px solid', borderColor: 'divider', borderRadius: 1, color: 'text.secondary',
+    '& svg': { fontSize: 18 },
+    '&.Mui-selected': {
+      color: 'primary.main', borderColor: 'primary.main', bgcolor: (t: Theme) => alpha(t.palette.primary.main, 0.1),
+    },
+  },
+};
 
 export function PosPage(): React.JSX.Element {
   const qc = useQueryClient();
@@ -145,24 +187,57 @@ export function PosPage(): React.JSX.Element {
   const offered = labOrders.filter((o) => !draft.lines.some((l) => l.labOrderId === o.id));
 
   return (
-    // Room below, so the chat button does not cover the save button.
-    <Stack spacing={2} sx={{ pb: 9 }}>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap spacing={1.5}>
+    // On a wide window the page itself never scrolls: a long bill scrolls inside its own list.
+    <Stack spacing={2} sx={{ pb: { xs: 9, lg: 0 }, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
+      <Stack direction="row" alignItems="flex-end" justifyContent="space-between" flexWrap="wrap" useFlexGap spacing={1.5}>
         <Box>
           <Typography variant="h4" fontWeight={900} sx={{ letterSpacing: '-0.02em' }}>Pharmacy POS</Typography>
-          <Typography variant="body2" color="text.secondary">New bill for a patient.</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>Search medicines, or bill what the doctor prescribed.</Typography>
         </Box>
         <Stack direction="row" spacing={1}>
-          {(draft.patient || draft.lines.length > 0) && <Button color="inherit" onClick={() => start(newDraft())}>Clear</Button>}
-          <Button variant="outlined" startIcon={<AssignmentOutlinedIcon />} onClick={() => setChoosing(true)}>Prescriptions</Button>
+          {(draft.patient || draft.lines.length > 0) && (
+            <Button color="inherit" startIcon={<RestartAltOutlinedIcon />} onClick={() => start(newDraft())}>Clear</Button>
+          )}
+          <Button variant="contained" startIcon={<AssignmentOutlinedIcon />} onClick={() => setChoosing(true)}>Doctor&apos;s prescriptions</Button>
         </Stack>
       </Stack>
       {loadError && <Alert severity="error">{loadError.message}</Alert>}
 
-      <Box sx={{ display: 'grid', gap: 2, alignItems: 'start', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 380px' } }}>
-        <Paper elevation={0} sx={{ ...softCardSx, p: 2 }}>
-          <ProductSearch products={products} onPick={addProduct} label="Search medicine, generic name or company" />
-          <Box sx={{ mt: 1.5 }}>
+      <Box
+        sx={{
+          display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1fr) 360px' },
+          gridTemplateRows: { lg: 'minmax(0, 1fr)' }, flex: { lg: 1 }, minHeight: { lg: 0 },
+        }}
+      >
+        <Paper elevation={0} sx={{ ...softCardSx, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+          <Stack direction="row" spacing={1.5} alignItems="center" sx={{ ...bandSx, borderBottom: '1px solid', borderBottomColor: 'divider' }}>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <ProductSearch products={products} onPick={addProduct} label="Search medicine, company, type or category" />
+            </Box>
+            <Button
+              variant="outlined" startIcon={<AddOutlinedIcon />} sx={{ whiteSpace: 'nowrap' }}
+              onClick={() => patch({ lines: [...draft.lines, serviceLine()] })}
+            >
+              Service / Lab
+            </Button>
+          </Stack>
+          {offered.length > 0 && (
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ px: 2, pt: 1.5 }}>
+              <Typography fontSize={13} fontWeight={600} color="text.secondary">Unpaid lab tests:</Typography>
+              {offered.map((o) => (
+                <Chip
+                  key={o.id}
+                  size="small"
+                  color="info"
+                  variant="outlined"
+                  icon={<AddOutlinedIcon />}
+                  label={`${o.name} · ${money(o.price)} · ${new Date(o.orderedAt).toLocaleDateString([], { day: 'numeric', month: 'short' })}`}
+                  onClick={() => patch({ lines: [...draft.lines, serviceLine(o)] })}
+                />
+              ))}
+            </Stack>
+          )}
+          <Box sx={{ flex: 1, minHeight: 0, px: 2, py: 1.5, display: 'flex', flexDirection: 'column' }}>
             <PosCart
               lines={draft.lines}
               products={byId}
@@ -171,88 +246,111 @@ export function PosPage(): React.JSX.Element {
               onRemove={(key) => setDraft((d) => ({ ...d, lines: d.lines.filter((l) => l.key !== key) }))}
             />
           </Box>
-          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
-            <Button startIcon={<AddOutlinedIcon />} onClick={() => patch({ lines: [...draft.lines, serviceLine()] })}>Service / Lab</Button>
-            {offered.length > 0 && <Typography variant="body2" color="text.secondary">Unpaid lab tests:</Typography>}
-            {offered.map((o) => (
-              <Chip
-                key={o.id}
-                icon={<AddOutlinedIcon />}
-                label={`${o.name} · ${money(o.price)} · ${new Date(o.orderedAt).toLocaleDateString([], { day: 'numeric', month: 'short' })}`}
-                onClick={() => patch({ lines: [...draft.lines, serviceLine(o)] })}
-              />
-            ))}
-          </Stack>
+          {draft.lines.length > 0 && (
+            <Stack direction="row" justifyContent="space-between" sx={{ ...bandSx, borderTop: '1px solid', borderTopColor: 'divider' }}>
+              <Typography fontSize={13} fontWeight={600} color="text.secondary">
+                {draft.lines.length} {draft.lines.length === 1 ? 'item' : 'items'}
+              </Typography>
+              <Typography fontSize={13.5} fontWeight={700}>{money(subtotal)}</Typography>
+            </Stack>
+          )}
         </Paper>
 
-        <Paper elevation={0} sx={{ ...softCardSx, p: 2 }}>
-          <Stack spacing={2}>
-            <PatientAutocomplete
-              size="small"
-              label="Patient"
-              value={draft.patient}
-              error={tried && !draft.patient}
-              // The prescription and lab orders belong to the patient they were written for.
-              onChange={(_, patient) =>
-                setDraft((d) =>
-                  d.patient?.id === patient?.id
-                    ? { ...d, patient }
-                    : { ...d, patient, prescriptionId: null, lines: d.lines.filter((l) => !l.labOrderId) },
-                )
-              }
-            />
-            {draft.prescriptionId && <Chip color="info" size="small" label="From the doctor's prescription" sx={{ alignSelf: 'flex-start' }} />}
-
-            <Stack direction="row" spacing={1}>
-              <NumberField
-                sx={{ flex: 1 }} label="Discount" value={draft.discount} error={tried && discount > subtotal}
-                onChange={(e) => patch({ discount: e.target.value })}
+        <Paper elevation={0} sx={payPanelSx}>
+          <Box sx={{ overflowY: 'auto', minHeight: 0 }}>
+            <Stack spacing={1.5} sx={{ p: 2 }}>
+              <PatientAutocomplete
+                size="small"
+                label="Patient"
+                value={draft.patient}
+                error={tried && !draft.patient}
+                // The prescription and lab orders belong to the patient they were written for.
+                onChange={(_, patient) =>
+                  setDraft((d) =>
+                    d.patient?.id === patient?.id
+                      ? { ...d, patient }
+                      : { ...d, patient, prescriptionId: null, lines: d.lines.filter((l) => !l.labOrderId) },
+                  )
+                }
               />
-              <TextField select size="small" value={draft.discountIn} sx={{ width: 90 }} slotProps={{ htmlInput: { 'aria-label': 'Discount in' } }}
-                onChange={(e) => patch({ discountIn: e.target.value as Draft['discountIn'] })}>
-                <MenuItem value="rs">Rs.</MenuItem>
-                <MenuItem value="percent">%</MenuItem>
-              </TextField>
+              {draft.prescriptionId && (
+                <Chip color="info" size="small" label="From the doctor's prescription" sx={{ ...chipSx, alignSelf: 'flex-start' }} />
+              )}
             </Stack>
 
-            <Box>
+            <Stack spacing={0.75} sx={{ ...bandSx, py: 2, borderTop: '1px solid', borderBottom: '1px solid', borderColor: 'divider' }}>
               <Row label="Subtotal" value={money(subtotal)} />
-              {discount > 0 && <Row label="Discount" value={`− ${money(discount)}`} />}
-              <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ mt: 0.5 }}>
-                <Typography fontWeight={800}>To pay</Typography>
-                <Typography variant="h5" fontWeight={900}>{money(total)}</Typography>
+              <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
+                <Typography fontSize={13.5} color="text.secondary">Discount</Typography>
+                <Stack direction="row" spacing={0.75}>
+                  <NumberField
+                    size="small"
+                    sx={{ width: 96, '& input': { textAlign: 'right' } }} placeholder="0" value={draft.discount} error={tried && discount > subtotal}
+                    slotProps={{ htmlInput: { min: 0, step: 1, 'aria-label': 'Discount' } }}
+                    onChange={(e) => patch({ discount: e.target.value })}
+                  />
+                  <TextField select size="small" value={draft.discountIn} sx={{ width: 76 }} slotProps={{ htmlInput: { 'aria-label': 'Discount in' } }}
+                    onChange={(e) => patch({ discountIn: e.target.value as Draft['discountIn'] })}>
+                    <MenuItem value="rs">Rs.</MenuItem>
+                    <MenuItem value="percent">%</MenuItem>
+                  </TextField>
+                </Stack>
               </Stack>
-            </Box>
-
-            <Stack direction="row" spacing={1}>
-              <TextField select size="small" fullWidth label="Paid by" value={draft.method}
-                onChange={(e) => patch({ method: e.target.value, ...(e.target.value === draft.secondMethod ? { secondMethod: '', secondAmount: '' } : {}) })}>
-                {PAYMENT_METHODS.map((m) => <MenuItem key={m.value} value={m.value}>{m.label}</MenuItem>)}
-              </TextField>
-              {draft.secondMethod && <Typography sx={{ alignSelf: 'center', minWidth: 100, textAlign: 'right' }} fontWeight={700}>{money(Math.max(0, first))}</Typography>}
+              {discount > 0 && draft.discountIn === 'percent' && <Row label="Discount in rupees" value={`− ${money(discount)}`} />}
+              <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ pt: 0.5 }}>
+                <Typography fontSize={15} fontWeight={700}>To pay</Typography>
+                <Typography fontSize={26} fontWeight={800} color="primary.main" sx={{ lineHeight: 1.2, fontVariantNumeric: 'tabular-nums' }}>{money(total)}</Typography>
+              </Stack>
             </Stack>
-            {draft.secondMethod ? (
-              <Stack direction="row" spacing={1}>
-                <TextField select size="small" fullWidth label="And by" value={draft.secondMethod} onChange={(e) => patch({ secondMethod: e.target.value })}>
-                  {PAYMENT_METHODS.filter((m) => m.value !== draft.method).map((m) => <MenuItem key={m.value} value={m.value}>{m.label}</MenuItem>)}
-                </TextField>
-                <NumberField money label="Amount" sx={{ minWidth: 130 }} value={draft.secondAmount} onChange={(e) => patch({ secondAmount: e.target.value })} />
-                <Button size="small" onClick={() => patch({ secondMethod: '', secondAmount: '' })}>Undo</Button>
-              </Stack>
-            ) : (
-              <Button size="small" sx={{ alignSelf: 'flex-start' }}
-                onClick={() => patch({ secondMethod: draft.method === 'CASH' ? 'BANK_TRANSFER' : 'CASH' })}>
-                Pay in two ways
-              </Button>
-            )}
-            {cash > 0 && (
-              <NumberField
-                money label="Cash received" value={draft.received} onChange={(e) => patch({ received: e.target.value })}
-                helperText={change > 0 ? `Give back ${money(change)}` : 'Optional, to see the change'}
-              />
-            )}
-            <TextField size="small" label="Notes" value={draft.notes} onChange={(e) => patch({ notes: e.target.value })} />
 
+            <Stack spacing={1.5} sx={{ p: 2 }}>
+              <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ minHeight: 32 }}>
+                <Typography fontSize={14} fontWeight={700}>Payment</Typography>
+                {!draft.secondMethod && (
+                  <Button size="small" startIcon={<AddOutlinedIcon />} sx={{ mr: -1 }}
+                    onClick={() => patch({ secondMethod: draft.method === 'CASH' ? 'BANK_TRANSFER' : 'CASH' })}>
+                    Pay in two ways
+                  </Button>
+                )}
+              </Stack>
+              <ToggleButtonGroup
+                exclusive value={draft.method} aria-label="Paid by" sx={methodsSx}
+                onChange={(_, method: string | null) =>
+                  method && patch({ method, ...(method === draft.secondMethod ? { secondMethod: '', secondAmount: '' } : {}) })
+                }
+              >
+                {PAYMENT_METHODS.map((m) => (
+                  <ToggleButton key={m.value} value={m.value}>{METHOD_ICON[m.value]}{m.label}</ToggleButton>
+                ))}
+              </ToggleButtonGroup>
+              {draft.secondMethod && (
+                <>
+                  <Row label={PAYMENT_METHODS.find((m) => m.value === draft.method)?.label ?? ''} value={money(Math.max(0, first))} />
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <TextField select size="small" fullWidth label="And by" value={draft.secondMethod} onChange={(e) => patch({ secondMethod: e.target.value })}>
+                      {PAYMENT_METHODS.filter((m) => m.value !== draft.method).map((m) => <MenuItem key={m.value} value={m.value}>{m.label}</MenuItem>)}
+                    </TextField>
+                    <NumberField size="small" money label="Amount" sx={{ minWidth: 120 }} value={draft.secondAmount} onChange={(e) => patch({ secondAmount: e.target.value })} />
+                    <RowAction label="Pay in one way" icon={<CloseOutlinedIcon />} onClick={() => patch({ secondMethod: '', secondAmount: '' })} />
+                  </Stack>
+                </>
+              )}
+              {cash > 0 && (
+                <NumberField
+                  size="small"
+                  money label="Cash received (optional)" value={draft.received} onChange={(e) => patch({ received: e.target.value })}
+                />
+              )}
+              {change > 0 && (
+                <Stack direction="row" justifyContent="space-between" sx={{ px: 1.5, py: 1, borderRadius: 1, color: 'warning.main', bgcolor: (t) => alpha(t.palette.warning.main, 0.1) }}>
+                  <Typography fontSize={13.5} fontWeight={600}>Give back</Typography>
+                  <Typography fontSize={15} fontWeight={800}>{money(change)}</Typography>
+                </Stack>
+              )}
+              <TextField size="small" label="Notes" value={draft.notes} onChange={(e) => patch({ notes: e.target.value })} />
+            </Stack>
+          </Box>
+          <Stack className="save" spacing={1.5} sx={{ ...bandSx, borderTop: '1px solid', borderTopColor: 'divider' }}>
             {(error || (tried && problem)) && <Alert severity="error">{error || problem}</Alert>}
             <SubmitButton
               size="large"
@@ -295,8 +393,8 @@ export function PosPage(): React.JSX.Element {
 function Row({ label, value }: { label: string; value: string }): React.JSX.Element {
   return (
     <Stack direction="row" justifyContent="space-between">
-      <Typography variant="body2" color="text.secondary">{label}</Typography>
-      <Typography variant="body2" fontWeight={600}>{value}</Typography>
+      <Typography fontSize={13.5} color="text.secondary">{label}</Typography>
+      <Typography fontSize={13.5} fontWeight={600}>{value}</Typography>
     </Stack>
   );
 }

@@ -1,25 +1,26 @@
 import { useMemo, useState } from 'react';
 import {
-  Alert, Button, Chip, Dialog, DialogActions, DialogContent, IconButton, MenuItem, Stack, Table, TextField, Tooltip,
-  Typography,
+  Alert, Button, Chip, Dialog, DialogActions, DialogContent, MenuItem, Stack, TextField, Typography,
 } from '@mui/material';
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
+import PhoneOutlinedIcon from '@mui/icons-material/PhoneOutlined';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ConfirmDialog, FormDialogTitle, SubmitButton, dialogActionsSx, dialogCancelBtnSx, dialogContentSx, dialogPaperProps,
 } from '@/components/DialogUI';
 import { TableRowsSkeleton } from '@/components/LoadingUI';
 import {
-  SearchField, TableBody, TableCell, TableHead, TablePageShell, TablePager, TableRow, actionBtnSx, chipSx, tableSx,
+  SearchField, TableBody, TableCell, TableHead, TablePageShell, TablePager, TableRow, chipSx, tableSx,
 } from '@/components/TableUI';
 import { formatTableDate } from '@/utils/formatDate';
 import { PAYMENT_METHODS, type LedgerEntry, type LedgerKind, type Supplier } from '@shared/pharmacy';
 import { money, num, pharmacyCall, usePharmacyQuery } from './pharmacyApi';
 import { NumberField } from './PharmacyFields';
+import { CardTable, EmptyRow, Figure, IconText, RowAction, SupplierCell } from './PharmacyTable';
 import { SupplierDialog } from './SupplierDialog';
 
 const PER_PAGE = 25;
@@ -34,9 +35,9 @@ const methodLabel = (method: string | null): string =>
   PAYMENT_METHODS.find((m) => m.value === method)?.label ?? '';
 
 function Balance({ value }: { value: number }): React.JSX.Element {
-  if (value > 0) return <Typography fontSize={13.5} fontWeight={700} color="error.main">{money(value)}</Typography>;
-  if (value < 0) return <Typography fontSize={13.5} fontWeight={700} color="success.main">{money(-value)} advance</Typography>;
-  return <Typography fontSize={13.5} color="text.secondary">Clear</Typography>;
+  if (value > 0) return <Figure value={money(value)} color="error.main" />;
+  if (value < 0) return <Figure value={`${money(-value)} advance`} color="success.main" />;
+  return <Chip size="small" color="success" label="Clear" sx={chipSx} />;
 }
 
 function PaymentDialog({ supplier, onClose }: { supplier: Supplier; onClose: () => void }): React.JSX.Element {
@@ -63,11 +64,11 @@ function PaymentDialog({ supplier, onClose }: { supplier: Supplier; onClose: () 
           {amount > Math.max(0, supplier.balance) && (
             <Alert severity="info">{money(amount - Math.max(0, supplier.balance))} will be kept as advance with the supplier.</Alert>
           )}
-          <TextField select size="small" label="Paid by" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}>
+          <TextField select label="Paid by" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}>
             {PAYMENT_METHODS.map((m) => <MenuItem key={m.value} value={m.value}>{m.label}</MenuItem>)}
           </TextField>
-          <TextField size="small" label="Reference (cheque, transaction)" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} />
-          <TextField size="small" label="Notes" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
+          <TextField label="Reference (cheque, transaction)" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} />
+          <TextField label="Notes" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
         </Stack>
       </DialogContent>
       <DialogActions sx={dialogActionsSx}>
@@ -96,8 +97,8 @@ function LedgerDialog({ supplier, onClose }: { supplier: Supplier; onClose: () =
       <FormDialogTitle title={`${supplier.name} ledger`} subtitle={supplier.balance < 0 ? `Advance: ${money(-supplier.balance)}` : `Owed: ${money(supplier.balance)}`} />
       <DialogContent sx={dialogContentSx}>
         {error && <Alert severity="error">{error.message}</Alert>}
-        <Table size="small" sx={{ '& .MuiTableCell-alignRight': { whiteSpace: 'nowrap' } }}>
-          <TableHead>
+        <CardTable>
+          <TableHead sx={tableSx.head}>
             <TableRow>
               <TableCell>Date</TableCell>
               <TableCell>Entry</TableCell>
@@ -113,20 +114,20 @@ function LedgerDialog({ supplier, onClose }: { supplier: Supplier; onClose: () =
             {isLoading ? (
               <TableRowsSkeleton cols={8} rows={4} />
             ) : entries.length === 0 ? (
-              <TableRow><TableCell colSpan={8} sx={{ py: 4, textAlign: 'center', color: 'text.secondary' }}>No entries yet.</TableCell></TableRow>
+              <EmptyRow cols={8}>No entries yet.</EmptyRow>
             ) : (
               entries.map((e) => (
-                <TableRow key={e.id}>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatTableDate(e.entryAt)}</TableCell>
-                  <TableCell>
+                <TableRow key={e.id} sx={tableSx.row}>
+                  <TableCell><IconText>{formatTableDate(e.entryAt)}</IconText></TableCell>
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
                     {KIND_LABEL[e.kind] ?? e.kind}
                     {e.reversed && <Chip size="small" label="Cancelled" sx={{ ...chipSx, ml: 1 }} />}
                   </TableCell>
                   <TableCell>{[e.purchaseNumber, methodLabel(e.method), e.reference, e.notes].filter(Boolean).join(' · ') || '—'}</TableCell>
                   <TableCell>{e.createdByName ?? '—'}</TableCell>
-                  <TableCell align="right">{e.amount > 0 ? money(e.amount) : ''}</TableCell>
-                  <TableCell align="right">{e.amount < 0 ? money(-e.amount) : ''}</TableCell>
-                  <TableCell align="right">{e.balanceAfter < 0 ? `${money(-e.balanceAfter)} advance` : money(e.balanceAfter)}</TableCell>
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{e.amount > 0 ? money(e.amount) : ''}</TableCell>
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{e.amount < 0 ? money(-e.amount) : ''}</TableCell>
+                  <TableCell align="right"><Figure value={e.balanceAfter < 0 ? `${money(-e.balanceAfter)} advance` : money(e.balanceAfter)} /></TableCell>
                   <TableCell align="right">
                     {e.kind === 'PAYMENT' && !e.reversed && (
                       <Button size="small" color="error" onClick={() => { reverse.reset(); setReason(''); setCancelling(e); }}>Cancel</Button>
@@ -136,7 +137,7 @@ function LedgerDialog({ supplier, onClose }: { supplier: Supplier; onClose: () =
               ))
             )}
           </TableBody>
-        </Table>
+        </CardTable>
       </DialogContent>
       <DialogActions sx={dialogActionsSx}>
         <Button onClick={onClose} sx={dialogCancelBtnSx}>Close</Button>
@@ -147,7 +148,7 @@ function LedgerDialog({ supplier, onClose }: { supplier: Supplier; onClose: () =
         message={
           <Stack spacing={2}>
             <Typography>{money(-(cancelling?.amount ?? 0))} will be owed again. Both entries stay in the ledger.</Typography>
-            <TextField size="small" label="Reason" required autoFocus value={reason} onChange={(e) => setReason(e.target.value)} />
+            <TextField label="Reason" required autoFocus value={reason} onChange={(e) => setReason(e.target.value)} />
           </Stack>
         }
         confirmLabel="Cancel payment"
@@ -187,9 +188,6 @@ export function SuppliersPage(): React.JSX.Element {
     },
     meta: { toast: 'Supplier removed', errorToast: false },
   });
-  const action = (label: string, icon: React.ReactNode, onClick: () => void) => (
-    <Tooltip title={label}><IconButton aria-label={label} sx={actionBtnSx} onClick={onClick}>{icon}</IconButton></Tooltip>
-  );
 
   return (
     <>
@@ -214,7 +212,6 @@ export function SuppliersPage(): React.JSX.Element {
         <TableHead sx={tableSx.head}>
           <TableRow>
             <TableCell>Supplier</TableCell>
-            <TableCell>Contact</TableCell>
             <TableCell>Phone</TableCell>
             <TableCell align="right">Owed</TableCell>
             <TableCell align="right">Actions</TableCell>
@@ -222,26 +219,21 @@ export function SuppliersPage(): React.JSX.Element {
         </TableHead>
         <TableBody>
           {isLoading ? (
-            <TableRowsSkeleton cols={5} />
+            <TableRowsSkeleton cols={4} />
           ) : filtered.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={5} sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}>
-                {suppliers.length === 0 ? 'No suppliers yet.' : 'No suppliers found.'}
-              </TableCell>
-            </TableRow>
+            <EmptyRow cols={4}>{suppliers.length === 0 ? 'No suppliers yet.' : 'No suppliers found.'}</EmptyRow>
           ) : (
             filtered.slice(current * PER_PAGE, (current + 1) * PER_PAGE).map((s) => (
               <TableRow key={s.id} sx={tableSx.row}>
-                <TableCell><Typography fontSize={13.5} fontWeight={600}>{s.name}</Typography></TableCell>
-                <TableCell>{s.contactPerson ?? '—'}</TableCell>
-                <TableCell>{s.phone ?? '—'}</TableCell>
+                <TableCell><SupplierCell name={s.name} sub={s.contactPerson} /></TableCell>
+                <TableCell>{s.phone ? <IconText icon={<PhoneOutlinedIcon />}>{s.phone}</IconText> : '—'}</TableCell>
                 <TableCell align="right"><Balance value={s.balance} /></TableCell>
                 <TableCell align="right">
                   <Stack direction="row" gap={0.5} justifyContent="flex-end">
-                    {action('Pay', <PaymentsOutlinedIcon sx={{ fontSize: 17 }} />, () => setOpen({ what: 'pay', id: s.id }))}
-                    {action('Ledger', <MenuBookOutlinedIcon sx={{ fontSize: 17 }} />, () => setOpen({ what: 'ledger', id: s.id }))}
-                    {action('Edit', <EditOutlinedIcon sx={{ fontSize: 17 }} />, () => setOpen({ what: 'edit', id: s.id }))}
-                    {action('Remove', <DeleteOutlineIcon sx={{ fontSize: 17 }} />, () => { remove.reset(); setOpen({ what: 'remove', id: s.id }); })}
+                    <RowAction label="Pay" icon={<PaymentsOutlinedIcon />} onClick={() => setOpen({ what: 'pay', id: s.id })} />
+                    <RowAction label="Ledger" icon={<MenuBookOutlinedIcon />} onClick={() => setOpen({ what: 'ledger', id: s.id })} />
+                    <RowAction label="Edit" icon={<EditOutlinedIcon />} onClick={() => setOpen({ what: 'edit', id: s.id })} />
+                    <RowAction label="Remove" danger icon={<DeleteOutlineIcon />} onClick={() => { remove.reset(); setOpen({ what: 'remove', id: s.id }); }} />
                   </Stack>
                 </TableCell>
               </TableRow>

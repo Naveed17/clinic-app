@@ -74,12 +74,12 @@ export async function getPharmacyOverview(): Promise<PharmacyOverview> {
     lowStock: low.length,
     outOfStock: low.filter((p) => p.stock <= 0).length,
     lowStockItems: low.slice(0, LIST_LENGTH).map((p) => ({
-      id: p.id, name: formatMedicineDisplayName(p.name, p.mg), type: p.type, packs: p.packs, stock: p.stock, minStock: p.minStock,
+      id: p.id, name: formatMedicineDisplayName(p.name, p.mg), type: p.type, baseUnit: p.baseUnit, packs: p.packs, stock: p.stock, minStock: p.minStock,
     })),
     expiring: expiring.length,
     expired: expiring.filter((b) => b.expired).length,
     expiringItems: expiring.slice(0, LIST_LENGTH).map((b) => ({
-      id: b.batchId, name: b.name, type: b.type, packs: b.packs, batchNumber: b.batchNumber, expiryDate: b.expiryDate, expired: b.expired, quantity: b.quantity,
+      id: b.batchId, name: b.name, type: b.type, baseUnit: b.baseUnit, packs: b.packs, batchNumber: b.batchNumber, expiryDate: b.expiryDate, expired: b.expired, quantity: b.quantity,
     })),
     billsWhileOff: offBills,
   };

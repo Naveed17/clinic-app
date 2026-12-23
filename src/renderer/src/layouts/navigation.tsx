@@ -17,6 +17,7 @@ import PointOfSaleOutlinedIcon from '@mui/icons-material/PointOfSaleOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
 import AddShoppingCartOutlinedIcon from '@mui/icons-material/AddShoppingCartOutlined';
+import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
 import type { ReactNode } from 'react';
@@ -35,7 +36,7 @@ export interface NavigationItem {
 
 const ALL_NAV_ITEMS: NavigationItem[] = [
   { label: 'Dashboard',    path: '/dashboard',    icon: <DashboardOutlinedIcon /> },
-  { label: 'Pharmacy Dashboard', path: '/pharmacy/dashboard', icon: <LocalPharmacyOutlinedIcon /> },
+  { label: 'Pharmacy', path: '/pharmacy/dashboard', icon: <LocalPharmacyOutlinedIcon /> },
   { label: 'Waiting Room', path: '/waiting-room', icon: <MeetingRoomOutlinedIcon /> },
   { label: 'Patients',     path: '/patients',     icon: <GroupOutlinedIcon /> },
   { label: 'Appointments', path: '/appointments', icon: <CalendarMonthOutlinedIcon /> },
@@ -45,6 +46,7 @@ const ALL_NAV_ITEMS: NavigationItem[] = [
   { label: 'Prescriptions',   path: '/pharmacy/prescriptions', icon: <AssignmentOutlinedIcon /> },
   { label: 'Bills & Returns', path: '/pharmacy/bills',     icon: <ReceiptLongOutlinedIcon /> },
   { label: 'Products',        path: '/pharmacy/products',  icon: <MedicationOutlinedIcon /> },
+  { label: 'Categories',      path: '/pharmacy/categories', icon: <CategoryOutlinedIcon /> },
   { label: 'Stock In',        path: '/pharmacy/stock-in',  icon: <AddShoppingCartOutlinedIcon /> },
   { label: 'Stock',           path: '/pharmacy/stock',     icon: <Inventory2OutlinedIcon /> },
   { label: 'Suppliers',       path: '/pharmacy/suppliers', icon: <LocalShippingOutlinedIcon /> },

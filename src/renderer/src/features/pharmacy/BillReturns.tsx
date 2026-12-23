@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, FormControlLabel, MenuItem, Paper, Stack, Table, TableBody,
+  Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, FormControlLabel, MenuItem, Paper, Stack, TableBody,
   TableCell, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -8,10 +8,11 @@ import {
   FormDialogTitle, SubmitButton, dialogActionsSx, dialogCancelBtnSx, dialogContentSx, dialogPaperProps,
 } from '@/components/DialogUI';
 import { TableRowsSkeleton } from '@/components/LoadingUI';
-import { softCardSx } from '@/components/TableUI';
+import { softCardSx, tableSx } from '@/components/TableUI';
 import { PAYMENT_METHODS, returnShare, roundMoney, type BillDetail } from '@shared/pharmacy';
 import { money, num, pharmacyCall, usePharmacyQuery } from './pharmacyApi';
 import { NumberField } from './PharmacyFields';
+import { CardTable, Figure, MedicineCell } from './PharmacyTable';
 
 /** Everything that shows a bill, its money or the stock it moved. */
 const AFTER_RETURN = ['pharmacy', 'medicines', 'invoices', 'invoice', 'invoice-payments', 'patient-ledger', 'tokens'];
@@ -53,8 +54,8 @@ export function ReturnDialog({
       <FormDialogTitle title={`Return — ${invoice.invoiceNumber}`} subtitle="Enter what the patient brought back, in single units." />
       <DialogContent sx={dialogContentSx}>
         {(error ?? mutation.error) && <Alert severity="error" sx={{ mb: 2 }}>{(error ?? mutation.error)?.message}</Alert>}
-        <Table size="small">
-          <TableHead>
+        <CardTable>
+          <TableHead sx={tableSx.head}>
             <TableRow>
               <TableCell>Item</TableCell>
               <TableCell>Sold</TableCell>
@@ -66,16 +67,15 @@ export function ReturnDialog({
           <TableBody>
             {!bill && !error && <TableRowsSkeleton cols={5} rows={3} />}
             {lines.map((l) => (
-              <TableRow key={l.id}>
+              <TableRow key={l.id} sx={tableSx.row}>
                 <TableCell>
-                  <Typography fontSize={13.5} fontWeight={600}>{l.name}</Typography>
-                  {l.batchNumber && <Typography fontSize={12} color="text.secondary">Batch {l.batchNumber}</Typography>}
+                  <MedicineCell wrap name={l.name} sub={l.batchNumber && `Batch ${l.batchNumber}`} />
                 </TableCell>
                 <TableCell>
                   {l.sold} {l.unit}
-                  {l.returned > 0 && <Typography fontSize={12} color="warning.main">{l.returned} already returned</Typography>}
+                  {l.returned > 0 && <Typography fontSize={11.5} color="warning.main">{l.returned} already returned</Typography>}
                 </TableCell>
-                <TableCell align="right">{money(l.lineTotal - l.discount)}</TableCell>
+                <TableCell align="right"><Figure value={money(l.lineTotal - l.discount)} /></TableCell>
                 <TableCell sx={{ width: 150 }}>
                   <NumberField
                     value={quantities[l.id] ?? ''}
@@ -99,10 +99,10 @@ export function ReturnDialog({
               </TableRow>
             ))}
           </TableBody>
-        </Table>
+        </CardTable>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mt: 2.5 }}>
-          <TextField size="small" label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} sx={{ flex: 1 }} />
-          <TextField select size="small" label="Money given back by" value={method} onChange={(e) => setMethod(e.target.value)} sx={{ minWidth: 190 }}>
+          <TextField label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} sx={{ flex: 1 }} />
+          <TextField select label="Money given back by" value={method} onChange={(e) => setMethod(e.target.value)} sx={{ minWidth: 190 }}>
             {PAYMENT_METHODS.map((m) => <MenuItem key={m.value} value={m.value}>{m.label}</MenuItem>)}
           </TextField>
           <Typography fontWeight={800}>Give back: {money(refund)}</Typography>

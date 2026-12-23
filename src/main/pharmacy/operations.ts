@@ -3,10 +3,11 @@ import type { AppRole } from '../backend/types';
 import type { ActorContext } from '../utils/audit';
 import { PHARMACY_ROLES } from './pharmacy-access';
 import { getBill, listBills, returnSale } from './bills.service';
+import { addCategory, assignCategory, listCategories, removeCategory, updateCategory } from './categories.service';
 import { countStock } from './count.service';
 import { getPharmacyOverview } from './overview.service';
 import { addProductOpening, importProducts, listProducts, listStock, saveProduct } from './products.service';
-import { getPurchase, listPurchases, returnPurchase, savePurchase } from './purchases.service';
+import { getPurchase, lastPurchase, listPurchases, returnPurchase, savePurchase } from './purchases.service';
 import { salesReport } from './reports.service';
 import { listPosProducts, listPrescriptions, listUnbilledLabOrders, saveSale } from './sales.service';
 import {
@@ -37,6 +38,11 @@ export const PHARMACY_OPERATIONS: { [K in PharmacyOp]: Operation<K> } = {
   'products.save': { roles: manage, writes: true, run: saveProduct },
   'products.addOpening': { roles: manage, writes: true, run: addProductOpening },
   'products.import': { roles: manage, writes: true, run: (i, actor) => importProducts(i.rows, actor) },
+  'categories.list': { roles: manage, run: listCategories },
+  'categories.add': { roles: manage, writes: true, run: addCategory },
+  'categories.update': { roles: manage, writes: true, run: updateCategory },
+  'categories.assign': { roles: manage, writes: true, run: assignCategory },
+  'categories.remove': { roles: manage, writes: true, run: removeCategory },
   'pos.products': { roles: counter, run: () => listPosProducts() },
   'pos.labOrders': { roles: counter, run: (i) => listUnbilledLabOrders(i.patientId) },
   'pos.prescriptions': { roles: counter, run: (i) => listPrescriptions(i.date) },
@@ -55,6 +61,7 @@ export const PHARMACY_OPERATIONS: { [K in PharmacyOp]: Operation<K> } = {
   'suppliers.reversePayment': { roles: manage, writes: true, run: (i, actor) => reversePayment(i.entryId, i.reason, actor) },
   'purchases.list': { roles: manage, run: () => listPurchases() },
   'purchases.get': { roles: manage, run: (i) => getPurchase(i.id) },
+  'purchases.last': { roles: manage, run: (i) => lastPurchase(i.medicineId) },
   'purchases.save': { roles: manage, writes: true, run: savePurchase },
   'purchases.return': { roles: manage, writes: true, run: returnPurchase },
 };

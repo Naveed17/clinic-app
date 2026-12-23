@@ -14,9 +14,27 @@ const BASE_UNITS: Record<string, string> = {
   Injection: 'Injection',
 };
 
+/** Smallest unit of a type, for products that do not name their own. */
 export function baseUnitOf(type: string): string {
   return BASE_UNITS[type] ?? 'Piece';
 }
+
+/** The units column of a product holds its packs, and its own smallest unit as a pack of 1. */
+export function writeUnits(type: string, baseUnit: string, packs: PackUnit[]): string {
+  return JSON.stringify([...(baseUnit === baseUnitOf(type) ? [] : [{ unit: baseUnit, size: 1 }]), ...packs]);
+}
+
+/** The smallest unit a product names itself, if it does. */
+export function ownBaseUnit(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined;
+  try {
+    const list = JSON.parse(raw) as PackUnit[];
+    return Array.isArray(list) ? list.find((p) => p?.size === 1 && typeof p.unit === 'string')?.unit : undefined;
+  } catch {
+    return undefined;
+  }
+}
+export const productBaseUnit = (type: string, raw: string | null | undefined): string => ownBaseUnit(raw) ?? baseUnitOf(type);
 
 /** Strip and box sizes as pack levels, smallest first. A size of 1 means "no such pack". */
 export function buildPacks(perStrip: number, stripsPerBox: number): PackUnit[] {
@@ -127,6 +145,8 @@ export interface PharmacyProduct {
   minStock: number;
   /** Per base unit. */
   salePrice: number;
+  /** The smallest unit: what stock and prices are counted in. */
+  baseUnit: string;
   packs: PackUnit[];
   isActive: boolean;
   /** Base units, expired batches included. */
@@ -148,8 +168,20 @@ export interface ProductInput {
   salePrice: number;
   perStrip: number;
   stripsPerBox: number;
+  /** Left out: the unit of the type. */
+  baseUnit?: string;
+  /** Left out: strip and box, from the two sizes above. */
+  packs?: PackUnit[];
   isActive: boolean;
 }
+
+/** Its products are offered these units only. None chosen: the units of their type. */
+export interface PharmacyCategory {
+  name: string;
+  units: string[];
+}
+/** "Antibiotic" and "antibiotic " are one category. */
+export const categoryKey = (name: string | null | undefined): string => (name ?? '').trim().toLowerCase();
 
 export interface OpeningStockInput {
   batchNumber?: string | null;
@@ -192,6 +224,7 @@ export interface StockBatch {
   medicineId: string;
   name: string;
   type: string;
+  baseUnit: string;
   packs: PackUnit[];
   rack: string | null;
   batchNumber: string;
@@ -287,6 +320,13 @@ export interface PurchaseInput {
   lines: PurchaseLineInput[];
 }
 
+/** What was paid for a medicine the last time it was bought. */
+export interface LastPurchase {
+  unit: string;
+  unitCost: number;
+  supplierName: string;
+}
+
 export interface PurchaseReturnInput {
   id: string;
   purchaseId: string;
@@ -355,11 +395,11 @@ export interface PharmacyOverview {
   lowStock: number;
   outOfStock: number;
   /** The worst ones only. */
-  lowStockItems: Array<{ id: string; name: string; type: string; packs: PackUnit[]; stock: number; minStock: number }>;
+  lowStockItems: Array<{ id: string; name: string; type: string; baseUnit: string; packs: PackUnit[]; stock: number; minStock: number }>;
   expiring: number;
   expired: number;
   expiringItems: Array<{
-    id: string; name: string; type: string; packs: PackUnit[]; batchNumber: string; expiryDate: string | null; expired: boolean; quantity: number;
+    id: string; name: string; type: string; baseUnit: string; packs: PackUnit[]; batchNumber: string; expiryDate: string | null; expired: boolean; quantity: number;
   }>;
   /** Bills made in simple Billing while the module was off, since the last stock count. */
   billsWhileOff: number;
@@ -465,9 +505,12 @@ export interface PosProduct {
   type: string;
   genericName: string | null;
   company: string | null;
+  category: string | null;
   rack: string | null;
   /** Per base unit. */
   salePrice: number;
+  /** The smallest unit: what stock and prices are counted in. */
+  baseUnit: string;
   packs: PackUnit[];
   /** Base units that may be sold: expired batches are left out. */
   stock: number;
@@ -585,6 +628,13 @@ export interface PharmacyOps {
   'products.save': [{ id?: string; input: ProductInput; opening?: OpeningStockInput | null }, { id: string }];
   'products.addOpening': [{ id: string; opening: OpeningStockInput }, { ok: true }];
   'products.import': [{ rows: ImportRow[] }, ImportResult];
+  /** Also those without medicines. */
+  'categories.list': [undefined, PharmacyCategory[]];
+  'categories.add': [PharmacyCategory, { ok: true }];
+  'categories.update': [PharmacyCategory & { from: string }, { ok: true }];
+  'categories.assign': [{ name: string; add: string[]; remove: string[] }, { ok: true }];
+  /** The medicines go to `moveTo`, or are left without a category. */
+  'categories.remove': [{ name: string; moveTo: string | null }, { ok: true }];
   'pos.products': [undefined, PosProduct[]];
   'pos.labOrders': [{ patientId: string }, PosServiceOrder[]];
   'pos.prescriptions': [{ date: string }, PrescriptionItem[]];
@@ -604,6 +654,7 @@ export interface PharmacyOps {
   'suppliers.reversePayment': [{ entryId: string; reason: string }, { ok: true }];
   'purchases.list': [undefined, PurchaseSummary[]];
   'purchases.get': [{ id: string }, PurchaseDetail];
+  'purchases.last': [{ medicineId: string }, LastPurchase | null];
   'purchases.save': [PurchaseInput, { id: string; purchaseNumber: string }];
   'purchases.return': [PurchaseReturnInput, { id: string; purchaseNumber: string }];
 }

@@ -3,11 +3,15 @@ import { getPrisma } from '../database/client';
 import { formatMedicineDisplayName, normalizeMedicineMg } from '../../shared/medicineCatalog';
 import { DEFAULT_MEDICINE_TYPE, MEDICINE_TYPES, medicineTypeUsesMg } from '../../shared/medicineTypes';
 import {
+  baseUnitOf,
   buildPacks,
   hasExpiry,
   isExpired,
   packSizes,
+  ownBaseUnit,
   parsePacks,
+  productBaseUnit,
+  writeUnits,
   type ImportResult,
   type ImportRow,
   type OpeningStockInput,
@@ -17,6 +21,7 @@ import {
 } from '../../shared/pharmacy';
 import { getSavedKey } from '../license/license.ipc';
 import type { ActorContext } from '../utils/audit';
+import { keepCategory } from './categories.service';
 import {
   addOpeningStock,
   cleanText,
@@ -61,12 +66,25 @@ export async function listProducts(): Promise<PharmacyProduct[]> {
       rack: m.rackNumber,
       minStock: m.minStockAlert,
       salePrice: priceOf(m.batches),
+      baseUnit: productBaseUnit(m.unit, d?.packUnits),
       packs: parsePacks(d?.packUnits),
       isActive: d?.isActive ?? true,
       stock: stock.get(m.id) ?? 0,
       hasTrade: traded.has(m.id),
     };
   });
+}
+
+function cleanUnits(input: ProductInput, name: string): string {
+  const baseUnit = cleanText(input.baseUnit) ?? baseUnitOf(input.type);
+  const packs = input.packs
+    ? input.packs.map((p) => ({ unit: cleanText(p.unit) ?? '', size: requireInt(p.size, `${name}: size of 1 ${p.unit}`, 2) }))
+    : buildPacks(requireInt(input.perStrip, `${name}: strip size`, 1), requireInt(input.stripsPerBox, `${name}: box size`, 1));
+  const units = [baseUnit, ...packs.map((p) => p.unit)].map((u) => u.toLowerCase());
+  if (units.includes('') || new Set(units).size < units.length) throw new Error(`${name}: each unit needs its own name.`);
+  // A bill line knows its pack by the size.
+  if (new Set(packs.map((p) => p.size)).size < packs.length) throw new Error(`${name}: two units have the same size.`);
+  return writeUnits(input.type, baseUnit, packs);
 }
 
 function cleanProduct(input: ProductInput) {
@@ -87,12 +105,7 @@ function cleanProduct(input: ProductInput) {
     details: {
       company: cleanText(input.company),
       category: cleanText(input.category),
-      packUnits: JSON.stringify(
-        buildPacks(
-          requireInt(input.perStrip, `${name}: strip size`, 1),
-          requireInt(input.stripsPerBox, `${name}: box size`, 1),
-        ),
-      ),
+      packUnits: cleanUnits(input, name),
       isActive: input.isActive !== false,
     },
     salePrice: requireAmount(input.salePrice, `${name}: sale price`),
@@ -155,6 +168,7 @@ async function writeProduct(tx: Tx, id: string | undefined, input: ProductInput)
     create: { id: productId, ...p.details },
     update: p.details,
   });
+  await keepCategory(tx, p.details.category);
   await setSalePrice(tx, productId, p.salePrice);
   return { id: productId, label: p.label };
 }
@@ -197,6 +211,8 @@ async function currentInput(tx: Tx, id: string): Promise<ProductInput> {
     minStock: m.minStockAlert,
     salePrice: priceOf(m.batches),
     ...packSizes(parsePacks(d?.packUnits)),
+    baseUnit: ownBaseUnit(d?.packUnits),
+    packs: parsePacks(d?.packUnits),
     isActive: d?.isActive ?? true,
   };
 }
@@ -229,7 +245,13 @@ export async function importProducts(rows: ImportRow[], actor: ActorContext): Pr
         const existing = same && !same.isDeleted ? same.id : undefined;
         const base = existing ? await currentInput(tx, existing) : { ...NEW_PRODUCT, name };
         const filled = Object.fromEntries(Object.entries(cells).filter(([, v]) => v !== undefined && v !== ''));
-        return { existing, product: await writeProduct(tx, existing, { ...base, ...filled, mg } as ProductInput) };
+        const input = { ...base, ...filled, mg } as ProductInput;
+        // The file knows strips and boxes only; other packs of the product stay.
+        if (input.packs && (cells.perStrip !== undefined || cells.stripsPerBox !== undefined)) {
+          const others = input.packs.filter((p) => p.unit !== 'Strip' && p.unit !== 'Box');
+          input.packs = [...others, ...buildPacks(input.perStrip, input.stripsPerBox)];
+        }
+        return { existing, product: await writeProduct(tx, existing, input) };
       });
       saved = outcome.product;
       if (outcome.existing) result.updated += 1;
@@ -257,7 +279,7 @@ export async function listStock(): Promise<StockBatch[]> {
     db.pharmacyProduct.findMany({ select: { id: true, packUnits: true } }),
     db.medicineBatch.findMany({ include: { medicine: true }, orderBy: { expiryDate: 'asc' } }),
   ]);
-  const packsById = new Map(details.map((d) => [d.id, parsePacks(d.packUnits)]));
+  const unitsById = new Map(details.map((d) => [d.id, d.packUnits]));
   return batches
     .filter((b) => stock.has(b.id))
     .map((b) => ({
@@ -265,7 +287,8 @@ export async function listStock(): Promise<StockBatch[]> {
       medicineId: b.medicineId,
       name: formatMedicineDisplayName(b.medicine.name, b.medicine.mg),
       type: b.medicine.unit,
-      packs: packsById.get(b.medicineId) ?? [],
+      baseUnit: productBaseUnit(b.medicine.unit, unitsById.get(b.medicineId)),
+      packs: parsePacks(unitsById.get(b.medicineId)),
       rack: b.medicine.rackNumber,
       batchNumber: b.batchNumber,
       expiryDate: hasExpiry(b.expiryDate) ? b.expiryDate.toISOString() : null,

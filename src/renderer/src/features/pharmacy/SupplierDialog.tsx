@@ -27,7 +27,7 @@ export function SupplierDialog({
     opening: '',
   });
   const text = (key: Exclude<keyof typeof f, 'opening'>, label: string, more: object = {}) => (
-    <TextField size="small" label={label} value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} {...more} />
+    <TextField label={label} value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} {...more} />
   );
   const mutation = useMutation({
     mutationFn: () =>

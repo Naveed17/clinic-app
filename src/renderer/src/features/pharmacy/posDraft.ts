@@ -89,7 +89,7 @@ export function draftFromPrescription(rx: PrescriptionItem, products: PosProduct
         const product = byName.get(plain(m.name));
         const note = [m.dosage, m.duration, m.instructions].filter((t) => t?.trim()).join(' · ');
         // Tablets can be counted from the dose. A bottle or injection is typed by the counter.
-        const counted = product && ['Tab', 'Capsule'].includes(product.type);
+        const counted = product && ['Tablet', 'Capsule'].includes(product.baseUnit);
         const quantity = counted ? prescribedQuantity(m.dosage ?? '', m.duration ?? '') : null;
         const line = { name: m.name.trim(), quantity: quantity ? String(quantity) : '', note };
         return product

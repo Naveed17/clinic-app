@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, MenuItem, Stack, Table, TextField, Typography,
+  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, MenuItem, Stack, TextField, Typography,
 } from '@mui/material';
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FormDialogTitle, SubmitButton, dialogActionsSx, dialogCancelBtnSx, dialogContentSx, dialogPaperProps,
@@ -15,6 +16,7 @@ import { formatTableDate } from '@/utils/formatDate';
 import { roundMoney } from '@shared/pharmacy';
 import { formatExpiry, money, num, pharmacyCall, usePharmacyQuery } from './pharmacyApi';
 import { NumberField } from './PharmacyFields';
+import { CardTable, EmptyRow, Figure, IconText, MedicineCell, RowAction, SupplierCell } from './PharmacyTable';
 import { PurchaseForm } from './PurchaseForm';
 
 const PER_PAGE = 25;
@@ -56,8 +58,8 @@ function PurchaseDialog({ id, onClose }: { id: string; onClose: () => void }): R
       <DialogContent sx={dialogContentSx}>
         {error && <Alert severity="error">{error.message}</Alert>}
         {mutation.error && <Alert severity="error" sx={{ mb: 2 }}>{mutation.error.message}</Alert>}
-        <Table size="small">
-          <TableHead>
+        <CardTable>
+          <TableHead sx={tableSx.head}>
             <TableRow>
               <TableCell>Medicine</TableCell>
               <TableCell>Batch</TableCell>
@@ -71,16 +73,16 @@ function PurchaseDialog({ id, onClose }: { id: string; onClose: () => void }): R
           <TableBody>
             {!p && !error && <TableRowsSkeleton cols={6} rows={3} />}
             {p?.items.map((i) => (
-              <TableRow key={i.id}>
-                <TableCell>{i.name}</TableCell>
+              <TableRow key={i.id} sx={tableSx.row}>
+                <TableCell><MedicineCell name={i.name} wrap /></TableCell>
                 <TableCell>{i.batchNumber}</TableCell>
-                <TableCell>{formatExpiry(i.expiryDate)}</TableCell>
+                <TableCell><IconText>{formatExpiry(i.expiryDate)}</IconText></TableCell>
                 <TableCell>
                   {i.quantity} {i.unit}{i.freeQuantity > 0 && ` + ${i.freeQuantity} free`}
                   {i.unitSize > 1 && <Typography component="span" variant="caption" color="text.secondary"> ({i.baseQuantity} single)</Typography>}
                 </TableCell>
-                <TableCell align="right">{money(i.unitCost)}</TableCell>
-                <TableCell align="right">{money(i.lineTotal)}</TableCell>
+                <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>{money(i.unitCost)}</TableCell>
+                <TableCell align="right"><Figure value={money(i.lineTotal)} /></TableCell>
                 {returning && (
                   <TableCell>
                     <NumberField
@@ -96,7 +98,7 @@ function PurchaseDialog({ id, onClose }: { id: string; onClose: () => void }): R
               </TableRow>
             ))}
           </TableBody>
-        </Table>
+        </CardTable>
         {p && !returning && (
           <Box sx={{ mt: 2, textAlign: 'right' }}>
             {p.discount > 0 && <Typography variant="body2">Discount {money(p.discount)}</Typography>}
@@ -107,7 +109,7 @@ function PurchaseDialog({ id, onClose }: { id: string; onClose: () => void }): R
         )}
         {returning && (
           <Stack direction="row" spacing={2} alignItems="center" sx={{ mt: 2 }}>
-            <TextField size="small" label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} sx={{ flex: 1 }} />
+            <TextField label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} sx={{ flex: 1 }} />
             <Typography fontWeight={800}>Taken off the balance: {money(refund)}</Typography>
           </Stack>
         )}
@@ -159,7 +161,7 @@ export function StockInPage(): React.JSX.Element {
       <TablePageShell
         title="Stock In"
         subtitle="Purchases from suppliers, and goods sent back to them."
-        action={<Button variant="contained" startIcon={<AddOutlinedIcon />} onClick={() => setCreating(true)}>New purchase</Button>}
+        action={<Button variant="contained" startIcon={<AddOutlinedIcon />} onClick={() => setCreating(true)}>New stock in</Button>}
         toolbar={
           <>
             <SearchField value={search} onChange={(v) => { setSearch(v); setPage(0); }} placeholder="Search supplier or bill number" sx={{ flex: 1, maxWidth: 360 }} />
@@ -180,39 +182,35 @@ export function StockInPage(): React.JSX.Element {
       >
         <TableHead sx={tableSx.head}>
           <TableRow>
-            <TableCell>Date</TableCell>
-            <TableCell>Number</TableCell>
             <TableCell>Supplier</TableCell>
+            <TableCell>Number</TableCell>
+            <TableCell>Date</TableCell>
             <TableCell>Supplier&apos;s bill</TableCell>
             <TableCell align="right">Items</TableCell>
             <TableCell align="right">Total</TableCell>
             <TableCell>By</TableCell>
-            <TableCell align="right">Actions</TableCell>
+            <TableCell align="right" sx={{ width: 64, pr: 2 }}>Actions</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
           {isLoading ? (
             <TableRowsSkeleton cols={8} />
           ) : filtered.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={8} sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}>
-                {purchases.length === 0 ? 'No purchases yet.' : 'No purchases found.'}
-              </TableCell>
-            </TableRow>
+            <EmptyRow cols={8}>{purchases.length === 0 ? 'No purchases yet.' : 'No purchases found.'}</EmptyRow>
           ) : (
             filtered.slice(current * PER_PAGE, (current + 1) * PER_PAGE).map((p) => (
               <TableRow key={p.id} sx={tableSx.row}>
-                <TableCell>{formatTableDate(p.purchasedAt)}</TableCell>
-                <TableCell>
+                <TableCell><SupplierCell name={p.supplierName} /></TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>
                   {p.purchaseNumber}
                   {p.kind === 'RETURN' && <Chip size="small" color="warning" label="Return" sx={{ ...chipSx, ml: 1 }} />}
                 </TableCell>
-                <TableCell><Typography fontSize={13.5} fontWeight={600}>{p.supplierName}</Typography></TableCell>
+                <TableCell><IconText>{formatTableDate(p.purchasedAt)}</IconText></TableCell>
                 <TableCell>{p.supplierBillNumber ?? '—'}</TableCell>
                 <TableCell align="right">{p.itemCount}</TableCell>
-                <TableCell align="right">{p.kind === 'RETURN' ? '−' : ''}{money(p.total)}</TableCell>
+                <TableCell align="right"><Figure value={`${p.kind === 'RETURN' ? '−' : ''}${money(p.total)}`} /></TableCell>
                 <TableCell>{p.createdByName ?? '—'}</TableCell>
-                <TableCell align="right"><Button size="small" onClick={() => setOpenId(p.id)}>View</Button></TableCell>
+                <TableCell align="right"><RowAction label="View" icon={<VisibilityOutlinedIcon />} onClick={() => setOpenId(p.id)} /></TableCell>
               </TableRow>
             ))
           )}

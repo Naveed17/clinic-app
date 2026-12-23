@@ -1,4 +1,3 @@
-import { useId } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import { Pie, PieChart, ResponsiveContainer } from 'recharts';
@@ -13,10 +12,11 @@ interface LabelProps {
   percent?: number;
 }
 
-/** What the month's medicine sales are made of: the best sellers, and all the others together. */
-export function SalesDonut({ total, top }: { total: number; top: Array<{ id: string; name: string; net: number }> }): React.JSX.Element {
+/** What the medicine sales are made of: the best sellers, and all the others together. */
+export function SalesDonut({
+  total, top, empty = 'No medicines sold this month yet.',
+}: { total: number; top: Array<{ id: string; name: string; net: number }>; empty?: string }): React.JSX.Element {
   const theme = useTheme();
-  const stripes = `rest${useId().replaceAll(':', '')}`;
   const dark = theme.palette.mode === 'dark';
   // Checked to stay apart for colour-blind readers on both backgrounds.
   const colors = dark ? ['#16a34a', '#3b82f6', '#de7101'] : ['#16a34a', '#2563eb', '#fb9c0c'];
@@ -24,10 +24,10 @@ export function SalesDonut({ total, top }: { total: number; top: Array<{ id: str
   const rest = roundMoney(total - top.reduce((sum, m) => sum + m.net, 0));
   const slices = [
     ...top.map((m, i) => ({ id: m.id, name: m.name, value: m.net, fill: colors[i] ?? grey, mark: colors[i] ?? grey })),
-    ...(rest > 0 ? [{ id: 'rest', name: 'All others', value: rest, fill: `url(#${stripes})`, mark: alpha(grey, 0.5) }] : []),
+    ...(rest > 0 ? [{ id: 'rest', name: 'All others', value: rest, fill: alpha(grey, 0.5), mark: alpha(grey, 0.5) }] : []),
   ];
   if (slices.length === 0) {
-    return <Typography variant="body2" color="text.secondary" sx={{ py: 8, textAlign: 'center' }}>No medicines sold this month yet.</Typography>;
+    return <Typography variant="body2" color="text.secondary" sx={{ py: 8, textAlign: 'center' }}>{empty}</Typography>;
   }
 
   const label = ({ cx = 0, cy = 0, midAngle = 0, outerRadius = 0, percent = 0 }: LabelProps): React.JSX.Element | null => {
@@ -50,12 +50,6 @@ export function SalesDonut({ total, top }: { total: number; top: Array<{ id: str
       <Box sx={{ position: 'relative', height: 230 }}>
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
-            <defs>
-              <pattern id={stripes} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                <rect width={6} height={6} fill={alpha(grey, 0.15)} />
-                <rect width={2} height={6} fill={alpha(grey, 0.6)} />
-              </pattern>
-            </defs>
             <Pie
               data={slices}
               dataKey="value"

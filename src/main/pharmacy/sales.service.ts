@@ -3,11 +3,11 @@ import { getPrisma } from '../database/client';
 import { formatMedicineDisplayName, normalizeMedicineMg } from '../../shared/medicineCatalog';
 import {
   PAYMENT_METHODS,
-  baseUnitOf,
   hasExpiry,
   isExpired,
   packPrice,
   parsePacks,
+  productBaseUnit,
   roundMoney,
   saleTotals,
   splitAmount,
@@ -49,8 +49,10 @@ export async function listPosProducts(): Promise<PosProduct[]> {
         mg: normalizeMedicineMg(m.mg),
         genericName: m.genericName,
         company: d?.company ?? null,
+        category: d?.category ?? null,
         rack: m.rackNumber,
         salePrice: priceOf(m.batches),
+        baseUnit: productBaseUnit(m.unit, d?.packUnits),
         packs: parsePacks(d?.packUnits),
         stock: usable.reduce((sum, b) => sum + (stock.get(b.id) ?? 0), 0),
         nextExpiry: onShelf[0]?.expiryDate.toISOString() ?? null,
@@ -191,6 +193,7 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
       }
       const label = formatMedicineDisplayName(medicine.name, medicine.mg);
       const unitSize = requireInt(l.unitSize, `${label}: unit`, 1);
+      const baseUnit = productBaseUnit(medicine.unit, details?.packUnits);
       const pack = parsePacks(details?.packUnits).find((p) => p.size === unitSize);
       if (unitSize !== 1 && !pack) throw new Error(`${label}: its pack size has changed. Choose the unit again.`);
       const unitPrice = packPrice(priceOf(medicine.batches), unitSize);
@@ -202,7 +205,8 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
         type: 'MEDICINE' as const,
         name: label,
         medicine,
-        unit: pack?.unit ?? baseUnitOf(medicine.unit),
+        baseUnit,
+        unit: pack?.unit ?? baseUnit,
         unitSize,
         quantity,
         unitPrice,
@@ -230,7 +234,7 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
           .filter((b) => !isExpired(b.expiryDate))
           .reduce((sum, b) => sum + (stock.get(b.id) ?? 0), 0);
         if (wanted > available) {
-          short.push({ medicineId: id, name: first.name, unit: baseUnitOf(first.medicine.unit), available: Math.max(0, available), wanted });
+          short.push({ medicineId: id, name: first.name, unit: first.baseUnit, available: Math.max(0, available), wanted });
         }
       }
       if (short.length > 0) return { ok: false, short };
@@ -320,7 +324,7 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
             lineType: 'MEDICINE',
             medicineId: l.medicine.id,
             batchId: piece.batchId,
-            unit: whole ? l.unit : baseUnitOf(l.medicine.unit),
+            unit: whole ? l.unit : l.baseUnit,
             unitSize: whole ? l.unitSize : 1,
             quantity: whole ? l.quantity : piece.quantity,
             baseQuantity: piece.quantity,

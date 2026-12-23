@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { Alert, Button, Chip, MenuItem, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, MenuItem, TextField, Typography } from '@mui/material';
+import { DoctorAvatar } from '@/components/DoctorAvatar';
 import { TableRowsSkeleton } from '@/components/LoadingUI';
 import {
   SearchField, TableBody, TableCell, TableHead, TablePageShell, TableRow, chipSx, tableSx,
 } from '@/components/TableUI';
+import { EmptyRow, NameCell } from './PharmacyTable';
 import type { PrescriptionItem } from '@shared/pharmacy';
 import { todayYmd, usePharmacyQuery } from './pharmacyApi';
 
@@ -30,8 +32,8 @@ export function PrescriptionTable({
 
   return (
     <TablePageShell
-      title="Prescriptions"
-      subtitle="Medicines written by the doctors, ready to be billed."
+      title="Doctor's prescriptions"
+      subtitle="What the doctors wrote for today's patients. Make bill puts those medicines on a new bill."
       toolbar={
         <>
           <SearchField value={search} onChange={setSearch} placeholder="Search patient, doctor or token" sx={{ flex: 1, maxWidth: 340 }} />
@@ -64,25 +66,27 @@ export function PrescriptionTable({
         {isLoading ? (
           <TableRowsSkeleton cols={6} rows={4} />
         ) : rows.length === 0 ? (
-          <TableRow>
-            <TableCell colSpan={6} sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}>
+          <EmptyRow cols={6}>
               {data.length === 0 ? 'No prescriptions on this day.' : show === 'PENDING' ? 'No prescription is waiting.' : 'No prescriptions found.'}
-            </TableCell>
-          </TableRow>
+          </EmptyRow>
         ) : (
           rows.map((p) => (
             <TableRow key={p.prescriptionId} sx={tableSx.row}>
-              <TableCell>#{String(p.tokenNumber).padStart(3, '0')}</TableCell>
               <TableCell>
-                <Typography fontSize={13.5} fontWeight={600}>{p.patientName}</Typography>
-                <Typography fontSize={12} color="text.secondary">{p.patientMrNumber}</Typography>
+                <Chip label={`#${String(p.tokenNumber).padStart(3, '0')}`} size="small" color="primary" variant="outlined" sx={{ fontWeight: 700, fontFamily: 'monospace' }} />
               </TableCell>
-              <TableCell>{p.doctorName}</TableCell>
+              <TableCell><NameCell name={p.patientName} sub={p.patientMrNumber} /></TableCell>
+              <TableCell>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, whiteSpace: 'nowrap' }}>
+                  <DoctorAvatar name={p.doctorName} size={34} />
+                  <Typography fontSize={13.5} fontWeight={500}>{p.doctorName}</Typography>
+                </Box>
+              </TableCell>
               <TableCell>
                 {p.medicines.filter((m) => m.name?.trim()).map((m, i) => (
                   <Typography key={i} fontSize={13}>
                     {m.name}
-                    <Typography component="span" fontSize={12} color="text.secondary"> {[m.dosage, m.duration].filter(Boolean).join(' · ')}</Typography>
+                    <Typography component="span" fontSize={11.5} color="text.secondary"> {[m.dosage, m.duration].filter(Boolean).join(' · ')}</Typography>
                   </Typography>
                 ))}
               </TableCell>
@@ -91,9 +95,9 @@ export function PrescriptionTable({
               </TableCell>
               <TableCell align="right">
                 {p.pharmacyStatus === 'PENDING' ? (
-                  <Button size="small" variant="contained" onClick={() => onBill(p)}>Make bill</Button>
+                  <Button size="small" variant="contained" sx={{ whiteSpace: 'nowrap' }} onClick={() => onBill(p)}>Make bill</Button>
                 ) : (
-                  p.invoiceId && <Button size="small" onClick={() => onOpenBill(p.invoiceId ?? '')}>View bill</Button>
+                  p.invoiceId && <Button size="small" sx={{ whiteSpace: 'nowrap' }} onClick={() => onOpenBill(p.invoiceId ?? '')}>View bill</Button>
                 )}
               </TableCell>
             </TableRow>

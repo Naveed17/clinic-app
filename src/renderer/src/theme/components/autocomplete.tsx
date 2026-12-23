@@ -14,7 +14,8 @@ export const MuiAutocomplete = {
           fontSize: '16px !important',
         },
       },
-      '& .MuiInputLabel-outlined': {
+      // As tall in both sizes, so stronger than the label's own small size.
+      '& .MuiInputLabel-root.MuiInputLabel-outlined': {
         transform: 'translate(8px, 13.5px) scale(1)',
         '&.MuiInputLabel-shrink': {
           transform: 'translate(14px, -9px) scale(0.75)',

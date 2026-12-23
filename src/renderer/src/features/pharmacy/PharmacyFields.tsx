@@ -16,7 +16,6 @@ export function ExpiryField({
   const show = Boolean(error) && (showError || value.trim().length >= 5);
   return (
     <TextField
-      size="small"
       placeholder="MM/YYYY"
       {...rest}
       value={none ? 'No expiry' : value}
@@ -51,7 +50,6 @@ export function NumberField(props: TextFieldProps & { money?: boolean }): React.
   const { money, ...rest } = props;
   return (
     <TextField
-      size="small"
       type="number"
       {...rest}
       onWheel={(e) => (e.target as HTMLElement).blur()}
