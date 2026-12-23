@@ -13,9 +13,11 @@ import { createScheduleRouter } from './schedule.routes';
 import { createSearchRouter } from './search.routes';
 import { createChatRouter } from './chat.routes';
 import { createMedicinesRouter } from './medicines.routes';
+import { createPharmacyRouter } from './pharmacy.routes';
 import { createSyncRouter } from './sync.routes';
 import { createRecycleBinRouter } from './recycle-bin.routes';
 import { createMcpRouter } from '../../mcp/mcp.routes';
+import { blockDisabledPharmacist } from '../../pharmacy/pharmacy-access';
 import { loopbackOnly } from '../../sync/lan-auth';
 
 export function registerRoutes(app: Express, io: SocketIOServer): void {
@@ -23,6 +25,7 @@ export function registerRoutes(app: Express, io: SocketIOServer): void {
   app.use('/api/sync', createSyncRouter(io));
   app.use('/api/mcp', loopbackOnly, createMcpRouter());
   app.use(authenticate);
+  app.use(blockDisabledPharmacist);
   app.use('/api/tokens', createTokensRouter(io));
   app.use('/api/lab', createLabRouter(io));
   app.use('/api/patients', createPatientsRouter(io));
@@ -34,5 +37,6 @@ export function registerRoutes(app: Express, io: SocketIOServer): void {
   app.use('/api/search', createSearchRouter());
   app.use('/api/chat', createChatRouter(io));
   app.use('/api/medicines', createMedicinesRouter(io));
+  app.use('/api/pharmacy', createPharmacyRouter(io));
   app.use('/api/recycle-bin', createRecycleBinRouter(io));
 }

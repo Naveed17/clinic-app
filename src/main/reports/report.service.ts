@@ -236,14 +236,21 @@ export async function getOpdDailyReport(input: OpdReportInput = {}) {
     orderBy: { createdAt: 'asc' },
   });
 
+  const pharmacySales = await database.pharmacySale.findMany({
+    where: { createdAt: { gte: rangeStart, lte: rangeEnd } },
+    select: { id: true },
+  });
+  const pharmacyIds = new Set(pharmacySales.map((sale) => sale.id));
+
   const invoiceRows = invoices.map((invoice) => {
+    const pharmacy = pharmacyIds.has(invoice.id);
     const amountPaid = roundMoney(Number(invoice.amountPaid));
     const refunded = roundMoney(
       invoice.payments.reduce((sum, payment) => sum + (Number(payment.amount) < 0 ? -Number(payment.amount) : 0), 0),
     );
     const total = roundMoney(Number(invoice.total));
     const hasRefund = invoice.payments.some((payment) => Number(payment.amount) < 0);
-    const status = displayInvoiceStatus(invoice.status, amountPaid, hasRefund);
+    const status = pharmacy ? invoice.status : displayInvoiceStatus(invoice.status, amountPaid, hasRefund);
     const names = new Set<string>();
     if (invoice.appointment?.provider) names.add(personName(invoice.appointment.provider));
     for (const name of patientDoctors.get(invoice.patientId) ?? []) names.add(name);
@@ -258,10 +265,12 @@ export async function getOpdDailyReport(input: OpdReportInput = {}) {
       refunded,
       outstanding: roundMoney(Math.max(0, total - amountPaid)),
       createdAt: invoice.createdAt.toISOString(),
+      pharmacy,
     };
   });
 
   const countableInvoices = invoiceRows.filter((row) => row.status !== 'VOID' && row.status !== 'DRAFT');
+  const pharmacyRows = countableInvoices.filter((row) => row.pharmacy);
   const invoiceBilled = roundMoney(countableInvoices.reduce((sum, row) => sum + row.total, 0));
   const invoiceCollected = roundMoney(countableInvoices.reduce((sum, row) => sum + row.amountPaid, 0));
   const invoiceRefunded = roundMoney(countableInvoices.reduce((sum, row) => sum + row.refunded, 0));
@@ -395,6 +404,12 @@ export async function getOpdDailyReport(input: OpdReportInput = {}) {
       collected: invoiceCollected,
       refunded: invoiceRefunded,
       outstanding: roundMoney(Math.max(0, invoiceBilled - invoiceCollected)),
+      /** The part of the figures above that was sold in the pharmacy. */
+      pharmacy: {
+        count: pharmacyRows.length,
+        collected: roundMoney(pharmacyRows.reduce((sum, row) => sum + row.amountPaid, 0)),
+        refunded: roundMoney(pharmacyRows.reduce((sum, row) => sum + row.refunded, 0)),
+      },
     },
     fees: {
       rows: feeRows,

@@ -297,6 +297,9 @@ declare global {
           schemaId: string;
         }>;
       };
+      pharmacy: {
+        call: (operation: string, input?: unknown) => Promise<unknown>;
+      };
       medicines: {
         search: (query: string) => Promise<unknown>;
         list: () => Promise<unknown>;

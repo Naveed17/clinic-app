@@ -33,6 +33,10 @@ import {
   RefundDialog,
   VoidDialog,
 } from '@/features/billing/InvoicesPage';
+import { useAuth } from '@/features/auth/AuthContext';
+import { useLicense } from '@/features/auth/LicenseModulesContext';
+import { ReturnDialog, ReturnHistory } from '@/features/pharmacy/BillReturns';
+import { usePharmacyQuery } from '@/features/pharmacy/pharmacyApi';
 import { invoicesService } from '@/services/invoices.service';
 import type { Invoice, Payment } from '@/types/invoice';
 import { printInvoiceReceipt } from '@/utils/printInvoiceReceipt';
@@ -49,8 +53,11 @@ const statusConfig: Record<string, { label: string; color: 'default' | 'warning'
 const money = (value: number) =>
   `Rs. ${new Intl.NumberFormat('en-PK', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(value) || 0)}`;
 
-export function InvoiceDetailPage(): React.JSX.Element {
+/** `collectOnly`: opened from the pharmacy's Bills page. View, print, return, and collect old balances. */
+export function InvoiceDetailPage({ collectOnly = false }: { collectOnly?: boolean }): React.JSX.Element {
   const theme = useTheme();
+  const { user } = useAuth();
+  const { can } = useLicense();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const location = useLocation();
@@ -58,6 +65,7 @@ export function InvoiceDetailPage(): React.JSX.Element {
   const [refundOpen, setRefundOpen] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [returnOpen, setReturnOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [printError, setPrintError] = useState<string | null>(null);
@@ -83,7 +91,7 @@ export function InvoiceDetailPage(): React.JSX.Element {
       navigate(-1);
       return;
     }
-    navigate('/billing');
+    navigate(collectOnly ? '/pharmacy/bills' : '/billing');
   }
 
   const query = useQuery({
@@ -99,6 +107,7 @@ export function InvoiceDetailPage(): React.JSX.Element {
   });
 
   const invoice = query.data ?? null;
+  const { data: pharmacyBill } = usePharmacyQuery('bills.get', { id: id ?? '' }, collectOnly && Boolean(invoice?.pharmacyBill));
 
   async function handlePrint(inv: Invoice): Promise<void> {
     setPrinting(true);
@@ -144,8 +153,11 @@ export function InvoiceDetailPage(): React.JSX.Element {
   const total = Number(invoice.total);
   const balance = Math.max(0, total - paid);
   const isVoid = invoice.status === 'VOID';
-  const canPay = !isVoid && invoice.status !== 'PAID' && invoice.status !== 'REFUNDED' && balance > 0;
-  const canRefund = !isVoid && paid > 0;
+  const canPay = !isVoid && !invoice.pharmacyBill && invoice.status !== 'PAID' && invoice.status !== 'REFUNDED' && balance > 0;
+  // The invoice can also be opened from OPD Reports, where the module may be on too.
+  const canEdit = !collectOnly && !can('pharmacy') && !invoice.pharmacyBill;
+  const canReturn = pharmacyBill?.lines.some((l) => l.returned < l.sold) ?? false;
+  const canRefund = canEdit && !isVoid && paid > 0;
   const patientLabel = [invoice.patient.firstName, invoice.patient.lastName].filter(Boolean).join(' ').trim();
   const payments = paymentsQuery.data ?? [];
 
@@ -207,18 +219,21 @@ export function InvoiceDetailPage(): React.JSX.Element {
               <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }} fontWeight={500}>
                 {patientLabel}
                 {invoice.patient.phone ? ` · ${invoice.patient.phone}` : ''}
+                {pharmacyBill?.soldBy ? ` · Sold by ${pharmacyBill.soldBy}` : ''}
               </Typography>
             </Box>
           </Stack>
 
           <Stack direction="row" gap={1} justifyContent="flex-end" flexWrap="wrap">
-            <Button
-              variant="outlined"
-              sx={{ borderRadius: 2, fontWeight: 700, textTransform: 'none' }}
-              onClick={() => navigate(`/patients/${invoice.patient.id}`)}
-            >
-              Open patient
-            </Button>
+            {user?.role !== 'pharmacist' && (
+              <Button
+                variant="outlined"
+                sx={{ borderRadius: 2, fontWeight: 700, textTransform: 'none' }}
+                onClick={() => navigate(`/patients/${invoice.patient.id}`)}
+              >
+                Open patient
+              </Button>
+            )}
             {canPay && (
               <Button
                 startIcon={<PaymentOutlinedIcon />}
@@ -229,7 +244,7 @@ export function InvoiceDetailPage(): React.JSX.Element {
                 Record payment
               </Button>
             )}
-            {!isVoid && (
+            {canEdit && !isVoid && (
               <Button
                 startIcon={<EditOutlinedIcon />}
                 variant="outlined"
@@ -237,6 +252,16 @@ export function InvoiceDetailPage(): React.JSX.Element {
                 onClick={() => setEditOpen(true)}
               >
                 Edit invoice
+              </Button>
+            )}
+            {canReturn && (
+              <Button
+                startIcon={<UndoOutlinedIcon />}
+                variant="contained"
+                sx={{ borderRadius: 2, fontWeight: 700, textTransform: 'none' }}
+                onClick={() => setReturnOpen(true)}
+              >
+                Return
               </Button>
             )}
             {canRefund && (
@@ -258,7 +283,7 @@ export function InvoiceDetailPage(): React.JSX.Element {
             >
               Print
             </Button>
-            {!isVoid && invoice.status !== 'PAID' && invoice.status !== 'REFUNDED' && (
+            {canEdit && !isVoid && invoice.status !== 'PAID' && invoice.status !== 'REFUNDED' && (
               <Button
                 startIcon={<BlockOutlinedIcon />}
                 variant="outlined"
@@ -269,15 +294,17 @@ export function InvoiceDetailPage(): React.JSX.Element {
                 Void
               </Button>
             )}
-            <Button
-              startIcon={<DeleteOutlineIcon />}
-              variant="outlined"
-              color="error"
-              sx={{ borderRadius: 2, fontWeight: 700, textTransform: 'none' }}
-              onClick={() => setDeleteOpen(true)}
-            >
-              Delete
-            </Button>
+            {canEdit && (
+              <Button
+                startIcon={<DeleteOutlineIcon />}
+                variant="outlined"
+                color="error"
+                sx={{ borderRadius: 2, fontWeight: 700, textTransform: 'none' }}
+                onClick={() => setDeleteOpen(true)}
+              >
+                Delete
+              </Button>
+            )}
           </Stack>
         </Stack>
 
@@ -451,6 +478,7 @@ export function InvoiceDetailPage(): React.JSX.Element {
             )}
           </Paper>
         </Box>
+        {pharmacyBill && <ReturnHistory bill={pharmacyBill} />}
       </Stack>
 
       {paymentOpen && <PaymentDialog invoice={invoice} onClose={() => setPaymentOpen(false)} />}
@@ -465,6 +493,7 @@ export function InvoiceDetailPage(): React.JSX.Element {
           }}
         />
       )}
+      {returnOpen && <ReturnDialog invoice={invoice} onClose={() => setReturnOpen(false)} />}
       {refundOpen && <RefundDialog invoice={invoice} onClose={() => setRefundOpen(false)} />}
       {voidOpen && <VoidDialog invoice={invoice} onClose={() => setVoidOpen(false)} />}
       {deleteOpen && (

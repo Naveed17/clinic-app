@@ -350,6 +350,9 @@ export function OpdReportDocument({
                 ['Bills', String(report.invoices.count)],
                 ['Billed', money(report.invoices.billed)],
                 ['Collected', money(report.invoices.collected)],
+                ...(report.invoices.pharmacy?.count
+                  ? [['Of which pharmacy', money(report.invoices.pharmacy.collected)] as [string, string]]
+                  : []),
                 ['Refunded', money(report.invoices.refunded)],
                 ['Outstanding', money(report.invoices.outstanding)],
               ]}

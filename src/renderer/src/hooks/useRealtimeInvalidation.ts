@@ -8,9 +8,10 @@ const ENTITY_QUERY_MAP: Record<string, string[]> = {
   doctor: ['doctors'],
   invoice: ['invoices', 'patient-ledger'],
   token: ['tokens', 'patient-ledger'],
-  prescription: ['prescription-feed', 'tokens'],
-  lab: ['lab-orders', 'lab-patients', 'lab-orders-token'],
-  medicine: ['medicines'],
+  prescription: ['prescription-feed', 'tokens', 'pharmacy'],
+  lab: ['lab-orders', 'lab-patients', 'lab-orders-token', 'pharmacy'],
+  medicine: ['medicines', 'pharmacy'],
+  pharmacy: ['pharmacy', 'medicines', 'invoices', 'patient-ledger', 'tokens'],
   chat: ['chat'],
 };
 

@@ -14,6 +14,8 @@ export interface OpdInvoiceRow {
   amountPaid: number;
   refunded: number;
   outstanding: number;
+  /** Sold in the Pharmacy POS. */
+  pharmacy?: boolean;
   createdAt: string;
 }
 
@@ -68,6 +70,8 @@ export interface OpdDailyReport {
     collected: number;
     refunded: number;
     outstanding: number;
+    /** The part of these figures that was sold in the pharmacy. */
+    pharmacy?: { count: number; collected: number; refunded: number };
   };
   fees: {
     rows: OpdFeeRow[];

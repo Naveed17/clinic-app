@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { allowSlowQueries, getPrisma, getClinicDbPath } from '../database/client';
+import { forgetPharmacySyncState } from '../database/pharmacy-schema';
 import { getDocumentsRoot } from './docs-paths';
 import createZipWorker from './zip.worker?nodeWorker';
 import type { ZipWorkerInput, ZipWorkerResult } from './zip.worker';
@@ -84,6 +85,7 @@ export function replaceClinicDatabase(sourceDb: string): void {
     rmSync(`${target}${suffix}`, { force: true });
   }
   copyFileSync(sourceDb, target);
+  forgetPharmacySyncState();
 }
 
 export function copyDirRecursive(src: string, dest: string): void {

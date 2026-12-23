@@ -1,0 +1,224 @@
+import { useMemo, useState } from 'react';
+import {
+  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, MenuItem, Stack, Table, TextField, Typography,
+} from '@mui/material';
+import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  FormDialogTitle, SubmitButton, dialogActionsSx, dialogCancelBtnSx, dialogContentSx, dialogPaperProps,
+} from '@/components/DialogUI';
+import { TableRowsSkeleton } from '@/components/LoadingUI';
+import {
+  SearchField, TableBody, TableCell, TableHead, TablePageShell, TablePager, TableRow, chipSx, tableSx,
+} from '@/components/TableUI';
+import { formatTableDate } from '@/utils/formatDate';
+import { roundMoney } from '@shared/pharmacy';
+import { formatExpiry, money, num, pharmacyCall, usePharmacyQuery } from './pharmacyApi';
+import { NumberField } from './PharmacyFields';
+import { PurchaseForm } from './PurchaseForm';
+
+const PER_PAGE = 25;
+type Kind = 'all' | 'PURCHASE' | 'RETURN';
+
+function PurchaseDialog({ id, onClose }: { id: string; onClose: () => void }): React.JSX.Element {
+  const qc = useQueryClient();
+  const { data: p, error } = usePharmacyQuery('purchases.get', { id });
+  const [returnId] = useState(() => crypto.randomUUID());
+  const [returning, setReturning] = useState(false);
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [reason, setReason] = useState('');
+
+  const lines = (p?.items ?? []).map((i) => ({ item: i, quantity: num(quantities[i.id] ?? '') }));
+  const tooMany = lines.some((l) => !(l.quantity >= 0 && l.quantity <= l.item.returnable));
+  const refund = lines.reduce((sum, l) => sum + roundMoney((l.quantity || 0) * l.item.baseCost), 0);
+  const mutation = useMutation({
+    mutationFn: () =>
+      pharmacyCall('purchases.return', {
+        id: returnId,
+        purchaseId: id,
+        reason,
+        lines: lines.filter((l) => l.quantity > 0).map((l) => ({ itemId: l.item.id, quantity: l.quantity })),
+      }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['pharmacy'] });
+      onClose();
+    },
+    meta: { toast: 'Return saved', errorToast: false },
+  });
+  const canReturn = p?.kind === 'PURCHASE' && p.items.some((i) => i.returnable > 0);
+
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="lg" PaperProps={dialogPaperProps}>
+      <FormDialogTitle
+        title={p ? `${p.kind === 'RETURN' ? 'Return' : 'Purchase'} ${p.purchaseNumber}` : 'Purchase'}
+        subtitle={p && [p.supplierName, p.supplierBillNumber && `Bill ${p.supplierBillNumber}`, formatTableDate(p.purchasedAt), p.createdByName].filter(Boolean).join(' · ')}
+      />
+      <DialogContent sx={dialogContentSx}>
+        {error && <Alert severity="error">{error.message}</Alert>}
+        {mutation.error && <Alert severity="error" sx={{ mb: 2 }}>{mutation.error.message}</Alert>}
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>Medicine</TableCell>
+              <TableCell>Batch</TableCell>
+              <TableCell>Expiry</TableCell>
+              <TableCell>Quantity</TableCell>
+              <TableCell align="right">Cost</TableCell>
+              <TableCell align="right">Total</TableCell>
+              {returning && <TableCell>Return (single units)</TableCell>}
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {!p && !error && <TableRowsSkeleton cols={6} rows={3} />}
+            {p?.items.map((i) => (
+              <TableRow key={i.id}>
+                <TableCell>{i.name}</TableCell>
+                <TableCell>{i.batchNumber}</TableCell>
+                <TableCell>{formatExpiry(i.expiryDate)}</TableCell>
+                <TableCell>
+                  {i.quantity} {i.unit}{i.freeQuantity > 0 && ` + ${i.freeQuantity} free`}
+                  {i.unitSize > 1 && <Typography component="span" variant="caption" color="text.secondary"> ({i.baseQuantity} single)</Typography>}
+                </TableCell>
+                <TableCell align="right">{money(i.unitCost)}</TableCell>
+                <TableCell align="right">{money(i.lineTotal)}</TableCell>
+                {returning && (
+                  <TableCell>
+                    <NumberField
+                      sx={{ width: 150 }}
+                      disabled={i.returnable === 0}
+                      value={quantities[i.id] ?? ''}
+                      onChange={(e) => setQuantities({ ...quantities, [i.id]: e.target.value })}
+                      error={num(quantities[i.id] ?? '') > i.returnable}
+                      helperText={`Up to ${i.returnable}`}
+                    />
+                  </TableCell>
+                )}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        {p && !returning && (
+          <Box sx={{ mt: 2, textAlign: 'right' }}>
+            {p.discount > 0 && <Typography variant="body2">Discount {money(p.discount)}</Typography>}
+            {p.tax > 0 && <Typography variant="body2">Tax and other charges {money(p.tax)}</Typography>}
+            <Typography fontWeight={800}>Total {money(p.total)}</Typography>
+            {p.notes && <Typography variant="body2" color="text.secondary" textAlign="left">{p.notes}</Typography>}
+          </Box>
+        )}
+        {returning && (
+          <Stack direction="row" spacing={2} alignItems="center" sx={{ mt: 2 }}>
+            <TextField size="small" label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} sx={{ flex: 1 }} />
+            <Typography fontWeight={800}>Taken off the balance: {money(refund)}</Typography>
+          </Stack>
+        )}
+      </DialogContent>
+      <DialogActions sx={dialogActionsSx}>
+        {returning ? (
+          <>
+            <Button onClick={() => setReturning(false)} disabled={mutation.isPending} sx={dialogCancelBtnSx}>Back</Button>
+            <SubmitButton
+              loading={mutation.isPending}
+              disabled={tooMany || !reason.trim() || !lines.some((l) => l.quantity > 0)}
+              onClick={() => mutation.mutate()}
+            >
+              Save return
+            </SubmitButton>
+          </>
+        ) : (
+          <>
+            {canReturn && <Button onClick={() => setReturning(true)}>Return to supplier</Button>}
+            <Button onClick={onClose} sx={dialogCancelBtnSx}>Close</Button>
+          </>
+        )}
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+export function StockInPage(): React.JSX.Element {
+  const { data: purchases = [], isLoading, isFetching, error } = usePharmacyQuery('purchases.list', undefined);
+  const [creating, setCreating] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [kind, setKind] = useState<Kind>('all');
+  const [page, setPage] = useState(0);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return purchases.filter(
+      (p) =>
+        (kind === 'all' || p.kind === kind) &&
+        [p.supplierName, p.supplierBillNumber, p.purchaseNumber].some((v) => v?.toLowerCase().includes(q)),
+    );
+  }, [purchases, search, kind]);
+  const current = Math.min(page, Math.max(0, Math.ceil(filtered.length / PER_PAGE) - 1));
+
+  if (creating) return <PurchaseForm onDone={() => setCreating(false)} />;
+  return (
+    <>
+      <TablePageShell
+        title="Stock In"
+        subtitle="Purchases from suppliers, and goods sent back to them."
+        action={<Button variant="contained" startIcon={<AddOutlinedIcon />} onClick={() => setCreating(true)}>New purchase</Button>}
+        toolbar={
+          <>
+            <SearchField value={search} onChange={(v) => { setSearch(v); setPage(0); }} placeholder="Search supplier or bill number" sx={{ flex: 1, maxWidth: 360 }} />
+            <TextField select size="small" label="Show" value={kind} sx={{ minWidth: 160 }} onChange={(e) => { setKind(e.target.value as Kind); setPage(0); }}>
+              <MenuItem value="all">All</MenuItem>
+              <MenuItem value="PURCHASE">Purchases</MenuItem>
+              <MenuItem value="RETURN">Returns</MenuItem>
+            </TextField>
+          </>
+        }
+        error={error && <Alert severity="error" sx={{ m: 2 }}>{error.message}</Alert>}
+        fetching={isFetching && !isLoading}
+        pager={
+          filtered.length > PER_PAGE
+            ? <TablePager page={current} rowsPerPage={PER_PAGE} total={filtered.length} onPageChange={setPage} />
+            : undefined
+        }
+      >
+        <TableHead sx={tableSx.head}>
+          <TableRow>
+            <TableCell>Date</TableCell>
+            <TableCell>Number</TableCell>
+            <TableCell>Supplier</TableCell>
+            <TableCell>Supplier&apos;s bill</TableCell>
+            <TableCell align="right">Items</TableCell>
+            <TableCell align="right">Total</TableCell>
+            <TableCell>By</TableCell>
+            <TableCell align="right">Actions</TableCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {isLoading ? (
+            <TableRowsSkeleton cols={8} />
+          ) : filtered.length === 0 ? (
+            <TableRow>
+              <TableCell colSpan={8} sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}>
+                {purchases.length === 0 ? 'No purchases yet.' : 'No purchases found.'}
+              </TableCell>
+            </TableRow>
+          ) : (
+            filtered.slice(current * PER_PAGE, (current + 1) * PER_PAGE).map((p) => (
+              <TableRow key={p.id} sx={tableSx.row}>
+                <TableCell>{formatTableDate(p.purchasedAt)}</TableCell>
+                <TableCell>
+                  {p.purchaseNumber}
+                  {p.kind === 'RETURN' && <Chip size="small" color="warning" label="Return" sx={{ ...chipSx, ml: 1 }} />}
+                </TableCell>
+                <TableCell><Typography fontSize={13.5} fontWeight={600}>{p.supplierName}</Typography></TableCell>
+                <TableCell>{p.supplierBillNumber ?? '—'}</TableCell>
+                <TableCell align="right">{p.itemCount}</TableCell>
+                <TableCell align="right">{p.kind === 'RETURN' ? '−' : ''}{money(p.total)}</TableCell>
+                <TableCell>{p.createdByName ?? '—'}</TableCell>
+                <TableCell align="right"><Button size="small" onClick={() => setOpenId(p.id)}>View</Button></TableCell>
+              </TableRow>
+            ))
+          )}
+        </TableBody>
+      </TablePageShell>
+      {openId && <PurchaseDialog id={openId} onClose={() => setOpenId(null)} />}
+    </>
+  );
+}

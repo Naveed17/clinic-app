@@ -6,6 +6,7 @@ import { existsSync, copyFileSync, writeFileSync } from 'node:fs';
 import { seedDefaultAdmin } from '../auth/seed';
 import { readCachedJson, readCachedText } from '../config/file-cache';
 import { logMainError } from '../crash-guard';
+import { ensurePharmacyTables } from './pharmacy-schema';
 
 function getSavedLicenseKey(): string | null {
   const userData = app.getPath('userData');
@@ -1166,6 +1167,13 @@ async function initializeDatabaseSchema(database: PrismaClient): Promise<void> {
   await rebuildMedicineWithoutCategoryFk(database);
   await migrateMedicineNameMgUnique(database);
   await database.$executeRawUnsafe('PRAGMA foreign_keys = ON');
+
+  try {
+    await ensurePharmacyTables(database);
+  } catch (err) {
+    // An optional module must never stop a clinic from opening the app.
+    console.error('[Database] Could not create the pharmacy tables:', err);
+  }
 
   await initializeSyncTombstones(database);
   await normalizeDateTimeStorage(database);

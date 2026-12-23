@@ -41,11 +41,13 @@ import {
   dialogFormSx, dialogPaperProps, telInputDialogProps,
 } from '@/components/DialogUI';
 import { useFieldArray, useForm } from 'react-hook-form';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { useEffect, useRef, useState } from 'react';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useNavigate } from 'react-router-dom';
+import { ReturnDialog } from '@/features/pharmacy/BillReturns';
+import { pharmacyCall } from '@/features/pharmacy/pharmacyApi';
 import { invoicesService } from '@/services/invoices.service';
 import { patientsService } from '@/services/patients.service';
 import { MedicineAutocomplete } from '@/components/MedicineAutocomplete';
@@ -484,14 +486,18 @@ export function InvoiceDialog({
 }
 
 /* ── Invoices Page ── */
-export function InvoicesPage(): React.JSX.Element {
+/** `collectOnly`: the pharmacy's Bills page. View, print, return, and collect old balances. */
+export function InvoicesPage({ collectOnly = false }: { collectOnly?: boolean }): React.JSX.Element {
   const theme = useTheme();
   const navigate = useNavigate();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
+  const canEdit = !isAdmin && !collectOnly;
+  const detailBase = collectOnly ? '/pharmacy/bills' : '/billing';
   const [open, setOpen] = useState(false);
   const [paymentInvoice, setPaymentInvoice] = useState<Invoice | undefined>();
   const [refundInvoice, setRefundInvoice] = useState<Invoice | undefined>();
+  const [returnInvoice, setReturnInvoice] = useState<Invoice | undefined>();
   const [historyInvoice, setHistoryInvoice] = useState<Invoice | undefined>();
   const [voidInvoice, setVoidInvoice] = useState<Invoice | undefined>();
   const [deleteInvoice, setDeleteInvoice] = useState<Invoice | undefined>();
@@ -547,7 +553,15 @@ export function InvoicesPage(): React.JSX.Element {
     setPage(newPage);
     setTimeout(() => setIsPageChanging(false), 250);
   };
-  const invoices = useQuery({ queryKey: ['invoices'], queryFn: invoicesService.list, staleTime: 30_000 });
+  const invoices = useQuery({
+    // The pharmacy makes too many bills for one list, so there the database does the search.
+    queryKey: collectOnly ? ['invoices', 'bills', debouncedSearch] : ['invoices'],
+    queryFn: collectOnly
+      ? async () => (await pharmacyCall('bills.list', { search: debouncedSearch })) as Invoice[]
+      : invoicesService.list,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  });
 
   async function handlePrintInvoice(invoice: Invoice): Promise<void> {
     setPrintingId(invoice.id);
@@ -566,7 +580,7 @@ export function InvoicesPage(): React.JSX.Element {
 
   const filtered = (invoices.data ?? []).filter((inv) => {
     if (statusFilter !== 'ALL' && inv.status !== statusFilter) return false;
-    if (!debouncedSearch) return true;
+    if (!debouncedSearch || collectOnly) return true;
     const q = debouncedSearch.toLowerCase();
     return (
       inv.invoiceNumber.toLowerCase().includes(q) ||
@@ -578,17 +592,17 @@ export function InvoicesPage(): React.JSX.Element {
   return (
     <>
       <TablePageShell
-        title="Invoices"
-        subtitle="Create itemized invoices and track payments."
+        title={collectOnly ? 'Bills & Returns' : 'Invoices'}
+        subtitle={collectOnly ? 'View and print bills, take back medicines, and collect old balances.' : 'Create itemized invoices and track payments.'}
         action={
-          !isAdmin && <Button onClick={() => setOpen(true)} startIcon={<AddOutlinedIcon />} variant="contained" sx={{ borderRadius: 2, fontWeight: 600 }}>Create invoice</Button>
+          canEdit && <Button onClick={() => setOpen(true)} startIcon={<AddOutlinedIcon />} variant="contained" sx={{ borderRadius: 2, fontWeight: 600 }}>Create invoice</Button>
         }
         toolbar={
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flex: 1, minWidth: 0 }}>
             <SearchField
               value={search}
               onChange={(v) => { setSearch(v); setPage(0); }}
-              placeholder="Search invoice or patient..."
+              placeholder={collectOnly ? 'Search bill, patient or phone' : 'Search invoice or patient...'}
               sx={{ flex: 1, maxWidth: 360, '& .MuiOutlinedInput-root': { borderRadius: 0.5 } }}
             />
             <FormControl size="small" sx={{ minWidth: 160, flexShrink: 0 }}>
@@ -647,7 +661,7 @@ export function InvoicesPage(): React.JSX.Element {
                 <TableRow
                   key={invoice.id}
                   sx={{ ...tableSx.row, cursor: 'pointer' }}
-                  onClick={() => navigate(`/billing/${invoice.id}`)}
+                  onClick={() => navigate(`${detailBase}/${invoice.id}`)}
                 >
                   <TableCell><Typography fontSize={13.5} fontWeight={600}>{invoice.invoiceNumber}</Typography></TableCell>
                   <TableCell>
@@ -681,7 +695,12 @@ export function InvoicesPage(): React.JSX.Element {
                       </Typography>
                     </Box>
                   </TableCell>
-                  <TableCell><Chip label={cfg.label} color={cfg.color} size="small" sx={chipSx} /></TableCell>
+                  <TableCell>
+                    <Chip label={cfg.label} color={cfg.color} size="small" sx={chipSx} />
+                    {invoice.pharmacyBill && invoice.status === 'PAID' && invoice.items.some((i) => i.quantity < 0) && (
+                      <Typography fontSize={11.5} color="text.secondary">Part returned</Typography>
+                    )}
+                  </TableCell>
                   <TableCell align="right"><Typography fontSize={13.5} fontWeight={700}>{money(invoice.total)}</Typography></TableCell>
                   <TableCell align="right">{money(Number(invoice.amountPaid ?? 0))}</TableCell>
                   <TableCell align="right" onClick={(e) => e.stopPropagation()} sx={{ width: 64, pr: 2 }}>
@@ -782,14 +801,16 @@ export function InvoicesPage(): React.JSX.Element {
           const paid = Number(invoice.amountPaid ?? 0);
           const total = Number(invoice.total);
           const balance = Math.max(0, total - paid);
-          const canPay = !isAdmin && !isVoid && invoice.status !== 'PAID' && invoice.status !== 'REFUNDED' && balance > 0;
-          const canRefund = !isAdmin && !isVoid && paid > 0;
+          const canPay = !isAdmin && !isVoid && !invoice.pharmacyBill && invoice.status !== 'PAID' && invoice.status !== 'REFUNDED' && balance > 0;
+          const canChange = canEdit && !invoice.pharmacyBill;
+          const canRefund = canChange && !isVoid && paid > 0;
+          const canReturn = collectOnly && invoice.pharmacyBill && invoice.status !== 'REFUNDED';
           const close = handleMenuCloseImmediate;
 
           return (
             <Stack direction="row" spacing={0.5} alignItems="center">
               <Tooltip title="View details" arrow placement="top">
-                <IconButton sx={actionBtnSx} onClick={() => { close(); navigate(`/billing/${invoice.id}`); }}>
+                <IconButton sx={actionBtnSx} onClick={() => { close(); navigate(`${detailBase}/${invoice.id}`); }}>
                   <VisibilityOutlinedIcon sx={{ fontSize: 17 }} />
                 </IconButton>
               </Tooltip>
@@ -798,6 +819,14 @@ export function InvoicesPage(): React.JSX.Element {
                 <Tooltip title="Record Payment" arrow placement="top">
                   <IconButton sx={{ ...actionBtnSx, color: 'primary.main' }} onClick={() => { close(); setPaymentInvoice(invoice); }}>
                     <PaymentOutlinedIcon sx={{ fontSize: 17 }} />
+                  </IconButton>
+                </Tooltip>
+              )}
+
+              {canReturn && (
+                <Tooltip title="Return" arrow placement="top">
+                  <IconButton sx={actionBtnSx} onClick={() => { close(); setReturnInvoice(invoice); }}>
+                    <UndoOutlinedIcon sx={{ fontSize: 17 }} />
                   </IconButton>
                 </Tooltip>
               )}
@@ -829,7 +858,7 @@ export function InvoicesPage(): React.JSX.Element {
                 </span>
               </Tooltip>
 
-              {!isAdmin && invoice.status !== 'VOID' && invoice.status !== 'PAID' && invoice.status !== 'REFUNDED' && (
+              {canChange && invoice.status !== 'VOID' && invoice.status !== 'PAID' && invoice.status !== 'REFUNDED' && (
                 <Tooltip title="Void Invoice" arrow placement="top">
                   <IconButton sx={{ ...actionBtnSx, color: 'warning.main' }} onClick={() => { close(); setVoidInvoice(invoice); }}>
                     <BlockOutlinedIcon sx={{ fontSize: 17 }} />
@@ -837,7 +866,7 @@ export function InvoicesPage(): React.JSX.Element {
                 </Tooltip>
               )}
 
-              {!isAdmin && (
+              {canChange && (
                 <>
                   <Divider orientation="vertical" flexItem sx={{ my: 0.5, mx: 0.5 }} />
                   <Tooltip title="Delete invoice" arrow placement="top">
@@ -868,6 +897,7 @@ export function InvoicesPage(): React.JSX.Element {
         />
       )}
       {paymentInvoice && <PaymentDialog invoice={paymentInvoice} onClose={() => setPaymentInvoice(undefined)} />}
+      {returnInvoice && <ReturnDialog invoice={returnInvoice} onClose={() => setReturnInvoice(undefined)} />}
       {refundInvoice && <RefundDialog invoice={refundInvoice} onClose={() => setRefundInvoice(undefined)} />}
       {historyInvoice && <PaymentHistoryDialog invoice={historyInvoice} onClose={() => setHistoryInvoice(undefined)} />}
       {voidInvoice && <VoidDialog invoice={voidInvoice} onClose={() => setVoidInvoice(undefined)} />}

@@ -12,6 +12,15 @@ export type AppRoute =
   | '/billing'
   | '/opd-reports'
   | '/medicines'
+  | '/pharmacy/dashboard'
+  | '/pharmacy/pos'
+  | '/pharmacy/prescriptions'
+  | '/pharmacy/bills'
+  | '/pharmacy/products'
+  | '/pharmacy/stock-in'
+  | '/pharmacy/stock'
+  | '/pharmacy/suppliers'
+  | '/pharmacy/reports'
   | '/lab'
   | '/statistics'
   | '/users'
@@ -33,6 +42,16 @@ export const ROUTE_ACCESS: Record<AppRoute, UserRole[]> = {
   '/billing':      ['receptionist'],
   '/opd-reports':  ['admin', 'receptionist'],
   '/medicines':    ['receptionist'],
+  // The pharmacist's own dashboard is /dashboard; this one is the admin's view-only page.
+  '/pharmacy/dashboard':     ['admin'],
+  '/pharmacy/pos':           ['pharmacist', 'receptionist'],
+  '/pharmacy/prescriptions': ['pharmacist'],
+  '/pharmacy/bills':         ['pharmacist', 'receptionist'],
+  '/pharmacy/products':      ['pharmacist'],
+  '/pharmacy/stock-in':      ['pharmacist'],
+  '/pharmacy/stock':         ['pharmacist'],
+  '/pharmacy/suppliers':     ['pharmacist'],
+  '/pharmacy/reports':       ['pharmacist'],
   '/lab':          ['lab_technician'],
   '/statistics':   ['admin'],
   '/users':        ['admin'],
@@ -51,6 +70,15 @@ export const ROUTE_ACCESS: Record<AppRoute, UserRole[]> = {
 export const ROUTE_MODULE: Partial<Record<AppRoute, keyof LicenseModules>> = {
   '/billing':    'billing',
   '/medicines':  'manageMedicines',
+  '/pharmacy/dashboard':     'pharmacy',
+  '/pharmacy/pos':           'pharmacy',
+  '/pharmacy/prescriptions': 'pharmacy',
+  '/pharmacy/bills':         'pharmacy',
+  '/pharmacy/products':      'pharmacy',
+  '/pharmacy/stock-in':      'pharmacy',
+  '/pharmacy/stock':         'pharmacy',
+  '/pharmacy/suppliers':     'pharmacy',
+  '/pharmacy/reports':       'pharmacy',
   '/lab':        'labDashboard',
   '/statistics': 'statistics',
   '/tokens':     'tokens',
@@ -60,6 +88,9 @@ export const ROUTE_MODULE: Partial<Record<AppRoute, keyof LicenseModules>> = {
   '/chat':       'chat',
   '/opd-reports': 'opdReports',
 };
+
+/** Screens the Pharmacy module replaces: hidden while it is on, back when it is off. */
+const REPLACED_BY_PHARMACY: AppRoute[] = ['/billing', '/medicines'];
 
 /** First route a role lands on after login */
 export const ROLE_HOME: Record<UserRole, AppRoute> = {
@@ -88,7 +119,13 @@ export function isModuleEnabled(
   _role?: UserRole,
 ): boolean {
   if (!modules) return true;
+  if (modules.pharmacy === true && REPLACED_BY_PHARMACY.includes(route)) return false;
   const key = ROUTE_MODULE[route];
   if (!key) return true;
   return isLicensed(modules, key);
+}
+
+/** Where bills are listed: the pharmacy's Bills & Returns when the module is on, else Billing. */
+export function billsRoute(modules: LicenseModules): AppRoute {
+  return modules.pharmacy === true ? '/pharmacy/bills' : '/billing';
 }

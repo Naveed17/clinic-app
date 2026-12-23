@@ -26,7 +26,7 @@ export function createPatientsRouter(io: SocketIOServer): Router {
 
   router.get(
     '/addresses',
-    requireRole(['admin', 'doctor', 'receptionist', 'lab_technician']),
+    requireRole(['admin', 'doctor', 'receptionist', 'lab_technician', 'pharmacist']),
     asyncHandler(async (req, res) => {
       const q = typeof req.query.q === 'string' ? req.query.q : undefined;
       res.json(await getDistinctAddresses(q));
@@ -35,7 +35,7 @@ export function createPatientsRouter(io: SocketIOServer): Router {
 
   router.get(
     '/phones',
-    requireRole(['admin', 'doctor', 'receptionist', 'lab_technician']),
+    requireRole(['admin', 'doctor', 'receptionist', 'lab_technician', 'pharmacist']),
     asyncHandler(async (req, res) => {
       const q = typeof req.query.q === 'string' ? req.query.q : undefined;
       res.json(await getDistinctPhones(q));
@@ -65,7 +65,7 @@ export function createPatientsRouter(io: SocketIOServer): Router {
 
   router.post(
     '/',
-    requireRole(['admin', 'doctor', 'receptionist']),
+    requireRole(['admin', 'doctor', 'receptionist', 'pharmacist']),
     asyncHandler(async (req, res) => {
       const patient = await createPatient(req.body as PatientInput);
       emitNotification(io, {

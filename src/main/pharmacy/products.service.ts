@@ -1,0 +1,277 @@
+import { randomUUID } from 'node:crypto';
+import { getPrisma } from '../database/client';
+import { formatMedicineDisplayName, normalizeMedicineMg } from '../../shared/medicineCatalog';
+import { DEFAULT_MEDICINE_TYPE, MEDICINE_TYPES, medicineTypeUsesMg } from '../../shared/medicineTypes';
+import {
+  buildPacks,
+  hasExpiry,
+  isExpired,
+  packSizes,
+  parsePacks,
+  type ImportResult,
+  type ImportRow,
+  type OpeningStockInput,
+  type PharmacyProduct,
+  type ProductInput,
+  type StockBatch,
+} from '../../shared/pharmacy';
+import { getSavedKey } from '../license/license.ipc';
+import type { ActorContext } from '../utils/audit';
+import {
+  addOpeningStock,
+  cleanText,
+  priceOf,
+  requireAmount,
+  requireInt,
+  setSalePrice,
+  stableId,
+  stockByBatch,
+  writeTx,
+  type Tx,
+} from './stock';
+
+export async function listProducts(): Promise<PharmacyProduct[]> {
+  const db = getPrisma();
+  const [medicines, details, movements] = await Promise.all([
+    db.medicine.findMany({
+      where: { isDeleted: false },
+      include: { batches: { select: { salePrice: true, expiryDate: true, quantity: true } } },
+      orderBy: { name: 'asc' },
+    }),
+    db.pharmacyProduct.findMany(),
+    db.pharmacyStockMovement.groupBy({ by: ['medicineId', 'kind'], _sum: { quantity: true } }),
+  ]);
+  const detailById = new Map(details.map((d) => [d.id, d]));
+  const stock = new Map<string, number>();
+  const traded = new Set<string>();
+  for (const m of movements) {
+    stock.set(m.medicineId, (stock.get(m.medicineId) ?? 0) + (m._sum.quantity ?? 0));
+    if (m.kind !== 'OPENING') traded.add(m.medicineId);
+  }
+  return medicines.map((m) => {
+    const d = detailById.get(m.id);
+    return {
+      id: m.id,
+      name: m.name,
+      mg: normalizeMedicineMg(m.mg),
+      type: m.unit || DEFAULT_MEDICINE_TYPE,
+      genericName: m.genericName,
+      company: d?.company ?? null,
+      category: d?.category ?? null,
+      rack: m.rackNumber,
+      minStock: m.minStockAlert,
+      salePrice: priceOf(m.batches),
+      packs: parsePacks(d?.packUnits),
+      isActive: d?.isActive ?? true,
+      stock: stock.get(m.id) ?? 0,
+      hasTrade: traded.has(m.id),
+    };
+  });
+}
+
+function cleanProduct(input: ProductInput) {
+  const name = input.name?.trim();
+  if (!name) throw new Error('Medicine name is required.');
+  if (!(MEDICINE_TYPES as readonly string[]).includes(input.type)) throw new Error(`${name}: choose a valid type.`);
+  const mg = medicineTypeUsesMg(input.type) ? normalizeMedicineMg(input.mg) : null;
+  return {
+    label: formatMedicineDisplayName(name, mg),
+    medicine: {
+      name,
+      mg,
+      unit: input.type,
+      genericName: cleanText(input.genericName),
+      rackNumber: cleanText(input.rack),
+      minStockAlert: requireInt(input.minStock, `${name}: low stock limit`),
+    },
+    details: {
+      company: cleanText(input.company),
+      category: cleanText(input.category),
+      packUnits: JSON.stringify(
+        buildPacks(
+          requireInt(input.perStrip, `${name}: strip size`, 1),
+          requireInt(input.stripsPerBox, `${name}: box size`, 1),
+        ),
+      ),
+      isActive: input.isActive !== false,
+    },
+    salePrice: requireAmount(input.salePrice, `${name}: sale price`),
+  };
+}
+
+/** Same name and strength, upper / lower case ignored. Includes the recycle bin. */
+async function findSame(tx: Tx, name: string, mg: number | null) {
+  const rows = await tx.$queryRawUnsafe<Array<{ id: string; isDeleted: boolean | number }>>(
+    `SELECT id, isDeleted FROM "Medicine" WHERE LOWER(name) = LOWER(?) AND IFNULL(mg, -1) = IFNULL(?, -1) ORDER BY isDeleted LIMIT 1`,
+    name,
+    mg,
+  );
+  return rows[0] ? { id: rows[0].id, isDeleted: Boolean(rows[0].isDeleted) } : null;
+}
+
+/**
+ * The same id when the same new medicine is entered on two PCs that cannot reach each other, so it
+ * is one medicine after sync. The license keeps clinics apart, which share one cloud database.
+ */
+async function newMedicineId(tx: Tx, name: string, mg: number | null): Promise<string> {
+  const license = getSavedKey();
+  if (!license) return randomUUID();
+  const id = stableId('medicine', license.trim().toUpperCase(), name.toLowerCase(), String(mg ?? ''));
+  // Taken by a medicine that was renamed since, or deleted for good: this one is a new medicine.
+  const used = await tx.$queryRawUnsafe<unknown[]>(
+    `SELECT 1 FROM "Medicine" WHERE id = ? UNION ALL SELECT 1 FROM "_DeletedRecord" WHERE id = ?`,
+    id,
+    id,
+  );
+  return used.length > 0 ? randomUUID() : id;
+}
+
+async function writeProduct(tx: Tx, id: string | undefined, input: ProductInput): Promise<{ id: string; label: string }> {
+  const p = cleanProduct(input);
+  const same = await findSame(tx, p.medicine.name, p.medicine.mg);
+  let productId = id;
+  if (productId) {
+    if (same && same.id !== productId) {
+      throw new Error(
+        same.isDeleted
+          ? `${p.label} is in the Recycle Bin. Restore it there or use another name.`
+          : `${p.label} already exists.`,
+      );
+    }
+    const current = await tx.medicine.findUnique({ where: { id: productId } });
+    if (!current || current.isDeleted) throw new Error('This product no longer exists.');
+    await tx.medicine.update({ where: { id: productId }, data: p.medicine });
+  } else if (same) {
+    if (!same.isDeleted) throw new Error(`${p.label} already exists.`);
+    // Deleted earlier: bring the same row back, with its stock history.
+    productId = same.id;
+    await tx.medicine.update({ where: { id: productId }, data: { ...p.medicine, isDeleted: false, deletedAt: null } });
+  } else {
+    productId = await newMedicineId(tx, p.medicine.name, p.medicine.mg);
+    await tx.medicine.create({ data: { id: productId, ...p.medicine } });
+  }
+  await tx.pharmacyProduct.upsert({
+    where: { id: productId },
+    create: { id: productId, ...p.details },
+    update: p.details,
+  });
+  await setSalePrice(tx, productId, p.salePrice);
+  return { id: productId, label: p.label };
+}
+
+export async function saveProduct(
+  args: { id?: string; input: ProductInput; opening?: OpeningStockInput | null },
+  actor: ActorContext,
+): Promise<{ id: string }> {
+  return writeTx(async (tx) => {
+    const saved = await writeProduct(tx, args.id, args.input);
+    if (args.opening) await addOpeningStock(tx, saved.id, saved.label, args.opening, actor);
+    return { id: saved.id };
+  });
+}
+
+export async function addProductOpening(
+  args: { id: string; opening: OpeningStockInput },
+  actor: ActorContext,
+): Promise<{ ok: true }> {
+  await writeTx(async (tx) => {
+    const m = await tx.medicine.findUnique({ where: { id: args.id } });
+    if (!m || m.isDeleted) throw new Error('This product no longer exists.');
+    await addOpeningStock(tx, m.id, formatMedicineDisplayName(m.name, m.mg), args.opening, actor);
+  });
+  return { ok: true };
+}
+
+/** Values of the existing product, so an empty cell in the file keeps them. */
+async function currentInput(tx: Tx, id: string): Promise<ProductInput> {
+  const m = await tx.medicine.findUniqueOrThrow({ where: { id }, include: { batches: true } });
+  const d = await tx.pharmacyProduct.findUnique({ where: { id } });
+  return {
+    name: m.name,
+    mg: m.mg,
+    type: m.unit,
+    genericName: m.genericName,
+    company: d?.company,
+    category: d?.category,
+    rack: m.rackNumber,
+    minStock: m.minStockAlert,
+    salePrice: priceOf(m.batches),
+    ...packSizes(parsePacks(d?.packUnits)),
+    isActive: d?.isActive ?? true,
+  };
+}
+
+const NEW_PRODUCT: Omit<ProductInput, 'name'> = {
+  type: DEFAULT_MEDICINE_TYPE,
+  minStock: 10,
+  salePrice: 0,
+  perStrip: 1,
+  stripsPerBox: 1,
+  isActive: true,
+};
+
+const messageOf = (err: unknown): string => (err instanceof Error ? err.message : 'Could not be saved.');
+
+/** Each row stands alone: a bad row is reported and the others are still saved. */
+export async function importProducts(rows: ImportRow[], actor: ActorContext): Promise<ImportResult> {
+  if (!Array.isArray(rows) || rows.length === 0) throw new Error('The file has no rows.');
+  if (rows.length > 200) throw new Error('Too many rows in one request.');
+  const result: ImportResult = { created: 0, updated: 0, stockAdded: 0, stockSkipped: [], failed: [] };
+  for (const { line, opening, ...cells } of rows) {
+    const name = String(cells.name ?? '').trim();
+    let saved: { id: string; label: string };
+    try {
+      if (!name) throw new Error('Medicine name is required.');
+      const outcome = await writeTx(async (tx) => {
+        const type = cells.type ?? DEFAULT_MEDICINE_TYPE;
+        const mg = medicineTypeUsesMg(type) ? normalizeMedicineMg(cells.mg) : null;
+        const same = await findSame(tx, name, mg);
+        const existing = same && !same.isDeleted ? same.id : undefined;
+        const base = existing ? await currentInput(tx, existing) : { ...NEW_PRODUCT, name };
+        const filled = Object.fromEntries(Object.entries(cells).filter(([, v]) => v !== undefined && v !== ''));
+        return { existing, product: await writeProduct(tx, existing, { ...base, ...filled, mg } as ProductInput) };
+      });
+      saved = outcome.product;
+      if (outcome.existing) result.updated += 1;
+      else result.created += 1;
+    } catch (err) {
+      result.failed.push({ line, name, reason: messageOf(err) });
+      continue;
+    }
+    if (!opening) continue;
+    try {
+      await writeTx((tx) => addOpeningStock(tx, saved.id, saved.label, opening, actor));
+      result.stockAdded += 1;
+    } catch (err) {
+      result.stockSkipped.push({ line, name, reason: messageOf(err) });
+    }
+  }
+  return result;
+}
+
+/** Every batch that ever had stock. Empty ones too: a stock count may still find some. */
+export async function listStock(): Promise<StockBatch[]> {
+  const db = getPrisma();
+  const [stock, details, batches] = await Promise.all([
+    stockByBatch(db),
+    db.pharmacyProduct.findMany({ select: { id: true, packUnits: true } }),
+    db.medicineBatch.findMany({ include: { medicine: true }, orderBy: { expiryDate: 'asc' } }),
+  ]);
+  const packsById = new Map(details.map((d) => [d.id, parsePacks(d.packUnits)]));
+  return batches
+    .filter((b) => stock.has(b.id))
+    .map((b) => ({
+      batchId: b.id,
+      medicineId: b.medicineId,
+      name: formatMedicineDisplayName(b.medicine.name, b.medicine.mg),
+      type: b.medicine.unit,
+      packs: packsById.get(b.medicineId) ?? [],
+      rack: b.medicine.rackNumber,
+      batchNumber: b.batchNumber,
+      expiryDate: hasExpiry(b.expiryDate) ? b.expiryDate.toISOString() : null,
+      expired: isExpired(b.expiryDate),
+      quantity: stock.get(b.id) ?? 0,
+      unitCost: Number(b.purchasePrice),
+      salePrice: Number(b.salePrice),
+    }));
+}

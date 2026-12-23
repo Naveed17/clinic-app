@@ -137,7 +137,7 @@ export function createInvoicesRouter(io: SocketIOServer): Router {
 
   router.get(
     '/:id/payments',
-    requireRole(['admin', 'receptionist']),
+    requireRole(['admin', 'receptionist', 'pharmacist']),
     asyncHandler(async (req, res) => {
       res.json(await getPayments(req.params['id'] as string));
     }),

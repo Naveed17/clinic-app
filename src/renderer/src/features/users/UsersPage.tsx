@@ -220,6 +220,7 @@ function UserDialog({ user, open, onClose }: { user?: User; open: boolean; onClo
                       {can('doctorDashboard') && <MenuItem value="DOCTOR">Doctor</MenuItem>}
                       <MenuItem value="RECEPTIONIST">Receptionist</MenuItem>
                       {can('labDashboard') && <MenuItem value="LAB_TECHNICIAN">Lab Technician</MenuItem>}
+                      {can('pharmacy') && <MenuItem value="PHARMACIST">Pharmacist</MenuItem>}
                     </Select>
                     {errors.role && <FormHelperText>{errors.role.message}</FormHelperText>}
                   </FormControl>

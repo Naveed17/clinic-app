@@ -47,6 +47,7 @@ import { registerChatIpc } from './chat/chat.ipc';
 import { registerLicenseIpc, isLicenseActivated, getLicenseRuntimeMeta, getSavedKey, getLicenseCache } from './license/license.ipc';
 import { registerAuthIpc } from './auth/auth.ipc';
 import { registerSearchIpc } from './search/search.ipc';
+import { registerPharmacyIpc } from './pharmacy/pharmacy.ipc';
 import { registerMedicineIpc } from './medicines/medicine.ipc';
 import { registerScheduleIpc } from './doctors/schedule.ipc';
 import { registerRecycleBinIpc } from './recycle-bin/recycle-bin.ipc';
@@ -274,6 +275,7 @@ app.whenReady().then(async () => {
   registerWhatsAppIpc();
   registerSearchIpc();
   registerMedicineIpc();
+  registerPharmacyIpc(backendServer?.io);
   registerRecycleBinIpc(backendServer?.io);
   registerSyncIpc();
   registerTtsIpc();

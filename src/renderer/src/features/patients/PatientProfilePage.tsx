@@ -29,6 +29,7 @@ import { appointmentsService } from '@/services/appointments.service';
 import { invoicesService } from '@/services/invoices.service';
 import { patientsService } from '@/services/patients.service';
 import { useAuth } from '@/features/auth/AuthContext';
+import { billsRoute } from '@/app/access';
 import { useLicense } from '@/features/auth/LicenseModulesContext';
 import { PatientDialog } from './PatientDialog';
 import { PatientDocumentsPanel } from './PatientDocumentsPanel';
@@ -201,7 +202,8 @@ function InfoRow({ icon, label, value }: { icon: React.ReactNode; label: string;
 export function PatientProfilePage(): React.JSX.Element {
   const theme = useTheme();
   const { user } = useAuth();
-  const { can } = useLicense();
+  const { can, modules } = useLicense();
+  const billsPath = billsRoute(modules);
   const isAdmin = user?.role === 'admin';
   const showLab = can('labDashboard');
   const showBilling = can('billing');
@@ -439,7 +441,7 @@ export function PatientProfilePage(): React.JSX.Element {
                           <Box
                             key={inv.id}
                             onClick={() => {
-                              if (user?.role === 'receptionist') navigate(`/billing/${inv.id}`);
+                              if (user?.role === 'receptionist') navigate(`${billsPath}/${inv.id}`);
                             }}
                             sx={{
                               p: 1.5,
@@ -517,7 +519,7 @@ export function PatientProfilePage(): React.JSX.Element {
                 {showBilling && tab === 5 && (
                   <PatientLedgerPanel
                     patientId={patient.id}
-                    onOpenInvoice={user?.role === 'receptionist' ? (invoiceId) => navigate(`/billing/${invoiceId}`) : undefined}
+                    onOpenInvoice={user?.role === 'receptionist' ? (invoiceId) => navigate(`${billsPath}/${invoiceId}`) : undefined}
                     canCollectFee={user?.role === 'receptionist' || user?.role === 'admin'}
                   />
                 )}

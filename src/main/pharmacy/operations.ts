@@ -1,0 +1,65 @@
+import type { PharmacyOp, PharmacyOpInput, PharmacyOpOutput } from '../../shared/pharmacy';
+import type { AppRole } from '../backend/types';
+import type { ActorContext } from '../utils/audit';
+import { PHARMACY_ROLES } from './pharmacy-access';
+import { getBill, listBills, returnSale } from './bills.service';
+import { countStock } from './count.service';
+import { getPharmacyOverview } from './overview.service';
+import { addProductOpening, importProducts, listProducts, listStock, saveProduct } from './products.service';
+import { getPurchase, listPurchases, returnPurchase, savePurchase } from './purchases.service';
+import { salesReport } from './reports.service';
+import { listPosProducts, listPrescriptions, listUnbilledLabOrders, saveSale } from './sales.service';
+import {
+  listSuppliers,
+  paySupplier,
+  removeSupplier,
+  reversePayment,
+  saveSupplier,
+  supplierLedger,
+} from './suppliers.service';
+
+type Operation<K extends PharmacyOp> = {
+  roles: AppRole[];
+  /** Other screens and PCs reload after it. */
+  writes?: boolean;
+  run: (input: PharmacyOpInput<K>, actor: ActorContext) => Promise<PharmacyOpOutput<K>>;
+};
+
+const { overview, counter, manage } = PHARMACY_ROLES;
+
+/**
+ * Every pharmacy operation with who may run it. IPC and the LAN API both go through this list,
+ * so a role rule cannot be right on one and missing on the other.
+ */
+export const PHARMACY_OPERATIONS: { [K in PharmacyOp]: Operation<K> } = {
+  overview: { roles: overview, run: () => getPharmacyOverview() },
+  'products.list': { roles: manage, run: () => listProducts() },
+  'products.save': { roles: manage, writes: true, run: saveProduct },
+  'products.addOpening': { roles: manage, writes: true, run: addProductOpening },
+  'products.import': { roles: manage, writes: true, run: (i, actor) => importProducts(i.rows, actor) },
+  'pos.products': { roles: counter, run: () => listPosProducts() },
+  'pos.labOrders': { roles: counter, run: (i) => listUnbilledLabOrders(i.patientId) },
+  'pos.prescriptions': { roles: counter, run: (i) => listPrescriptions(i.date) },
+  'pos.save': { roles: counter, writes: true, run: saveSale },
+  'bills.list': { roles: counter, run: (i) => listBills(i.search) },
+  'bills.get': { roles: counter, run: (i) => getBill(i.id) },
+  'bills.return': { roles: counter, writes: true, run: returnSale },
+  'stock.list': { roles: manage, run: () => listStock() },
+  'stock.count': { roles: manage, writes: true, run: countStock },
+  'reports.sales': { roles: manage, run: salesReport },
+  'suppliers.list': { roles: manage, run: () => listSuppliers() },
+  'suppliers.save': { roles: manage, writes: true, run: saveSupplier },
+  'suppliers.remove': { roles: manage, writes: true, run: (i) => removeSupplier(i.id) },
+  'suppliers.ledger': { roles: manage, run: (i) => supplierLedger(i.id) },
+  'suppliers.pay': { roles: manage, writes: true, run: paySupplier },
+  'suppliers.reversePayment': { roles: manage, writes: true, run: (i, actor) => reversePayment(i.entryId, i.reason, actor) },
+  'purchases.list': { roles: manage, run: () => listPurchases() },
+  'purchases.get': { roles: manage, run: (i) => getPurchase(i.id) },
+  'purchases.save': { roles: manage, writes: true, run: savePurchase },
+  'purchases.return': { roles: manage, writes: true, run: returnPurchase },
+};
+
+export function findOperation(name: unknown): Operation<PharmacyOp> | null {
+  if (typeof name !== 'string' || !Object.hasOwn(PHARMACY_OPERATIONS, name)) return null;
+  return PHARMACY_OPERATIONS[name as PharmacyOp] as unknown as Operation<PharmacyOp>;
+}

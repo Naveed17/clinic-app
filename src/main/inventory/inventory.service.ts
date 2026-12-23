@@ -1,4 +1,5 @@
 import { getPrisma } from '../database/client';
+import { assertSimpleMedicines, isPharmacyOn } from '../pharmacy/pharmacy-access';
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_MEDICINE_TYPE } from '../../shared/medicineTypes';
 import { medicinesMatchCatalog, normalizeMedicineMg } from '../../shared/medicineCatalog';
@@ -135,7 +136,8 @@ export async function searchCatalogMedicines(query: string) {
     },
     include: catalogInclude,
     orderBy: { name: 'asc' },
-    take: q ? 50 : 200,
+    // A pharmacy catalog runs into thousands and the pickers filter it themselves: send all of it.
+    take: q ? 50 : isPharmacyOn() ? undefined : 200,
   });
 
   const withMg = await attachMg(medicines);
@@ -170,6 +172,7 @@ export async function createCatalogMedicine(
   type: string = DEFAULT_MEDICINE_TYPE,
   mg?: number | null,
 ) {
+  assertSimpleMedicines();
   const trimmed = name.trim();
   if (!trimmed) throw new Error('Medicine name is required.');
 
@@ -198,6 +201,7 @@ export async function createCatalogMedicine(
 }
 
 export async function updateCatalogMedicinePrice(id: string, price: number) {
+  assertSimpleMedicines();
   await ensurePriceBatch(id, price);
   const medicine = await db().medicine.findUnique({ where: { id } });
   if (!medicine) throw new Error('Medicine not found.');
@@ -220,6 +224,7 @@ export async function updateCatalogMedicine(
   type?: string,
   mg?: number | null,
 ) {
+  assertSimpleMedicines();
   const trimmed = name.trim();
   if (!trimmed) throw new Error('name is required');
 
@@ -259,6 +264,7 @@ export async function updateCatalogMedicine(
 }
 
 export async function deleteCatalogMedicine(id: string) {
+  assertSimpleMedicines();
   const medicine = await db().medicine.findUnique({ where: { id } });
   if (!medicine) throw new Error('Medicine not found.');
   await db().medicine.update({

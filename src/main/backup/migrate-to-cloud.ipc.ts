@@ -4,6 +4,7 @@ import { app, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { getPrisma } from '../database/client';
 import { getSettings, isOnlineDatabaseMode, resolveOnlineApiOrigin } from '../config/settings';
 import { getLicenseRuntimeMeta } from '../license/license.ipc';
+import { syncPharmacyWithCloud, type CloudPharmacyStatus } from '../sync/pharmacy-sync';
 import { getDocsDir, getDocumentsRoot, resolveDocPath } from './docs-paths';
 import { putPresignedObject } from './documents.ipc';
 
@@ -411,6 +412,8 @@ export async function migrateLocalToCloud(onProgress?: ProgressCb): Promise<Migr
       bump(`${label} — ${imported[item.table]} rows`);
     }
   }
+
+  await syncPharmacyWithCloud(await api<CloudPharmacyStatus>('/api/clinic/migrate/export/status'), { all: true });
 
   const files = { uploaded: 0, skipped: 0, failed: 0 };
   let fileDone = 0;

@@ -334,6 +334,7 @@ export function OpdReportsPage(): React.JSX.Element {
   // Collection efficiency
   const totalBilled = data?.invoices.billed ?? 0;
   const totalCollected = data?.invoices.collected ?? 0;
+  const pharmacy = data?.invoices.pharmacy;
   // No bills in the period → no rate (show a dash, not 100%)
   const collectionRate: number | null = totalBilled > 0 ? Math.min(100, Math.round((totalCollected / totalBilled) * 100)) : null;
 
@@ -433,7 +434,9 @@ export function OpdReportsPage(): React.JSX.Element {
       {
         label: 'Collected Revenue',
         value: money(data?.invoices.collected ?? 0),
-        subText: collectionRate === null ? 'Recovery rate: —' : `Recovery rate: ${collectionRate}%`,
+        subText: pharmacy?.count
+          ? `Pharmacy ${money(pharmacy.collected)} · Other ${money(totalCollected - pharmacy.collected)}`
+          : collectionRate === null ? 'Recovery rate: —' : `Recovery rate: ${collectionRate}%`,
         badge: collectionRate === null ? 'No bills yet' : `${collectionRate}% Collected`,
         icon: <AccountBalanceWalletOutlinedIcon fontSize="medium" />,
         color: theme.palette.success.main,
@@ -1581,6 +1584,7 @@ export function OpdReportsPage(): React.JSX.Element {
                             <Typography fontSize={13} fontWeight={700} sx={{ fontFamily: 'monospace' }}>
                               {row.invoiceNumber}
                             </Typography>
+                            {row.pharmacy ? <Typography fontSize={11.5} color="text.secondary">Pharmacy</Typography> : null}
                           </TableCell>
                           <TableCell sx={{ whiteSpace: 'nowrap' }}>
                             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>

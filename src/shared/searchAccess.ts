@@ -50,7 +50,9 @@ export function getSearchScope(
   return {
     patients: (r === 'admin' || r === 'doctor' || r === 'receptionist') && patientsOn,
     appointments: r === 'admin' || r === 'doctor' || r === 'receptionist',
-    invoices: (r === 'admin' || r === 'receptionist') && billingOn,
+    invoices:
+      ((r === 'admin' || r === 'receptionist') && billingOn) ||
+      (r === 'pharmacist' && licensed(modules, 'pharmacy')),
     labOrders: (r === 'admin' || r === 'doctor' || r === 'lab_technician') && labOn,
   };
 }

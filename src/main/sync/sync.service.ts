@@ -3,11 +3,12 @@ import { join } from 'node:path';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { getSettings, resolveOnlineApiOrigin } from '../config/settings';
 import { getDiscoveredServers } from '../settings/settings.ipc';
-import { getLicenseRuntimeMeta, applyDatabaseModeFromApi } from '../license/license.ipc';
+import { getLicenseRuntimeMeta, applyDatabaseModeFromApi, adoptLanPharmacyFlag } from '../license/license.ipc';
 import { uploadLocalFile } from '../backup/migrate-to-cloud.ipc';
 import { pullMissingCloudDocuments } from '../backup/migrate-from-cloud.ipc';
 import { syncLanFiles } from './lan-files';
 import { lanFetch } from './lan-auth';
+import { syncPharmacyWithCloud, syncPharmacyWithLan, type CloudPharmacyStatus } from './pharmacy-sync';
 import { onDatabaseMutation } from '../database/client';
 import { logMainError } from '../crash-guard';
 
@@ -205,6 +206,21 @@ function withPending(message: string, pending: number): string {
   return out;
 }
 
+/** A problem with the pharmacy tables is shown, but never stops the sync of everything else. */
+async function pharmacyPart<T extends { note?: string }>(run: () => Promise<T>): Promise<Partial<T> & { note?: string }> {
+  try {
+    return await run();
+  } catch (err) {
+    console.warn('[SyncService] Pharmacy sync failed:', err);
+    const reason = (err instanceof Error ? err.message : String(err)).slice(0, 150);
+    return { note: `⚠ Pharmacy not synced, will retry: ${reason}` } as Partial<T> & { note?: string };
+  }
+}
+
+function withNote(message: string, note: string | undefined): string {
+  return note ? `${message} • ${note}` : message;
+}
+
 function notifyDataChanged(): void {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) {
@@ -336,6 +352,7 @@ async function syncWithCloud(
     let remoteTables: Record<string, number> = {};
     let remoteFiles: { patient?: number; lab?: number } | undefined;
     let serverTime = '';
+    let cloudStatus: CloudPharmacyStatus | null = null;
     try {
       const statusRes = await fetch(`${target.url}/api/clinic/migrate/export/status`, {
         headers: {
@@ -348,7 +365,8 @@ async function syncWithCloud(
           tables?: Record<string, number>;
           files?: { patient?: number; lab?: number };
           serverTime?: string;
-        };
+        } & CloudPharmacyStatus;
+        cloudStatus = statusData;
         if (statusData && typeof statusData.serverTime === 'string') {
           serverTime = statusData.serverTime;
           noteClockSkew(Date.parse(serverTime));
@@ -651,6 +669,11 @@ async function syncWithCloud(
     const cloudRetry = await retryPendingRows().catch(() => ({ applied: 0, stillPending: 0 }));
     pulledCount += cloudRetry.applied;
 
+    const pharmacyStatus = cloudStatus as CloudPharmacyStatus | null;
+    const pharmacy = pharmacyStatus ? await pharmacyPart(() => syncPharmacyWithCloud(pharmacyStatus)) : {};
+    pushedCount += pharmacy.sent ?? 0;
+    pulledCount += pharmacy.received ?? 0;
+
     // Download documents / lab reports added from other PCs or the mobile app.
     try {
       updateProgress(95, 'Downloading documents from cloud...');
@@ -672,11 +695,14 @@ async function syncWithCloud(
       lastSyncTime: newSyncTime,
       peerUrl: target.url,
       peerName: 'Cloud',
-      message: withPending(
-        totalRecords > 0
-          ? `Synced ${totalRecords} record${totalRecords === 1 ? '' : 's'} (${pushedCount} sent, ${pulledCount} received)`
-          : 'All data is up to date',
-        cloudRetry.stillPending,
+      message: withNote(
+        withPending(
+          totalRecords > 0
+            ? `Synced ${totalRecords} record${totalRecords === 1 ? '' : 's'} (${pushedCount} sent, ${pulledCount} received)`
+            : 'All data is up to date',
+          cloudRetry.stillPending,
+        ),
+        pharmacy.note,
       ),
       recordsSyncedLastTime: totalRecords,
       progress: undefined,
@@ -821,9 +847,12 @@ async function syncWithLanPeer(targetUrl: string): Promise<{
 
     let recordsSynced = 0;
     let newSyncTime = Date.now();
+    let peerPharmacy: SyncManifest['pharmacy'];
 
     if (remoteManifestRes && remoteManifestRes.ok) {
       const remoteManifest = (await remoteManifestRes.json()) as SyncManifest;
+      adoptLanPharmacyFlag(remoteManifest.pharmacyModule);
+      peerPharmacy = remoteManifest.pharmacy;
       const localManifest = await extractManifest(since);
       newSyncTime = remoteManifest.serverTime || Date.now();
       noteClockSkew(Number(remoteManifest.serverTime));
@@ -834,10 +863,11 @@ async function syncWithLanPeer(targetUrl: string): Promise<{
       let completedWork = 0;
 
       if (totalPushRows === 0 && totalPullRows === 0) {
+        const pharmacy = await pharmacyPart(() => syncPharmacyWithLan(targetUrl, remoteManifest.pharmacy));
         // Rows are in sync, but document files may still be pending (e.g. earlier failure).
         const files = await syncLanFiles(targetUrl).catch(() => ({ uploaded: 0, downloaded: 0, failed: 0 }));
         const lanRetryIdle = await retryPendingRows().catch(() => ({ applied: 0, stillPending: 0 }));
-        if (lanRetryIdle.applied > 0) notifyDataChanged();
+        if (lanRetryIdle.applied > 0 || pharmacy.received) notifyDataChanged();
         if (files.downloaded > 0) notifyDataChanged();
         updateProgress(100, 'All data is up to date.');
         saveLastSyncTime(newSyncTime);
@@ -846,13 +876,19 @@ async function syncWithLanPeer(targetUrl: string): Promise<{
           lastSyncTime: newSyncTime,
           peerUrl: targetUrl,
           peerName,
-          message: withPending('All data is up to date', lanRetryIdle.stillPending),
-          recordsSyncedLastTime: 0,
+          message: withNote(
+            withPending(
+              pharmacy.received ? `Synced ${pharmacy.received} pharmacy records` : 'All data is up to date',
+              lanRetryIdle.stillPending,
+            ),
+            pharmacy.note,
+          ),
+          recordsSyncedLastTime: pharmacy.received ?? 0,
           progress: { percent: 100, label: 'Up to date' },
         };
         broadcastStatus();
         isSyncing = false;
-        return { ok: true, recordsSynced: 0 };
+        return { ok: true, recordsSynced: pharmacy.received ?? 0 };
       }
 
       // Phase A: Push local changes to peer in chunks of at most 50 rows
@@ -994,6 +1030,9 @@ async function syncWithLanPeer(targetUrl: string): Promise<{
     const lanRetry = await retryPendingRows().catch(() => ({ applied: 0, stillPending: 0 }));
     recordsSynced += lanRetry.applied;
 
+    const pharmacy = await pharmacyPart(() => syncPharmacyWithLan(targetUrl, peerPharmacy));
+    recordsSynced += pharmacy.received ?? 0;
+
     // Document files (PDFs / images) for the rows above
     updateProgress(97, 'Syncing document files...');
     const files = await syncLanFiles(targetUrl).catch((e) => {
@@ -1008,7 +1047,7 @@ async function syncWithLanPeer(targetUrl: string): Promise<{
       lastSyncTime: newSyncTime,
       peerUrl: targetUrl,
       peerName,
-      message: withPending(`Successfully synchronized with ${peerName}`, lanRetry.stillPending),
+      message: withNote(withPending(`Successfully synchronized with ${peerName}`, lanRetry.stillPending), pharmacy.note),
       recordsSyncedLastTime: recordsSynced,
       progress: { percent: 100, label: 'Sync complete' },
     };

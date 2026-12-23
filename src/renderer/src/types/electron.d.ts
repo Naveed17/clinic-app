@@ -14,6 +14,9 @@ declare global {
   interface Window {
     clinic: {
       getApiUrl?: () => Promise<string>;
+      pharmacy: {
+        call: (operation: string, input?: unknown) => Promise<unknown>;
+      };
       medicines: {
         search: (query: string) => Promise<Medicine[]>;
         list: () => Promise<Medicine[]>;

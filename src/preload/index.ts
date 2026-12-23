@@ -989,6 +989,18 @@ const api = {
         'medicines:delete', id,
       ),
   },
+  pharmacy: {
+    call: (operation: string, input?: unknown) =>
+      call(
+        () =>
+          request(`/api/pharmacy/${operation}`, { method: 'POST', body: JSON.stringify(input ?? {}) }).catch((err) => {
+            // Express's own "no such address" page: a version from before the pharmacy.
+            const old = err instanceof Error && /Cannot POST \/api\/pharmacy/.test(err.message);
+            throw old ? new Error('CareFlow on the main PC is an older version. Update it there to use the pharmacy.') : err;
+          }),
+        'pharmacy:call', operation, input, getAuthContext().token,
+      ),
+  },
   search: {
     global: (query: string, role?: string) =>
       call(

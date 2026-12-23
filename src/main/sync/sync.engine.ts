@@ -4,6 +4,7 @@ import { getPrisma } from '../database/client';
 import { recordAuditLog } from '../utils/audit';
 import { queueFailedRow, retryQueuedRows } from './sync-retry';
 import { resolveDocPath } from '../backup/docs-paths';
+import { isPharmacyOn } from '../pharmacy/pharmacy-access';
 import {
   SYNC_TABLES,
   SYNC_COLUMNS,
@@ -307,6 +308,38 @@ async function renumberOnConflict(db: Db, table: SyncTableName, row: Record<stri
 }
 
 /**
+ * Pharmacy stock and bills are worked out from their history, so these records have to stay. Only
+ * a PC with an older version, which does not know the pharmacy, deletes one like this.
+ */
+async function hasPharmacyHistory(db: Db, table: SyncTableName, id: string): Promise<boolean> {
+  if (table === 'Invoice') {
+    return (await db.pharmacySale.findUnique({ where: { id }, select: { id: true } })) !== null;
+  }
+  if (table === 'InvoiceItem' || table === 'Payment') {
+    const [row] = await db.$queryRawUnsafe<Array<{ invoiceId: string }>>(`SELECT invoiceId FROM "${table}" WHERE id = ?`, id);
+    return row ? hasPharmacyHistory(db, 'Invoice', row.invoiceId) : false;
+  }
+  if (table !== 'Medicine' && table !== 'MedicineBatch') return false;
+  const where = table === 'Medicine' ? { medicineId: id } : { batchId: id };
+  return (await db.pharmacyStockMovement.findFirst({ where, select: { id: true } })) !== null;
+}
+
+/**
+ * The same for a record that was moved to the recycle bin on such a PC: it is taken out again, with
+ * a new time so that the correction also goes back. With the module off, medicines may be deleted.
+ */
+async function keepPharmacyRecord(db: Db, table: SyncTableName, row: Record<string, unknown>): Promise<void> {
+  if (!row.isDeleted || (table !== 'Invoice' && table !== 'Medicine')) return;
+  if (table === 'Medicine' && !isPharmacyOn()) return;
+  const id = String(row.id);
+  if (!(await hasPharmacyHistory(db, table, id))) return;
+  const [here] = await db.$queryRawUnsafe<Array<{ updatedAt: unknown }>>(`SELECT updatedAt FROM "${table}" WHERE id = ?`, id);
+  const incomingAt = Number(toEpochMs(row.updatedAt));
+  if (here && incomingAt < Number(toEpochMs(here.updatedAt))) return; // the local row wins anyway
+  Object.assign(row, { isDeleted: 0, deletedAt: null, updatedAt: Math.max(Date.now(), incomingAt + 1) });
+}
+
+/**
  * Applies incoming rows & deletions into local database using atomic Last-Write-Wins.
  */
 export async function applyIncomingChanges(
@@ -346,6 +379,7 @@ export async function applyIncomingChanges(
         // different record. Give the incoming row the next free number (never drop or delete it)
         // and bump updatedAt so the new number syncs back to the PC it came from.
         await renumberOnConflict(db, table, row);
+        await keepPharmacyRecord(db, table, row);
 
         const colsPresent = Object.keys(row).filter((c) => allowedCols.includes(c));
         if (colsPresent.length === 0) continue;
@@ -444,6 +478,7 @@ export async function applyIncomingChanges(
         if (!validTable) continue;
 
         try {
+          if (await hasPharmacyHistory(db, validTable, del.id)) continue;
           // Document rows: also remove the file from disk.
           let docFile: string | null = null;
           if (validTable === 'PatientDocument' || validTable === 'LabReport') {

@@ -12,6 +12,14 @@ import { InvoiceDetailPage } from '@/features/billing/InvoiceDetailPage';
 import { OpdReportsPage } from '@/features/reports/OpdReportsPage';
 import { OpdFeeDetailPage } from '@/features/reports/OpdFeeDetailPage';
 import { MedicinesPage } from '@/features/medicines/MedicinesPage';
+import { PharmacyDashboard } from '@/features/pharmacy/PharmacyDashboard';
+import { PosPage } from '@/features/pharmacy/PosPage';
+import { PrescriptionsPage } from '@/features/pharmacy/PrescriptionsPage';
+import { ReportsPage } from '@/features/pharmacy/ReportsPage';
+import { ProductsPage } from '@/features/pharmacy/ProductsPage';
+import { StockInPage } from '@/features/pharmacy/StockInPage';
+import { StockPage } from '@/features/pharmacy/StockPage';
+import { SuppliersPage } from '@/features/pharmacy/SuppliersPage';
 import { StatisticsPage } from '@/features/statistics/StatisticsPage';
 import { LabPage } from '@/features/lab/LabPage';
 import { LabOrderDetailPage } from '@/features/lab/LabOrderDetailPage';
@@ -144,6 +152,86 @@ const router = createHashRouter([
                 element: (
                   <RouteAccessGate route="/medicines">
                     <MedicinesPage />
+                  </RouteAccessGate>
+                ),
+              },
+              {
+                path: '/pharmacy/dashboard',
+                element: (
+                  <RouteAccessGate route="/pharmacy/dashboard">
+                    <PharmacyDashboard />
+                  </RouteAccessGate>
+                ),
+              },
+              {
+                path: '/pharmacy/pos',
+                element: (
+                  <RouteAccessGate route="/pharmacy/pos">
+                    <PosPage />
+                  </RouteAccessGate>
+                ),
+              },
+              {
+                path: '/pharmacy/prescriptions',
+                element: (
+                  <RouteAccessGate route="/pharmacy/prescriptions">
+                    <PrescriptionsPage />
+                  </RouteAccessGate>
+                ),
+              },
+              {
+                path: '/pharmacy/bills',
+                element: (
+                  <RouteAccessGate route="/pharmacy/bills">
+                    <InvoicesPage collectOnly />
+                  </RouteAccessGate>
+                ),
+              },
+              {
+                path: '/pharmacy/bills/:id',
+                element: (
+                  <RouteAccessGate route="/pharmacy/bills">
+                    <InvoiceDetailPage collectOnly />
+                  </RouteAccessGate>
+                ),
+              },
+              {
+                path: '/pharmacy/products',
+                element: (
+                  <RouteAccessGate route="/pharmacy/products">
+                    <ProductsPage />
+                  </RouteAccessGate>
+                ),
+              },
+              {
+                path: '/pharmacy/stock-in',
+                element: (
+                  <RouteAccessGate route="/pharmacy/stock-in">
+                    <StockInPage />
+                  </RouteAccessGate>
+                ),
+              },
+              {
+                path: '/pharmacy/stock',
+                element: (
+                  <RouteAccessGate route="/pharmacy/stock">
+                    <StockPage />
+                  </RouteAccessGate>
+                ),
+              },
+              {
+                path: '/pharmacy/suppliers',
+                element: (
+                  <RouteAccessGate route="/pharmacy/suppliers">
+                    <SuppliersPage />
+                  </RouteAccessGate>
+                ),
+              },
+              {
+                path: '/pharmacy/reports',
+                element: (
+                  <RouteAccessGate route="/pharmacy/reports">
+                    <ReportsPage />
                   </RouteAccessGate>
                 ),
               },

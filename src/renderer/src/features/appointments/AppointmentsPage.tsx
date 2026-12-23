@@ -620,6 +620,7 @@ export function AppointmentsPage(): React.JSX.Element {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkConfirmDelete, setBulkConfirmDelete] = useState(false);
   const [isBulkLoading, setIsBulkLoading] = useState(false);
+  const pharmacyOn = useLicense().can('pharmacy');
   const [invoiceAppt, setInvoiceAppt] = useState<Appointment | null>(null);
 
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
@@ -1456,7 +1457,7 @@ export function AppointmentsPage(): React.JSX.Element {
                   </IconButton>
                 </Tooltip>
               )}
-              {['CHECKED_IN', 'COMPLETED'].includes(a.status) && (
+              {!pharmacyOn && ['CHECKED_IN', 'COMPLETED'].includes(a.status) && (
                 <Tooltip title="Create Invoice" arrow placement="top">
                   <IconButton
                     sx={{

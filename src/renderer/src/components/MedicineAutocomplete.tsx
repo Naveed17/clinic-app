@@ -26,7 +26,10 @@ export function MedicineAutocomplete({ value, onChange, label = 'Medicine', plac
   const [addOpen, setAddOpen] = useState(false);
   const [inputValue, setInputValue] = useState(value);
   const debouncedInput = useDebounce(inputValue, 250);
-  const catalogOn = useLicense().can('manageMedicines');
+  const { can } = useLicense();
+  const catalogOn = can('manageMedicines');
+  // With the pharmacy on, the pharmacist owns the catalog; a new name can still be typed.
+  const canAdd = !can('pharmacy');
 
   const { data: medicines = [] } = useQuery<Medicine[]>({
     queryKey: ['medicines'],
@@ -119,11 +122,13 @@ export function MedicineAutocomplete({ value, onChange, label = 'Medicine', plac
               endAdornment: (
                 <Box sx={{ display: 'flex', alignItems: 'center' }}>
                   {params.InputProps.endAdornment}
-                  <Tooltip title="Add new medicine">
-                    <IconButton size="small" onMouseDown={(e) => e.preventDefault()} onClick={() => setAddOpen(true)}>
-                      <MedicationOutlinedIcon fontSize="small" />
-                    </IconButton>
-                  </Tooltip>
+                  {canAdd && (
+                    <Tooltip title="Add new medicine">
+                      <IconButton size="small" onMouseDown={(e) => e.preventDefault()} onClick={() => setAddOpen(true)}>
+                        <MedicationOutlinedIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
                 </Box>
               ),
             }}

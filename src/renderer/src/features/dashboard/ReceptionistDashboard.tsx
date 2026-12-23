@@ -48,6 +48,7 @@ import { usePrintAppointmentToken, loadTokenForAppointment, appointmentLocalDate
 import { InvoiceDialog } from '@/features/billing/InvoicesPage';
 import { AppointmentWhatsAppDialog } from '@/features/appointments/AppointmentWhatsAppDialog';
 import { useAuth } from '@/features/auth/AuthContext';
+import { billsRoute } from '@/app/access';
 import { useLicense } from '@/features/auth/LicenseModulesContext';
 import { useNavigate } from 'react-router-dom';
 import type { TokenPerson, Token, PrescriptionFeedItem } from '@/types/token';
@@ -1567,8 +1568,9 @@ export function ReceptionistDashboard(): React.JSX.Element {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { user } = useAuth();
-  const { can } = useLicense();
+  const { can, modules } = useLicense();
   const showBilling = can('billing');
+  const pharmacyOn = can('pharmacy');
   const tokenPrint = usePrintAppointmentToken();
   const [walkInOpen, setWalkInOpen] = useState(false);
   const [apptDialogOpen, setApptDialogOpen] = useState(false);
@@ -1898,7 +1900,7 @@ export function ReceptionistDashboard(): React.JSX.Element {
                   value={unpaidBills}
                   tone="info"
                   icon={<ReceiptLongOutlinedIcon fontSize="small" />}
-                  onClick={() => navigate('/billing')}
+                  onClick={() => navigate(billsRoute(modules))}
                 />
               ) : (
                 <AttentionStat
@@ -2168,7 +2170,7 @@ export function ReceptionistDashboard(): React.JSX.Element {
               <Button
                 variant="outlined"
                 startIcon={<PaymentsOutlinedIcon />}
-                onClick={() => setInvoiceDialogOpen(true)}
+                onClick={() => (pharmacyOn ? navigate('/pharmacy/pos') : setInvoiceDialogOpen(true))}
                 fullWidth
                 sx={{
                   justifyContent: 'flex-start',
@@ -2179,7 +2181,7 @@ export function ReceptionistDashboard(): React.JSX.Element {
                   '&:hover': { bgcolor: alpha(theme.palette.success.main, 0.06), borderColor: theme.palette.success.main },
                 }}
               >
-                Create Invoice
+                {pharmacyOn ? 'Pharmacy POS' : 'Create Invoice'}
               </Button>
               )}
             </Stack>

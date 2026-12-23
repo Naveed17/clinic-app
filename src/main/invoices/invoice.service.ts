@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { getPrisma } from '../database/client';
+import { assertNotPharmacyBill, assertSimpleBilling } from '../pharmacy/pharmacy-access';
 import { todayPK } from '../utils/date';
 
 export interface InvoiceItemInput {
@@ -24,17 +25,34 @@ const include = {
   payments: { select: { amount: true } },
 } satisfies Prisma.InvoiceInclude;
 
-function serializeInvoice(invoice: Prisma.InvoiceGetPayload<{ include: typeof include }>) {
+type InvoiceRow = Prisma.InvoiceGetPayload<{ include: typeof include }>;
+
+/** The same, for rows that may be pharmacy bills. */
+async function serializeInvoices(invoices: InvoiceRow[]) {
+  const sales = await getPrisma().pharmacySale.findMany({
+    where: { id: { in: invoices.map((i) => i.id) } },
+    select: { id: true },
+  });
+  const pharmacy = new Set(sales.map((s) => s.id));
+  return invoices.map((i) => serializeInvoice(i, pharmacy.has(i.id)));
+}
+
+/**
+ * A pharmacy bill is always fully paid and goes down with each return, so its saved status is
+ * right as it is: "paid" also when nothing had to be paid, or when only a part came back.
+ */
+function serializeInvoice(invoice: InvoiceRow, pharmacyBill = false) {
   const amountPaid = Number(invoice.amountPaid);
   const hasRefund = invoice.payments.some((p) => Number(p.amount) < 0);
   const status =
-    invoice.status === 'VOID' || invoice.status === 'DRAFT'
+    invoice.status === 'VOID' || invoice.status === 'DRAFT' || pharmacyBill
       ? invoice.status
       : statusAfterBalance(Number(invoice.total), amountPaid, hasRefund);
   const { payments: _payments, ...rest } = invoice;
   return {
     ...rest,
     status,
+    pharmacyBill,
     subtotal: Number(invoice.subtotal),
     discount: Number(invoice.discount),
     tax: Number(invoice.tax),
@@ -62,14 +80,25 @@ function toInvoiceData(input: InvoiceInput): Omit<Prisma.InvoiceUncheckedCreateI
   };
 }
 
-export async function listInvoices(limit: number = 200) {
+export async function listInvoices(limit: number = 200, search?: string) {
+  const words = String(search ?? '').trim().split(/\s+/).filter(Boolean);
   const invoices = await getPrisma().invoice.findMany({
-    where: { isDeleted: false },
+    where: {
+      isDeleted: false,
+      ...(words.length > 0 && {
+        AND: words.map((w) => ({
+          OR: [
+            { invoiceNumber: { contains: w } },
+            { patient: { OR: [{ firstName: { contains: w } }, { lastName: { contains: w } }, { phone: { contains: w } }, { mrNumber: { contains: w } }] } },
+          ],
+        })),
+      }),
+    },
     include,
     orderBy: { createdAt: 'desc' },
     take: limit,
   });
-  return invoices.map(serializeInvoice);
+  return serializeInvoices(invoices);
 }
 
 export async function listInvoicesByPatient(patientId: string) {
@@ -79,13 +108,13 @@ export async function listInvoicesByPatient(patientId: string) {
     orderBy: { createdAt: 'desc' },
     take: 100,
   });
-  return invoices.map(serializeInvoice);
+  return serializeInvoices(invoices);
 }
 
 export async function getInvoice(id: string) {
   const invoice = await getPrisma().invoice.findUnique({ where: { id }, include });
   if (!invoice || invoice.isDeleted) return null;
-  return serializeInvoice(invoice);
+  return (await serializeInvoices([invoice]))[0] ?? null;
 }
 
 export async function invoicePatients(search?: string) {
@@ -138,6 +167,7 @@ export async function addPayment(invoiceId: string, amount: number, method: stri
   if (!Number.isFinite(pay) || pay <= 0) throw new Error('Payment amount must be greater than 0.');
   const database = getPrisma();
   return database.$transaction(async (tx) => {
+    await assertNotPharmacyBill(tx, invoiceId);
     const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include });
     if (invoice.status === 'VOID') throw new Error('Cannot record payment on a voided invoice.');
     await tx.payment.create({
@@ -167,10 +197,12 @@ export async function refundPayment(
   method: string,
   reason?: string,
 ) {
+  assertSimpleBilling();
   const refund = roundMoney(amount);
   if (!Number.isFinite(refund) || refund <= 0) throw new Error('Refund amount must be greater than 0.');
   const database = getPrisma();
   return database.$transaction(async (tx) => {
+    await assertNotPharmacyBill(tx, invoiceId);
     const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include });
     if (invoice.status === 'VOID') throw new Error('Cannot refund a voided invoice.');
     const paid = roundMoney(Number(invoice.amountPaid));
@@ -201,6 +233,8 @@ export async function refundPayment(
 }
 
 export async function voidInvoice(id: string) {
+  assertSimpleBilling();
+  await assertNotPharmacyBill(getPrisma(), id);
   const invoice = await getPrisma().invoice.update({
     where: { id },
     data: { status: 'VOID' },
@@ -210,7 +244,9 @@ export async function voidInvoice(id: string) {
 }
 
 export async function deleteInvoice(id: string): Promise<void> {
+  assertSimpleBilling();
   const database = getPrisma();
+  await assertNotPharmacyBill(database, id);
   await database.invoice.update({
     where: { id },
     data: { isDeleted: true, deletedAt: new Date() },
@@ -234,6 +270,7 @@ export async function getPayments(invoiceId: string) {
 }
 
 export async function createInvoice(input: InvoiceInput) {
+  assertSimpleBilling();
   const data = toInvoiceData(input);
   const database = getPrisma();
 
@@ -264,6 +301,8 @@ export interface InvoiceUpdateInput {
 }
 
 export async function updateInvoice(id: string, input: InvoiceUpdateInput) {
+  assertSimpleBilling();
+  await assertNotPharmacyBill(getPrisma(), id);
   const database = getPrisma();
   return database.$transaction(async (tx) => {
     const invoice = await tx.invoice.findUniqueOrThrow({ where: { id }, include });

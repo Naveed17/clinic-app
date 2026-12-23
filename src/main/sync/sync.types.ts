@@ -115,4 +115,8 @@ export interface SyncManifest {
   tables: Partial<Record<SyncTableName, number>>;
   totalRows: number;
   deletionsCount: number;
+  /** Main PC's pharmacy ON/OFF answer. Missing on versions before the module existed. */
+  pharmacyModule?: { enabled: boolean; checkedAt: number } | null;
+  /** State of its pharmacy log (see pharmacy-sync.ts). Missing on versions before the module. */
+  pharmacy?: { epoch: string; seq: number };
 }

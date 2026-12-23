@@ -229,9 +229,9 @@ export function isLicenseModuleEnabled(moduleKey: string): boolean {
 export function isOpdReportsLicensed(): boolean {
   return isLicenseModuleEnabled('opdReports');
 }
-function saveModulesCache(key: string, modules: Record<string, boolean>): void {
+function saveModulesCache(key: string, modules: Record<string, boolean>, checkedAt = Date.now()): void {
   try {
-    writeFileSync(getModulesCacheFilePath(), JSON.stringify({ key, modules, updatedAt: new Date().toISOString() }), 'utf-8');
+    writeFileSync(getModulesCacheFilePath(), JSON.stringify({ key, modules, updatedAt: new Date(checkedAt).toISOString() }), 'utf-8');
   } catch { /* ignore */ }
 }
 function isLocallyExpired(key: string): boolean {
@@ -337,12 +337,36 @@ function normalizeModulesPayload(modules?: Record<string, boolean> | null): Reco
   for (const key of KNOWN_MODULE_KEYS) {
     out[key] = modules?.[key] ?? DEFAULT_MODULE_FALLBACKS[key] ?? false;
   }
-  out.pharmacy = false;
   out.billing = true;
   out.manageMedicines = true;
   out.reports = true;
   out.chat = true;
   return out;
+}
+
+/**
+ * The main PC's answer about the pharmacy module, received over LAN sync. A PC without internet
+ * cannot ask the license server, so it follows the main PC when that PC's answer is newer.
+ */
+export function adoptLanPharmacyFlag(flag?: { enabled?: unknown; checkedAt?: unknown } | null): void {
+  const key = getSavedKey();
+  const checkedAt = Math.min(Number(flag?.checkedAt), Date.now());
+  if (!key || typeof flag?.enabled !== 'boolean' || !Number.isFinite(checkedAt)) return;
+  const cache = readCachedJson<ModulesCache>(getModulesCacheFilePath());
+  const own = getCachedModules(key);
+  // Never got its own answer yet: do not invent the other modules for it.
+  if (!own || own.pharmacy === flag.enabled) return;
+  if (checkedAt <= (Date.parse(cache?.updatedAt ?? '') || 0)) return;
+  saveModulesCache(key, { ...normalizeModulesPayload(own), pharmacy: flag.enabled }, checkedAt);
+}
+
+/** This PC's last confirmed answer, for other PCs on the LAN. Null when it never got one. */
+export function lanPharmacyFlag(): { enabled: boolean; checkedAt: number } | null {
+  const key = getSavedKey();
+  const modules = key ? getCachedModules(key) : null;
+  const checkedAt = Date.parse(readCachedJson<ModulesCache>(getModulesCacheFilePath())?.updatedAt ?? '');
+  if (!modules || !Number.isFinite(checkedAt)) return null;
+  return { enabled: modules.pharmacy === true, checkedAt };
 }
 
 export async function getLicenseModules(): Promise<Record<string, boolean> | null> {

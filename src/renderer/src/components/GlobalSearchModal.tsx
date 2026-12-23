@@ -20,6 +20,7 @@ import { alpha, useTheme } from '@mui/material/styles';
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { GlobalSearchResult } from '@/types/search';
+import { billsRoute } from '@/app/access';
 import { getSearchScope, searchPlaceholder } from '@shared/searchAccess';
 import { useLicense } from '@/features/auth/LicenseModulesContext';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -228,7 +229,7 @@ export function GlobalSearchModal({ open, onClose }: Props) {
               <SectionHeader icon={<ReceiptOutlinedIcon fontSize="small" />} label="Invoices" count={results!.invoices.length} />
               <List dense disablePadding>
                 {results!.invoices.map((inv) => (
-                  <ListItemButton key={inv.id} onClick={() => go(`/billing/${inv.id}`)} sx={{ px: 2, py: 0.75 }}>
+                  <ListItemButton key={inv.id} onClick={() => go(`${billsRoute(modules)}/${inv.id}`)} sx={{ px: 2, py: 0.75 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, width: '100%' }}>
                       <Chip label={inv.patientMrNumber} size="small" sx={{ fontWeight: 700, fontSize: 11, bgcolor: alpha(theme.palette.primary.main, 0.1), color: 'primary.main', flexShrink: 0 }} />
                       <ListItemText

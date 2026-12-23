@@ -35,6 +35,8 @@ export interface Invoice {
   notes: string | null;
   createdAt: string;
   items: InvoiceItem[];
+  /** Made in the Pharmacy POS: it moved stock, so it changes only through a return. */
+  pharmacyBill?: boolean;
 }
 export interface InvoiceInput {
   patientId: string;

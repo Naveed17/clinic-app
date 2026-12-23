@@ -596,3 +596,166 @@ model DeletedRecord {
   @@index([deletedAt])
   @@map("_DeletedRecord")
 }
+
+// On-demand Pharmacy module. See src/main/database/pharmacy-schema.ts for the rules.
+
+model PharmacyProduct {
+  id        String   @id
+  company   String?
+  category  String?
+  packUnits String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([updatedAt])
+}
+
+model PharmacySupplier {
+  id            String    @id @default(uuid())
+  name          String
+  contactPerson String?
+  phone         String?
+  address       String?
+  notes         String?
+  isDeleted     Boolean   @default(false)
+  deletedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([updatedAt])
+  @@index([name])
+}
+
+model PharmacyPurchase {
+  id                 String   @id @default(uuid())
+  purchaseNumber     String
+  kind               String   @default("PURCHASE")
+  returnOfId         String?
+  supplierId         String
+  supplierBillNumber String?
+  purchasedAt        DateTime
+  subtotal           Decimal  @default(0)
+  discount           Decimal  @default(0)
+  tax                Decimal  @default(0)
+  total              Decimal  @default(0)
+  notes              String?
+  createdById        String?
+  createdByName      String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([updatedAt])
+  @@index([supplierId, purchasedAt])
+  @@index([returnOfId])
+}
+
+model PharmacyPurchaseItem {
+  id             String    @id @default(uuid())
+  purchaseId     String
+  returnOfItemId String?
+  medicineId     String
+  batchId        String
+  name           String
+  batchNumber    String
+  expiryDate     DateTime?
+  unit           String
+  unitSize       Int       @default(1)
+  quantity       Int
+  freeQuantity   Int       @default(0)
+  baseQuantity   Int
+  unitCost       Decimal   @default(0)
+  salePrice      Decimal   @default(0)
+  lineTotal      Decimal   @default(0)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([updatedAt])
+  @@index([purchaseId])
+  @@index([medicineId])
+}
+
+model PharmacySupplierLedger {
+  id            String   @id @default(uuid())
+  supplierId    String
+  kind          String
+  amount        Decimal
+  purchaseId    String?
+  method        String?
+  reference     String?
+  notes         String?
+  entryAt       DateTime
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([updatedAt])
+  @@index([supplierId, entryAt])
+}
+
+model PharmacyStockMovement {
+  id             String   @id @default(uuid())
+  medicineId     String
+  batchId        String
+  kind           String
+  quantity       Int
+  unitCost       Decimal  @default(0)
+  purchaseItemId String?
+  saleLineId     String?
+  reason         String?
+  createdById    String?
+  createdByName  String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([updatedAt])
+  @@index([medicineId, batchId])
+  @@index([batchId])
+  @@index([purchaseItemId])
+  @@index([createdAt])
+}
+
+model PharmacySale {
+  id             String   @id
+  patientId      String
+  prescriptionId String?
+  createdById    String?
+  createdByName  String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([updatedAt])
+  @@index([patientId])
+  @@index([prescriptionId])
+  @@index([createdAt])
+}
+
+model PharmacySaleLine {
+  id             String   @id @default(uuid())
+  saleId         String
+  kind           String   @default("SALE")
+  lineType       String   @default("MEDICINE")
+  returnOfLineId String?
+  medicineId     String?
+  batchId        String?
+  labOrderId     String?
+  name           String
+  unit           String?
+  unitSize       Int      @default(1)
+  quantity       Int
+  baseQuantity   Int
+  unitPrice      Decimal  @default(0)
+  discount       Decimal  @default(0)
+  unitCost       Decimal  @default(0)
+  lineTotal      Decimal  @default(0)
+  reason         String?
+  createdById    String?
+  createdByName  String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([updatedAt])
+  @@index([saleId])
+  @@index([medicineId])
+}

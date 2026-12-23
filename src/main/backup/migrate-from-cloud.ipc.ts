@@ -11,6 +11,7 @@ import {
   TABLES,
   type MigrateProgress,
 } from './migrate-to-cloud.ipc';
+import { syncPharmacyWithCloud, type CloudPharmacyStatus } from '../sync/pharmacy-sync';
 
 const BATCH = 40;
 
@@ -49,8 +50,8 @@ const LOCAL_COLUMNS: Record<string, string[]> = {
     'primaryDoctorId', 'notes', 'createdAt', 'updatedAt',
   ],
   Medicine: [
-    'id', 'name', 'genericName', 'categoryId', 'barcode', 'unit', 'rackNumber', 'minStockAlert',
-    'createdAt', 'updatedAt',
+    'id', 'name', 'mg', 'genericName', 'categoryId', 'barcode', 'unit', 'rackNumber', 'minStockAlert',
+    'isDeleted', 'deletedAt', 'createdAt', 'updatedAt',
   ],
   MedicineBatch: [
     'id', 'medicineId', 'batchNumber', 'expiryDate', 'purchasePrice', 'salePrice', 'quantity',
@@ -84,7 +85,7 @@ type ExportStatus = {
   tables: Record<string, number>;
   files: { patient: number; lab: number };
   empty: boolean;
-};
+} & CloudPharmacyStatus;
 
 type FileListItem = {
   kind: 'patient' | 'lab';
@@ -335,6 +336,9 @@ export async function migrateCloudToLocal(onProgress?: ProgressCb): Promise<Migr
       bump(`${label} — ${imported[table]}/${totalRows}`);
     }
   }
+
+  // Not wiped above: these rows are only ever added, so both sides are put together.
+  await syncPharmacyWithCloud(status, { all: true });
 
   const files = { uploaded: 0, skipped: 0, failed: 0 };
   let fileDone = 0;

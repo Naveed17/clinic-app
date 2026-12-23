@@ -18,6 +18,8 @@ import type {
   SyncDeletedItem,
 } from '../../sync/sync.types';
 import { emitDataChange } from '../realtime';
+import { lanPharmacyFlag } from '../../license/license.ipc';
+import { pharmacyLogState, readPharmacyChunk, receivePharmacyChunk, type PharmacyChunk } from '../../sync/pharmacy-sync';
 import { requireLanAuth } from '../../sync/lan-auth';
 import { docFileAbsPath, findMissingDocFiles, isDocTable, saveDocFile } from '../../sync/lan-files';
 
@@ -52,7 +54,25 @@ export function createSyncRouter(io?: SocketIOServer): Router {
         tables: manifest.tables,
         totalRows: manifest.totalRows,
         deletionsCount: manifest.deletionsCount,
+        pharmacyModule: lanPharmacyFlag(),
+        pharmacy: await pharmacyLogState().catch(() => undefined),
       });
+    }),
+  );
+
+  // Pharmacy tables: rows by their place in the log, not by time (see sync/pharmacy-sync.ts).
+  router.get(
+    '/pharmacy',
+    asyncHandler(async (req, res) => {
+      res.json(await readPharmacyChunk(Number(req.query.since) || 0));
+    }),
+  );
+  router.post(
+    '/pharmacy',
+    asyncHandler(async (req, res) => {
+      const applied = await receivePharmacyChunk(req.body as PharmacyChunk);
+      if (applied.changed > 0 && io) emitDataChange(io, 'all', 'sync');
+      res.json(applied);
     }),
   );
 

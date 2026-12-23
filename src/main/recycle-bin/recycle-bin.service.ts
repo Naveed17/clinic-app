@@ -214,6 +214,9 @@ export async function purgeItem(entityType: RecycleBinEntityType, id: string): P
 
     case 'medicine':
       await db.$transaction(async (tx) => {
+        if (await tx.pharmacyStockMovement.findFirst({ where: { medicineId: id }, select: { id: true } })) {
+          throw new Error('This medicine has pharmacy stock history, so it cannot be deleted permanently.');
+        }
         await tx.medicineBatch.deleteMany({ where: { medicineId: id } });
         await tx.medicine.delete({ where: { id } });
       });
@@ -265,8 +268,9 @@ export async function autoPurgeOldDeletedItems(retentionDays = 7): Promise<{ pur
     }
 
     // 3. Purge expired medicines
+    const withStock = await db.pharmacyStockMovement.findMany({ distinct: ['medicineId'], select: { medicineId: true } });
     const expiredMedicines = await db.medicine.findMany({
-      where: { isDeleted: true, deletedAt: { lte: cutoff } },
+      where: { isDeleted: true, deletedAt: { lte: cutoff }, id: { notIn: withStock.map((m) => m.medicineId) } },
       select: { id: true },
     });
     for (const item of expiredMedicines) {
