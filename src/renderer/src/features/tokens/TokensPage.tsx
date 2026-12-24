@@ -22,6 +22,7 @@ import {
   Dialog,
   DialogActions,
   DialogContent,
+  Divider,
   FormControl,
   IconButton,
   InputAdornment,
@@ -113,6 +114,7 @@ export function IssueTokenDialog({ open, onClose, date, defaultPatientId, defaul
       setReason('');
       setConsultationFee('');
       setFeeDiscount('');
+      setPayLater(false);
     }
   }, [open, defaultPatientId, defaultDoctorId]);
 
@@ -200,10 +202,10 @@ export function IssueTokenDialog({ open, onClose, date, defaultPatientId, defaul
   });
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs" PaperProps={dialogPaperProps} {...telInputDialogProps}>
-      <FormDialogTitle title="Issue Token" subtitle="Create a queue token for a patient visit." />
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" PaperProps={dialogPaperProps} {...telInputDialogProps}>
+      <FormDialogTitle icon={<ConfirmationNumberOutlinedIcon />} title="Issue Token" subtitle="Create a queue token for a patient visit." />
       <DialogContent sx={dialogContentSx}>
-        <Stack spacing={2} sx={{ mt: 1 }}>
+        <Stack spacing={2.5} sx={{ pt: 0.5 }}>
           {mutation.isError && (
             <Alert severity="error">
               {(mutation.error as Error)?.message || 'Failed to issue token.'}
@@ -216,7 +218,6 @@ export function IssueTokenDialog({ open, onClose, date, defaultPatientId, defaul
             value={patientId}
             onChange={(id) => setPatientId(id)}
             label="Patient"
-            helperText="Type to search patient"
           />
           <Autocomplete
             options={doctors}
@@ -257,6 +258,7 @@ export function IssueTokenDialog({ open, onClose, date, defaultPatientId, defaul
               />
             )}
           />
+          <Divider />
           <TokenFeeFields
             consultationFee={consultationFee}
             feeDiscount={feeDiscount}
@@ -268,6 +270,7 @@ export function IssueTokenDialog({ open, onClose, date, defaultPatientId, defaul
             payLater={payLater}
             onPayLaterChange={setPayLater}
           />
+          <Divider />
           <FormControl fullWidth>
             <InputLabel>Reason (optional)</InputLabel>
             <Select
@@ -306,16 +309,39 @@ export function IssueTokenDialog({ open, onClose, date, defaultPatientId, defaul
   );
 }
 
+/** The fee amounts a refund or payment is based on. */
+function FeeSummary({ rows, total }: { rows: [string, number][]; total: [string, number] }): React.JSX.Element {
+  return (
+    <Stack
+      spacing={0.75}
+      sx={{ px: 2, py: 1.5, borderRadius: 1, border: '1px solid', borderColor: 'divider', bgcolor: (t) => alpha(t.palette.primary.main, 0.05) }}
+    >
+      {rows.map(([label, value]) => (
+        <Stack key={label} direction="row" justifyContent="space-between">
+          <Typography fontSize={13.5} color="text.secondary">{label}</Typography>
+          <Typography fontSize={13.5} fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>{rupees(value)}</Typography>
+        </Stack>
+      ))}
+      <Stack direction="row" alignItems="baseline" justifyContent="space-between">
+        <Typography fontSize={13.5} fontWeight={700}>{total[0]}</Typography>
+        <Typography fontSize={20} fontWeight={800} color="primary.main" sx={{ lineHeight: 1.2, fontVariantNumeric: 'tabular-nums' }}>
+          {rupees(total[1])}
+        </Typography>
+      </Stack>
+    </Stack>
+  );
+}
+
 function FeeRefundDialog({ token, onClose }: { token: Token; onClose: () => void }): React.JSX.Element {
   const qc = useQueryClient();
   const { paid: remaining, due } = tokenFeeStatus(token);
   const [amount, setAmount] = useState(String(remaining));
   const [reason, setReason] = useState('');
+  const value = parseFloat(amount);
+  const refunded = Number(token.feeRefunded ?? 0);
+  const discount = Number(token.feeDiscount ?? 0);
   const mutation = useMutation({
-    mutationFn: () => {
-      const n = parseFloat(amount);
-      return window.clinic.tokens.refundFee(token.id, Number.isFinite(n) ? n : remaining, reason.trim());
-    },
+    mutationFn: () => window.clinic.tokens.refundFee(token.id, value, reason.trim()),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['tokens'] });
       onClose();
@@ -323,32 +349,35 @@ function FeeRefundDialog({ token, onClose }: { token: Token; onClose: () => void
     meta: { toast: 'Consultation fee refunded', errorToast: 'Failed to refund fee.' },
   });
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs" PaperProps={dialogPaperProps}>
+    <Dialog open onClose={() => !mutation.isPending && onClose()} fullWidth maxWidth="xs" PaperProps={dialogPaperProps}>
       <FormDialogTitle
+        icon={<UndoOutlinedIcon />}
         title={`Refund fee — Token #${String(token.tokenNumber).padStart(3, '0')}`}
         subtitle={`Return consultation fee for ${[token.patient.firstName, token.patient.lastName].filter(Boolean).join(' ')}.`}
       />
       <DialogContent sx={dialogContentSx}>
-        <Stack spacing={2} sx={{ mt: 1 }}>
+        <Stack spacing={2.5} sx={{ pt: 0.5 }}>
           {mutation.isError && (
             <Alert severity="error">{(mutation.error as Error)?.message || 'Failed to refund fee.'}</Alert>
           )}
-          <Typography variant="body2" color="text.secondary">
-            Received: <strong>{rupees(remaining + Number(token.feeRefunded ?? 0))}</strong>
-            {due > 0 ? ` · Unpaid: ${rupees(due)}` : ''}
-            {Number(token.feeDiscount ?? 0) > 0
-              ? ` · Discount: Rs. ${new Intl.NumberFormat('en-PK', { maximumFractionDigits: 2 }).format(Number(token.feeDiscount))}`
-              : ''}
-            {Number(token.feeRefunded ?? 0) > 0
-              ? ` · Already refunded: Rs. ${new Intl.NumberFormat('en-PK', { maximumFractionDigits: 2 }).format(Number(token.feeRefunded))}`
-              : ''}
-          </Typography>
+          <FeeSummary
+            rows={[
+              ...(discount > 0 ? [['Discount', discount] as [string, number]] : []),
+              ...(due > 0 ? [['Unpaid', due] as [string, number]] : []),
+              ['Received', remaining + refunded],
+              ...(refunded > 0 ? [['Already refunded', refunded] as [string, number]] : []),
+            ]}
+            total={['Can be refunded', remaining]}
+          />
           <TextField
             label="Refund amount"
             type="number"
             fullWidth
+            autoFocus
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
+            error={!(value > 0 && value <= remaining)}
+            helperText={value > remaining ? `Only ${rupees(remaining)} can be refunded.` : !(value > 0) ? 'Enter an amount above 0.' : undefined}
             slotProps={{
               htmlInput: { min: 0, max: remaining, step: 'any' },
               input: { startAdornment: <InputAdornment position="start">Rs.</InputAdornment> },
@@ -359,7 +388,6 @@ function FeeRefundDialog({ token, onClose }: { token: Token; onClose: () => void
             fullWidth
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            helperText="Saved with the refund in the cash record, if given."
           />
         </Stack>
       </DialogContent>
@@ -367,7 +395,7 @@ function FeeRefundDialog({ token, onClose }: { token: Token; onClose: () => void
         <Button onClick={onClose} disabled={mutation.isPending} sx={dialogCancelBtnSx}>Cancel</Button>
         <SubmitButton
           loading={mutation.isPending}
-          disabled={remaining <= 0}
+          disabled={!(value > 0 && value <= remaining)}
           onClick={() => mutation.mutate()}
         >
           Refund Fee
@@ -400,18 +428,16 @@ function CollectFeeDialog({ token, onClose }: { token: Token; onClose: () => voi
   return (
     <Dialog open onClose={() => !mutation.isPending && onClose()} fullWidth maxWidth="xs" PaperProps={dialogPaperProps}>
       <FormDialogTitle
+        icon={<PaymentsOutlinedIcon />}
         title={`Collect fee — Token #${String(token.tokenNumber).padStart(3, '0')}`}
         subtitle={`Receive the unpaid consultation fee from ${[token.patient.firstName, token.patient.lastName].filter(Boolean).join(' ')}.`}
       />
       <DialogContent sx={dialogContentSx}>
-        <Stack spacing={2} sx={{ mt: 1 }}>
+        <Stack spacing={2.5} sx={{ pt: 0.5 }}>
           {mutation.isError && (
             <Alert severity="error">{(mutation.error as Error)?.message || 'Could not record the payment.'}</Alert>
           )}
-          <Typography variant="body2" color="text.secondary">
-            Unpaid: <strong>{rupees(due)}</strong>
-            {paid > 0 ? ` · Already received: ${rupees(paid)}` : ''}
-          </Typography>
+          <FeeSummary rows={paid > 0 ? [['Already received', paid]] : []} total={['Unpaid', due]} />
           <TextField
             label="Amount received"
             type="number"
@@ -419,8 +445,8 @@ function CollectFeeDialog({ token, onClose }: { token: Token; onClose: () => voi
             autoFocus
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            error={value > due}
-            helperText={value > due ? `Only ${rupees(due)} is due.` : undefined}
+            error={!valid}
+            helperText={value > due ? `Only ${rupees(due)} is due.` : !valid ? 'Enter an amount above 0.' : undefined}
             slotProps={{
               htmlInput: { min: 0, max: due, step: 'any' },
               input: { startAdornment: <InputAdornment position="start">Rs.</InputAdornment> },

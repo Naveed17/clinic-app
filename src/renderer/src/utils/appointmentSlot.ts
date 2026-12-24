@@ -180,8 +180,11 @@ export function nextFreeSlot(opts: {
     });
     if (!time) continue;
     const sameSlot = dateStr === fromDate && time === minutesToHm(from.getHours() * 60 + from.getMinutes());
+    // Only rounded up to the next step (7:23 → 7:30): nothing to tell the user.
+    const roundedOnly = !requestedBusy && !outsideHours && dateStr === fromDate
+      && atLocal(dateStr, time).getTime() - from.getTime() < STEP_MIN * 60_000;
     let reason: SlotAdjustReason | null = null;
-    if (!sameSlot) {
+    if (!sameSlot && !roundedOnly) {
       reason = requestedBusy && !outsideHours ? 'busy' : 'schedule';
       if (requestedBusy && i === 0) reason = 'busy';
     }

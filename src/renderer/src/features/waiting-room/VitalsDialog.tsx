@@ -5,12 +5,13 @@ import {
   Dialog,
   DialogActions,
   DialogContent,
+  Divider,
   InputAdornment,
   Stack,
   TextField,
   Typography,
 } from '@mui/material';
-import { alpha, useTheme } from '@mui/material/styles';
+import { alpha } from '@mui/material/styles';
 import { useState, useEffect } from 'react';
 import FavoriteBorderOutlinedIcon from '@mui/icons-material/FavoriteBorderOutlined';
 import ThermostatOutlinedIcon from '@mui/icons-material/ThermostatOutlined';
@@ -21,9 +22,10 @@ import BloodtypeOutlinedIcon from '@mui/icons-material/BloodtypeOutlined';
 import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
 import ElderlyOutlinedIcon from '@mui/icons-material/ElderlyOutlined';
 import ChildCareOutlinedIcon from '@mui/icons-material/ChildCareOutlined';
-import { FormDialogTitle, dialogActionsSx, dialogCancelBtnSx, dialogContentSx, dialogPaperProps, dialogSubmitBtnSx } from '@/components/DialogUI';
+import { FormDialogTitle, SubmitButton, dialogActionsSx, dialogCancelBtnSx, dialogContentSx, dialogPaperProps } from '@/components/DialogUI';
 import { showAppToast } from '@/components/AppToast';
 import type { Token, TokenPriority, TokenVitals } from '@/types/token';
+import { fullName } from '@shared/fullName';
 
 /* ─── Priority Badge Component ───────────────────────────────────────────── */
 
@@ -187,6 +189,13 @@ export function VitalChips({ vitals }: { vitals?: TokenVitals | null }): React.J
 
 /* ─── Vitals Dialog ───────────────────────────────────────────────────────── */
 
+/** A reading that cannot be right. Blank is fine: no reading is required. */
+function readingError(value: string, max?: number): string | undefined {
+  if (!value.trim()) return undefined;
+  if (!(Number(value) > 0)) return 'Enter a number above 0.';
+  return max !== undefined && Number(value) > max ? `Cannot be more than ${max}.` : undefined;
+}
+
 interface VitalsDialogProps {
   open: boolean;
   token: Token | null;
@@ -195,7 +204,6 @@ interface VitalsDialogProps {
 }
 
 export function VitalsDialog({ open, token, onClose, onSaved }: VitalsDialogProps): React.JSX.Element {
-  const theme = useTheme();
   const [bp, setBp] = useState('');
   const [pulse, setPulse] = useState('');
   const [temp, setTemp] = useState('');
@@ -244,21 +252,29 @@ export function VitalsDialog({ open, token, onClose, onSaved }: VitalsDialogProp
     }
   };
 
-  const patientName = token ? `${token.patient.firstName} ${token.patient.lastName}`.trim() : '';
+  const errors = {
+    pulse: readingError(pulse),
+    temp: readingError(temp),
+    spo2: readingError(spo2, 100),
+    rbs: readingError(rbs),
+    weight: readingError(weight),
+  };
+  const patientName = token ? fullName(token.patient) : '';
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth PaperProps={dialogPaperProps}>
       <FormDialogTitle
+        icon={<MonitorHeartOutlinedIcon />}
         title="Pre-Check Patient Vitals"
         subtitle={`Token #${String(token?.tokenNumber ?? 0).padStart(3, '0')} · ${patientName}`}
       />
       <DialogContent sx={dialogContentSx}>
         <Box
           sx={{
-            mt: 1,
+            pt: 0.5,
             display: 'grid',
             gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
-            gap: 2,
+            gap: 2.5,
           }}
         >
           {/* Blood Pressure */}
@@ -271,7 +287,7 @@ export function VitalsDialog({ open, token, onClose, onSaved }: VitalsDialogProp
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
-                  <MonitorHeartOutlinedIcon color="primary" fontSize="small" />
+                  <MonitorHeartOutlinedIcon fontSize="small" sx={{ color: 'text.secondary' }} />
                 </InputAdornment>
               ),
               endAdornment: <InputAdornment position="end">mmHg</InputAdornment>,
@@ -286,10 +302,12 @@ export function VitalsDialog({ open, token, onClose, onSaved }: VitalsDialogProp
             type="number"
             value={pulse}
             onChange={(e) => setPulse(e.target.value)}
+            error={Boolean(errors.pulse)}
+            helperText={errors.pulse}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
-                  <FavoriteBorderOutlinedIcon color="error" fontSize="small" />
+                  <FavoriteBorderOutlinedIcon fontSize="small" sx={{ color: 'text.secondary' }} />
                 </InputAdornment>
               ),
               endAdornment: <InputAdornment position="end">bpm</InputAdornment>,
@@ -304,10 +322,12 @@ export function VitalsDialog({ open, token, onClose, onSaved }: VitalsDialogProp
             type="number"
             value={temp}
             onChange={(e) => setTemp(e.target.value)}
+            error={Boolean(errors.temp)}
+            helperText={errors.temp}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
-                  <ThermostatOutlinedIcon color="warning" fontSize="small" />
+                  <ThermostatOutlinedIcon fontSize="small" sx={{ color: 'text.secondary' }} />
                 </InputAdornment>
               ),
               endAdornment: <InputAdornment position="end">°F</InputAdornment>,
@@ -322,10 +342,12 @@ export function VitalsDialog({ open, token, onClose, onSaved }: VitalsDialogProp
             type="number"
             value={spo2}
             onChange={(e) => setSpo2(e.target.value)}
+            error={Boolean(errors.spo2)}
+            helperText={errors.spo2}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
-                  <OpacityOutlinedIcon color="info" fontSize="small" />
+                  <OpacityOutlinedIcon fontSize="small" sx={{ color: 'text.secondary' }} />
                 </InputAdornment>
               ),
               endAdornment: <InputAdornment position="end">%</InputAdornment>,
@@ -340,10 +362,12 @@ export function VitalsDialog({ open, token, onClose, onSaved }: VitalsDialogProp
             type="number"
             value={rbs}
             onChange={(e) => setRbs(e.target.value)}
+            error={Boolean(errors.rbs)}
+            helperText={errors.rbs}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
-                  <BloodtypeOutlinedIcon color="secondary" fontSize="small" />
+                  <BloodtypeOutlinedIcon fontSize="small" sx={{ color: 'text.secondary' }} />
                 </InputAdornment>
               ),
               endAdornment: <InputAdornment position="end">mg/dL</InputAdornment>,
@@ -358,15 +382,19 @@ export function VitalsDialog({ open, token, onClose, onSaved }: VitalsDialogProp
             type="number"
             value={weight}
             onChange={(e) => setWeight(e.target.value)}
+            error={Boolean(errors.weight)}
+            helperText={errors.weight}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
-                  <ScaleOutlinedIcon color="success" fontSize="small" />
+                  <ScaleOutlinedIcon fontSize="small" sx={{ color: 'text.secondary' }} />
                 </InputAdornment>
               ),
               endAdornment: <InputAdornment position="end">kg</InputAdornment>,
             }}
           />
+
+          <Divider sx={{ gridColumn: '1 / -1' }} />
 
           {/* Chief Complaint / Triage Note */}
           <Box sx={{ gridColumn: { xs: '1', sm: '1 / -1' } }}>
@@ -383,17 +411,12 @@ export function VitalsDialog({ open, token, onClose, onSaved }: VitalsDialogProp
         </Box>
       </DialogContent>
       <DialogActions sx={dialogActionsSx}>
-        <Button onClick={onClose} sx={dialogCancelBtnSx}>
+        <Button onClick={onClose} disabled={saving} sx={dialogCancelBtnSx}>
           Cancel
         </Button>
-        <Button
-          variant="contained"
-          onClick={handleSave}
-          loading={saving}
-          sx={dialogSubmitBtnSx}
-        >
+        <SubmitButton loading={saving} disabled={Object.values(errors).some(Boolean)} onClick={handleSave}>
           Save Vitals
-        </Button>
+        </SubmitButton>
       </DialogActions>
     </Dialog>
   );

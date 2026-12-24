@@ -203,7 +203,7 @@ function WalkInModal({ open, onClose }: { open: boolean; onClose: () => void }) 
 
   return (
     <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm" PaperProps={dialogPaperProps} {...telInputDialogProps}>
-      <FormDialogTitle title="Walk-in Registration" subtitle="Register or select a patient and issue a token." />
+      <FormDialogTitle icon={<ConfirmationNumberOutlinedIcon />} title="Walk-in Registration" subtitle="Register or select a patient and issue a token." />
       <DialogContent sx={dialogContentSx}>
         <Stepper activeStep={step} sx={{ mb: 3 }}>
           {STEPS.map((label) => <Step key={label}><StepLabel>{label}</StepLabel></Step>)}
@@ -211,10 +211,7 @@ function WalkInModal({ open, onClose }: { open: boolean; onClose: () => void }) 
 
         {/* Step 0 — Select / Add Patient */}
         {step === 0 && (
-          <Stack spacing={2} sx={{ py: 1.5 }}>
-            <Typography variant="body2" color="text.secondary">
-              Search a patient by name, phone or MR#, or click "+ Add new patient" to register.
-            </Typography>
+          <Stack sx={{ pt: 0.5, pb: 1 }}>
             <PatientAutocomplete
               value={patientId}
               onChange={(id) => setPatientId(id)}
@@ -226,14 +223,11 @@ function WalkInModal({ open, onClose }: { open: boolean; onClose: () => void }) 
 
         {/* Step 1 — Issue Token */}
         {step === 1 && (
-          <Stack spacing={2}>
+          <Stack spacing={2.5}>
             {tokenMutation.isError && (
               <Alert severity="error">
                 {(tokenMutation.error as Error)?.message || 'Could not issue token.'}
               </Alert>
-            )}
-            {walkOfflineReason && (
-              <Alert severity="error">{walkOfflineReason}</Alert>
             )}
             <Autocomplete
               options={doctors}
@@ -279,6 +273,7 @@ function WalkInModal({ open, onClose }: { open: boolean; onClose: () => void }) 
                 );
               }}
             />
+            <Divider />
             <TokenFeeFields
               consultationFee={consultationFee}
               feeDiscount={feeDiscount}
@@ -290,6 +285,7 @@ function WalkInModal({ open, onClose }: { open: boolean; onClose: () => void }) 
               payLater={payLater}
               onPayLaterChange={setPayLater}
             />
+            <Divider />
             <FormControl fullWidth>
               <InputLabel>Reason (optional)</InputLabel>
               <Select
@@ -309,31 +305,31 @@ function WalkInModal({ open, onClose }: { open: boolean; onClose: () => void }) 
 
         {/* Step 2 — Print */}
         {step === 2 && createdToken && (
-          <Stack alignItems="center" spacing={2} sx={{ py: 2 }}>
-            <Box sx={{ width: 72, height: 72, borderRadius: '50%', bgcolor: 'success.light', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <ConfirmationNumberOutlinedIcon sx={{ fontSize: 36, color: 'success.contrastText' }} />
-            </Box>
-            <Typography fontWeight={800} fontSize={20}>Token Issued!</Typography>
-            <Paper
-              variant="outlined"
+          <Stack alignItems="center" spacing={2} sx={{ py: 1 }}>
+            <Stack direction="row" alignItems="center" spacing={1}>
+              <CheckCircleOutlineIcon color="success" />
+              <Typography fontWeight={700} fontSize={17}>Token issued</Typography>
+            </Stack>
+            <Box
               sx={{
-                px: 4,
-                py: 2,
+                width: '100%',
+                maxWidth: 320,
+                px: 3,
+                py: 2.5,
                 textAlign: 'center',
                 borderRadius: 1,
-                minWidth: 220,
+                border: '1px solid',
+                borderColor: 'divider',
+                bgcolor: (t) => alpha(t.palette.primary.main, 0.05),
               }}
             >
-              <Typography variant="caption" color="text.secondary" letterSpacing={2}>TOKEN NO.</Typography>
-              <Typography fontSize={56} fontWeight={900} color="primary.main" lineHeight={1}>
+              <Typography fontSize={13} color="text.secondary">Token no.</Typography>
+              <Typography fontSize={56} fontWeight={900} color="primary.main" lineHeight={1.1} sx={{ mb: 1 }}>
                 {String(createdToken.tokenNumber).padStart(3, '0')}
               </Typography>
-              <Typography fontWeight={600}>{createdToken.patient.firstName} {createdToken.patient.lastName}</Typography>
+              <Typography fontWeight={700}>{createdToken.patient.firstName} {createdToken.patient.lastName}</Typography>
               <Typography variant="body2" color="text.secondary">Dr. {createdToken.doctor.firstName} {createdToken.doctor.lastName}</Typography>
-            </Paper>
-            <Typography variant="caption" color="text.secondary">
-              Print dialog opens automatically — reprint anytime below.
-            </Typography>
+            </Box>
           </Stack>
         )}
       </DialogContent>
@@ -344,6 +340,17 @@ function WalkInModal({ open, onClose }: { open: boolean; onClose: () => void }) 
           <SubmitButton disabled={!patientId} onClick={() => setStep(1)}>
             Next
           </SubmitButton>
+        )}
+        {step === 1 && (
+          <Button
+            variant="outlined"
+            startIcon={<ChevronLeftIcon />}
+            disabled={tokenMutation.isPending}
+            onClick={() => { tokenMutation.reset(); setStep(0); }}
+            sx={dialogCancelBtnSx}
+          >
+            Back
+          </Button>
         )}
         {step === 1 && (
           <SubmitButton
@@ -409,6 +416,8 @@ function BookAppointmentModal({
   const [reason, setReason] = useState('');
   const [notes, setNotes] = useState('');
   const [done, setDone] = useState(false);
+  // The saved time: once booked, the date and time fields already move on to the next free slot.
+  const [bookedAt, setBookedAt] = useState<Date | null>(null);
   const [slotNotice, setSlotNotice] = useState<SlotAdjustReason | null>(null);
 
   const [selectedPatient, setSelectedPatient] = useState<TokenPerson | null>(null);
@@ -481,6 +490,7 @@ function BookAppointmentModal({
       });
     },
     onSuccess: async (saved) => {
+      setBookedAt(new Date((saved as Appointment).startsAt));
       await qc.invalidateQueries({ queryKey: ['appointments'] });
       setDone(true);
       if (saved && typeof saved === 'object') {
@@ -520,16 +530,17 @@ function BookAppointmentModal({
     setStep(0); setPatientId(''); setPatientName(''); setSelectedPatient(null);
     setProviderId(''); setDate(new Date().toLocaleDateString('en-CA'));
     setTime(new Date().toTimeString().slice(0, 5)); setDuration(15);
-    setReason(''); setNotes(''); setDone(false);
+    setReason(''); setNotes(''); setDone(false); setBookedAt(null);
     setSlotNotice(null);
     onClose();
   }
 
+  const bookedDoctor = doctors.find((d) => d.id === providerId);
   const canSubmitAppt = !!patientId && !!providerId && !!date && !!time && !offlineReason;
 
   return (
     <Dialog open={open} onClose={handleClose} fullWidth maxWidth="sm" PaperProps={dialogPaperProps} {...telInputDialogProps}>
-      <FormDialogTitle title="Book Appointment" subtitle="Add a patient and schedule an appointment." />
+      <FormDialogTitle icon={<CalendarMonthOutlinedIcon />} title="Book Appointment" subtitle="Add a patient and schedule an appointment." />
       <DialogContent sx={dialogContentSx}>
         <Stepper activeStep={done ? 2 : step} sx={{ mb: 3 }}>
           {APPT_STEPS.map((label) => <Step key={label}><StepLabel>{label}</StepLabel></Step>)}
@@ -537,10 +548,7 @@ function BookAppointmentModal({
 
         {/* Step 0 — Select / Add Patient */}
         {step === 0 && !done && (
-          <Stack spacing={2} sx={{ py: 1.5 }}>
-            <Typography variant="body2" color="text.secondary">
-              Search a patient by name, phone or MR#, or click "+ Add new patient" to register.
-            </Typography>
+          <Stack sx={{ pt: 0.5, pb: 1 }}>
             <PatientAutocomplete
               value={patientId}
               onChange={(id, p) => {
@@ -556,7 +564,7 @@ function BookAppointmentModal({
 
         {/* Step 1 — Create Appointment */}
         {step === 1 && !done && (
-          <Stack spacing={2}>
+          <Stack spacing={2.5}>
             {appointmentMutation.isError && (
               <Alert severity="error">
                 {(appointmentMutation.error as Error)?.message || 'Could not create appointment.'}
@@ -578,9 +586,16 @@ function BookAppointmentModal({
               </Alert>
             )}
             {patientName && (
-              <Typography variant="body2" color="text.secondary">
-                Patient: <strong>{patientName}</strong>
-              </Typography>
+              <Stack
+                direction="row"
+                alignItems="center"
+                justifyContent="space-between"
+                spacing={2}
+                sx={{ px: 2, py: 1.25, borderRadius: 1, border: '1px solid', borderColor: 'divider', bgcolor: (t) => alpha(t.palette.primary.main, 0.05) }}
+              >
+                <Typography fontSize={13.5} color="text.secondary">Patient</Typography>
+                <Typography fontSize={14} fontWeight={700} noWrap>{patientName}</Typography>
+              </Stack>
             )}
             <FormControl fullWidth>
               <InputLabel>Doctor</InputLabel>
@@ -633,8 +648,9 @@ function BookAppointmentModal({
                 ))}
               </Select>
             </FormControl>
+            <Divider />
             <LocalizationProvider dateAdapter={AdapterDateFns}>
-              <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: '1fr 1fr' }}>
+              <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
                 <DatePicker
                   label="Date"
                   value={date ? new Date(`${date}T12:00:00`) : null}
@@ -700,6 +716,7 @@ function BookAppointmentModal({
                 <MenuItem key={m} value={m}>{m} min</MenuItem>
               ))}
             </TextField>
+            <Divider />
             <FormControl fullWidth>
               <InputLabel>Reason (optional)</InputLabel>
               <Select label="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)}>
@@ -714,15 +731,36 @@ function BookAppointmentModal({
           </Stack>
         )}
 
-        {done && (
-          <Stack alignItems="center" spacing={2} sx={{ py: 2 }}>
-            <Box sx={{ width: 72, height: 72, borderRadius: '50%', bgcolor: 'success.light', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <CalendarMonthOutlinedIcon sx={{ fontSize: 36, color: 'success.contrastText' }} />
+        {done && bookedAt && (
+          <Stack alignItems="center" spacing={2} sx={{ py: 1 }}>
+            <Stack direction="row" alignItems="center" spacing={1}>
+              <CheckCircleOutlineIcon color="success" />
+              <Typography fontWeight={700} fontSize={17}>Appointment booked</Typography>
+            </Stack>
+            <Box
+              sx={{
+                width: '100%',
+                maxWidth: 320,
+                px: 3,
+                py: 2.5,
+                textAlign: 'center',
+                borderRadius: 1,
+                border: '1px solid',
+                borderColor: 'divider',
+                bgcolor: (t) => alpha(t.palette.primary.main, 0.05),
+              }}
+            >
+              <Typography fontSize={13} color="text.secondary">
+                {bookedAt.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
+              </Typography>
+              <Typography fontSize={32} fontWeight={900} color="primary.main" lineHeight={1.2} sx={{ mb: 1 }}>
+                {bookedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </Typography>
+              <Typography fontWeight={700}>{patientName || 'Patient'}</Typography>
+              {bookedDoctor && (
+                <Typography variant="body2" color="text.secondary">Dr. {bookedDoctor.firstName} {bookedDoctor.lastName}</Typography>
+              )}
             </Box>
-            <Typography fontWeight={800} fontSize={20}>Appointment Booked!</Typography>
-            <Typography variant="body2" color="text.secondary" textAlign="center">
-              {patientName || 'Patient'} · {date} at {time}
-            </Typography>
           </Stack>
         )}
       </DialogContent>
@@ -733,6 +771,17 @@ function BookAppointmentModal({
           <SubmitButton disabled={!patientId} onClick={() => setStep(1)}>
             Next
           </SubmitButton>
+        )}
+        {step === 1 && !done && (
+          <Button
+            variant="outlined"
+            startIcon={<ChevronLeftIcon />}
+            disabled={appointmentMutation.isPending}
+            onClick={() => { appointmentMutation.reset(); setStep(0); }}
+            sx={dialogCancelBtnSx}
+          >
+            Back
+          </Button>
         )}
         {step === 1 && !done && (
           <SubmitButton

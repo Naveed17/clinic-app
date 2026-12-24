@@ -93,7 +93,7 @@ export function AppointmentToast(): React.JSX.Element {
         <Collapse key={toast.id} in unmountOnExit>
           <Paper
             elevation={4}
-            sx={{ width: 380, p: 2.5, borderLeft: '4px solid', borderColor: kindColor[toast.kind], borderRadius: 1 }}
+            sx={{ width: 330, maxWidth: 'calc(100vw - 48px)', p: 2, borderLeft: '4px solid', borderColor: kindColor[toast.kind], borderRadius: 1 }}
           >
             <Stack direction="row" spacing={1.5} alignItems="flex-start">
               <Box sx={{ mt: 0.2, flexShrink: 0 }}>
