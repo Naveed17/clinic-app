@@ -10,6 +10,7 @@ import {
   type LabReportPayload,
   type LabResultRow,
 } from './labReportPayload';
+import { LAB_REPORT_FONT_CSS } from './labReportFonts';
 import { labReportNumber } from './labReportNumber';
 
 function escapeHtml(value: string): string {
@@ -174,10 +175,8 @@ export function buildLabReportHtml(opts: {
 <head>
 <meta charset="utf-8" />
 <title>${escapeHtml(brand)} — Laboratory Report</title>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&family=Roboto+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <style>
+  ${LAB_REPORT_FONT_CSS}
   @page { size: A4 portrait; margin: 10mm 12mm 12mm 12mm; }
   * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   html, body {
