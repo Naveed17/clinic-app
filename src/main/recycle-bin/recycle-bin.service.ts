@@ -1,4 +1,5 @@
 import { getPrisma } from '../database/client';
+import { fullName } from '../../shared/fullName';
 
 export type RecycleBinEntityType = 'patient' | 'appointment' | 'invoice' | 'medicine';
 
@@ -77,7 +78,7 @@ export async function listDeletedItems(): Promise<RecycleBinItem[]> {
     items.push({
       id: p.id,
       entityType: 'patient',
-      title: `${p.firstName} ${p.lastName}`.trim() || 'Unnamed Patient',
+      title: fullName(p) || 'Unnamed Patient',
       subtitle: [p.mrNumber ? `MR# ${p.mrNumber}` : null, p.phone ? `Phone: ${p.phone}` : null]
         .filter(Boolean)
         .join(' • ') || 'Patient Record',
@@ -87,7 +88,7 @@ export async function listDeletedItems(): Promise<RecycleBinItem[]> {
   }
 
   for (const a of appointments) {
-    const patName = a.patient ? `${a.patient.firstName} ${a.patient.lastName}`.trim() : 'Unknown Patient';
+    const patName = a.patient ? fullName(a.patient) : 'Unknown Patient';
     const docName = a.provider ? `Dr. ${a.provider.firstName} ${a.provider.lastName}`.trim() : 'Doctor';
     const dateStr = a.startsAt ? new Date(a.startsAt).toLocaleString() : '';
     items.push({
@@ -101,7 +102,7 @@ export async function listDeletedItems(): Promise<RecycleBinItem[]> {
   }
 
   for (const inv of invoices) {
-    const patName = inv.patient ? `${inv.patient.firstName} ${inv.patient.lastName}`.trim() : 'Walk-in / Unknown';
+    const patName = inv.patient ? fullName(inv.patient) : 'Walk-in / Unknown';
     items.push({
       id: inv.id,
       entityType: 'invoice',

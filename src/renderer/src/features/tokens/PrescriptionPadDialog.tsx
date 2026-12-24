@@ -40,6 +40,7 @@ import {
   type PrescriptionPadClinic,
 } from './PrescriptionPadPdf';
 import { useClinicBrandLogo } from '@/utils/clinicBrandLogo';
+import { fullName } from '@shared/fullName';
 
 function escapeHtml(value: string): string {
   return value
@@ -264,7 +265,7 @@ export function PrescriptionPadDialog({ token, onClose, onSaved }: PrescriptionP
     clinicPhone: '',
   });
   const [patientName, setPatientName] = useState(
-    `${token.patient.firstName} ${token.patient.lastName}`.trim(),
+    fullName(token.patient),
   );
   const [patientAddress, setPatientAddress] = useState('');
   const [patientAge, setPatientAge] = useState('');

@@ -80,6 +80,7 @@ import { useLicense } from '@/features/auth/LicenseModulesContext';
 import { useDebounce } from '@/hooks/useDebounce';
 import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
 import { LocalizationProvider, DatePicker, TimePicker } from '@mui/x-date-pickers';
+import { fullName } from '@shared/fullName';
 
 const statusConfig: Record<string, { label: string; color: 'default' | 'primary' | 'warning' | 'success' | 'error'; hex: string }> = {
   SCHEDULED: { label: 'Scheduled', color: 'primary', hex: '#1976d2' },
@@ -890,7 +891,7 @@ export function AppointmentsPage(): React.JSX.Element {
         if (!debouncedSearch) return true;
         const q = debouncedSearch.toLowerCase();
         return (
-          `${a.patient.firstName} ${a.patient.lastName}`.toLowerCase().includes(q) ||
+          fullName(a.patient).toLowerCase().includes(q) ||
           `${a.provider.firstName} ${a.provider.lastName}`.toLowerCase().includes(q) ||
           (a.reason ?? '').toLowerCase().includes(q)
         );
@@ -1539,7 +1540,7 @@ export function AppointmentsPage(): React.JSX.Element {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title="Delete appointment?"
-        message={deleteTarget ? `Delete appointment for ${deleteTarget.patient.firstName} ${deleteTarget.patient.lastName} on ${new Date(deleteTarget.startsAt).toLocaleString()}?` : ''}
+        message={deleteTarget ? `Delete appointment for ${fullName(deleteTarget.patient)} on ${new Date(deleteTarget.startsAt).toLocaleString()}?` : ''}
         loading={deleteMutation.isPending}
         onClose={() => setDeleteTarget(undefined)}
         onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}

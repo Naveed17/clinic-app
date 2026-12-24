@@ -25,6 +25,7 @@ import {
   countPriorVisitsThisWeek,
 } from '../../tokens/token.service';
 import type { TokenStatus } from '@prisma/client';
+import { fullName } from '../../../shared/fullName';
 
 export function createTokensRouter(io: SocketIOServer): Router {
   const router = Router();
@@ -71,7 +72,7 @@ export function createTokensRouter(io: SocketIOServer): Router {
   router.post('/', deskStaff, asyncHandler(async (req, res) => {
     const actor = await httpActor(req);
     const token = await createToken(req.body, actor);
-    const patientName = `${token.patient.firstName} ${token.patient.lastName}`.trim();
+    const patientName = fullName(token.patient);
     const doctorName = token.doctor
       ? `${token.doctor.firstName} ${token.doctor.lastName}`.trim()
       : '';
@@ -164,7 +165,7 @@ export function createTokensRouter(io: SocketIOServer): Router {
       emitNotification(io, {
         kind: 'success',
         title: 'Prescription Added',
-        message: `Prescription written for ${row.firstName} ${row.lastName} (Token #${String(row.tokenNumber).padStart(3, '0')}).`,
+        message: `Prescription written for ${fullName(row)} (Token #${String(row.tokenNumber).padStart(3, '0')}).`,
         payload: { entity: 'prescription', tokenId },
       });
     }

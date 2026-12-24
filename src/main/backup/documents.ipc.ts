@@ -8,6 +8,7 @@ import { URL } from 'node:url';
 import { getPrisma } from '../database/client';
 import { getDocsDir, resolveDocPath, toStoredDocPath } from './docs-paths';
 import { sendWhatsAppDocument } from '../whatsapp/whatsapp.service';
+import { fullName } from '../../shared/fullName';
 
 type DoctorLike = {
   firstName: string;
@@ -351,7 +352,7 @@ export function registerDocumentsIpc(): void {
       fileName: doc.name,
       phone: phone || doc.patient.phone,
       context: {
-        patientName: `${doc.patient.firstName} ${doc.patient.lastName}`.trim(),
+        patientName: fullName(doc.patient),
         mrNumber: doc.patient.mrNumber,
         doctorName,
         visitDate,

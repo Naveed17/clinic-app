@@ -34,6 +34,7 @@ import {
   setAudioAnnounceEnabled,
 } from '@/utils/audioAnnounce';
 import type { Token } from '@/types/token';
+import { fullName } from '@shared/fullName';
 
 function todayStr(): string {
   return new Date().toLocaleDateString('en-CA');
@@ -103,7 +104,7 @@ export function WaitingDisplayPage({ onExit }: { onExit?: () => void }): React.J
       if (audioEnabled) {
         void announceTokenCall({
           tokenNumber: currentToken.tokenNumber,
-          patientName: `${currentToken.patient.firstName} ${currentToken.patient.lastName}`.trim(),
+          patientName: fullName(currentToken.patient),
           doctorName: currentToken.doctor ? `${currentToken.doctor.firstName} ${currentToken.doctor.lastName}`.trim() : undefined,
         });
       }
@@ -130,7 +131,7 @@ export function WaitingDisplayPage({ onExit }: { onExit?: () => void }): React.J
     if (currentToken) {
       void announceTokenCall({
         tokenNumber: currentToken.tokenNumber,
-        patientName: `${currentToken.patient.firstName} ${currentToken.patient.lastName}`.trim(),
+        patientName: fullName(currentToken.patient),
         doctorName: currentToken.doctor ? `${currentToken.doctor.firstName} ${currentToken.doctor.lastName}`.trim() : undefined,
       });
     }

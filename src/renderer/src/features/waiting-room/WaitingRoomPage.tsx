@@ -63,6 +63,7 @@ import {
 import type { Appointment } from '@/types/appointment';
 import type { Patient } from '@/types/patient';
 import type { Token, TokenPriority } from '@/types/token';
+import { fullName } from '@shared/fullName';
 
 const DEFAULT_CONSULT_MIN = 15;
 const MIN_AVG_SAMPLES = 3;
@@ -380,7 +381,7 @@ export function WaitingRoomPage(): React.JSX.Element {
       : (user?.name ?? undefined);
     void announceTokenCall({
       tokenNumber: token.tokenNumber,
-      patientName: `${token.patient.firstName} ${token.patient.lastName}`.trim(),
+      patientName: fullName(token.patient),
       doctorName: docName,
     });
   };

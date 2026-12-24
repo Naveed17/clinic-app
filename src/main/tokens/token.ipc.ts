@@ -22,6 +22,7 @@ import {
 } from './token.service';
 import { emitNotification, emitDataChange } from '../backend/realtime';
 import { ipcActor, TOKEN_ROLES } from '../auth/ipc-guard';
+import { fullName } from '../../shared/fullName';
 
 export function registerTokenIpc(io?: SocketIOServer): void {
   ipcMain.handle('tokens:get-for-patient', (_, patientId: string, date: string, doctorId?: string) =>
@@ -110,7 +111,7 @@ export function registerTokenIpc(io?: SocketIOServer): void {
         emitNotification(io, {
           kind: 'success',
           title: 'Prescription Added',
-          message: `Prescription written for ${r.firstName} ${r.lastName} (Token #${String(r.tokenNumber).padStart(3, '0')}).`,
+          message: `Prescription written for ${fullName(r)} (Token #${String(r.tokenNumber).padStart(3, '0')}).`,
           payload: { entity: 'prescription', tokenId },
         });
       }

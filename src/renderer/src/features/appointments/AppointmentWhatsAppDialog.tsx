@@ -21,6 +21,7 @@ import { useLicense } from '@/features/auth/LicenseModulesContext';
 import { toWhatsAppNumber } from '@shared/whatsappPhone';
 import { showAppToast } from '@/components/AppToast';
 import type { Appointment } from '@/types/appointment';
+import { fullName } from '@shared/fullName';
 
 export function AppointmentWhatsAppDialog({
   open,
@@ -63,9 +64,9 @@ export function AppointmentWhatsAppDialog({
 
   if (!appointment) return null;
 
-  const docName = `${appointment.provider.firstName} ${appointment.provider.lastName}`.trim();
+  const docName = fullName(appointment.provider);
   const formattedDoctor = docName.startsWith('Dr.') ? docName : `Dr. ${docName}`;
-  const patName = `${appointment.patient.firstName} ${appointment.patient.lastName}`.trim();
+  const patName = fullName(appointment.patient);
   const dateFormatted = formatTableDate(appointment.startsAt);
   const timeFormatted = appointment.startsAt
     ? new Date(appointment.startsAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })

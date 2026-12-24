@@ -24,6 +24,7 @@ import { billsRoute } from '@/app/access';
 import { getSearchScope, searchPlaceholder } from '@shared/searchAccess';
 import { useLicense } from '@/features/auth/LicenseModulesContext';
 import { useAuth } from '@/features/auth/AuthContext';
+import { fullName } from '@shared/fullName';
 
 interface Props {
   open: boolean;
@@ -188,7 +189,7 @@ export function GlobalSearchModal({ open, onClose }: Props) {
                         sx={{ fontWeight: 700, fontSize: 11, bgcolor: alpha(theme.palette.primary.main, 0.1), color: 'primary.main', flexShrink: 0 }}
                       />
                       <ListItemText
-                        primary={`${p.firstName} ${p.lastName}`}
+                        primary={fullName(p)}
                         secondary={[p.phone, p.email, p.bloodGroup ? `Blood: ${p.bloodGroup}` : null].filter(Boolean).join(' · ')}
                         slotProps={{ primary: { fontWeight: 600, fontSize: '0.875rem' }, secondary: { fontSize: '0.75rem' } }}
                       />

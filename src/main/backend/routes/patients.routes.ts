@@ -6,6 +6,7 @@ import { requireRole } from '../middleware/auth';
 import { getPatientLedger } from '../../patients/ledger.service';
 import { emitNotification, emitDataChange } from '../realtime';
 import type { Server as SocketIOServer } from 'socket.io';
+import { fullName } from '../../../shared/fullName';
 
 export function createPatientsRouter(io: SocketIOServer): Router {
   const router = Router();
@@ -71,7 +72,7 @@ export function createPatientsRouter(io: SocketIOServer): Router {
       emitNotification(io, {
         kind: 'success',
         title: 'Patient added',
-        message: `${patient.firstName} ${patient.lastName} was added to the clinic records.`,
+        message: `${fullName(patient)} was added to the clinic records.`,
         payload: { entity: 'patient', id: patient.id },
       });
       emitDataChange(io, 'patient', 'created');
@@ -87,7 +88,7 @@ export function createPatientsRouter(io: SocketIOServer): Router {
       emitNotification(io, {
         kind: 'info',
         title: 'Patient updated',
-        message: `${patient.firstName} ${patient.lastName} was updated.`,
+        message: `${fullName(patient)} was updated.`,
         payload: { entity: 'patient', id: patient.id },
       });
       emitDataChange(io, 'patient', 'updated');

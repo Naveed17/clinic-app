@@ -35,6 +35,7 @@ import { OrderLabDialog } from '@/features/lab/OrderLabDialog';
 import type { Token } from '@/types/token';
 import type { Appointment } from '@/types/appointment';
 import type { Patient } from '@/types/patient';
+import { fullName } from '@shared/fullName';
 
 const STATUS_COLOR: Record<string, string> = {
   SCHEDULED: '#1976d2',
@@ -95,7 +96,7 @@ export function DoctorDashboard(): React.JSX.Element {
     const apptDate = new Date(appt.startsAt).toLocaleDateString('en-CA');
     const token = await window.clinic.tokens.getForPatient(appt.patientId, apptDate);
     if (!token) {
-      setNoTokenPatient({ patientId: appt.patientId, patientName: `${appt.patient.firstName} ${appt.patient.lastName}` });
+      setNoTokenPatient({ patientId: appt.patientId, patientName: fullName(appt.patient) });
       return;
     }
     setPrescriptionToken(token);
@@ -112,7 +113,7 @@ export function DoctorDashboard(): React.JSX.Element {
     }
     setLabOrder({
       patientId: appt.patientId,
-      patientName: `${appt.patient.firstName} ${appt.patient.lastName}`,
+      patientName: fullName(appt.patient),
       tokenId,
     });
   }
@@ -634,7 +635,7 @@ export function DoctorDashboard(): React.JSX.Element {
       >
         <MenuItem dense disabled sx={{ opacity: '1 !important', pb: 0 }}>
           <ListItemText
-            primary={apptCtxMenu ? `${apptCtxMenu.appointment.patient.firstName} ${apptCtxMenu.appointment.patient.lastName}` : ''}
+            primary={apptCtxMenu ? fullName(apptCtxMenu.appointment.patient) : ''}
             primaryTypographyProps={{ fontSize: 12, fontWeight: 700, color: 'text.secondary' }}
           />
         </MenuItem>
