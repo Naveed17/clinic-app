@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Box, Button, Stack, TextField, Typography, Alert, Paper, CircularProgress, InputAdornment } from '@mui/material';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import { useAuth } from './AuthContext';
 
 /**
  * Strips 'CLINIC-' if user typed/pasted it, retains uppercase alphanumeric chars,
@@ -22,6 +23,14 @@ export function LicensePage({ notice, onActivated }: { notice?: string; onActiva
   const [suffix, setSuffix] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const { logout } = useAuth();
+
+  // The demo ended: its login must not carry over into the clinic of the next key.
+  useEffect(() => {
+    if (!notice) return;
+    logout();
+    localStorage.removeItem('clinic-last-login-email');
+  }, [notice, logout]);
 
   const fullKey = suffix ? `CLINIC-${suffix}` : '';
 
