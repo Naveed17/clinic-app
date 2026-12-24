@@ -20,6 +20,8 @@ export const dialogPaperProps = {
     display: 'flex',
     flexDirection: 'column',
     maxHeight: '90vh',
+    // The popup itself takes the focus when it opens: no ring around it.
+    '&&:focus, &&:focus-visible': { outline: 'none' },
     boxShadow: (theme: { palette: { common: { black: string } } }) =>
       `0 12px 40px ${alpha(theme.palette.common.black, 0.12)}`,
   },

@@ -6,6 +6,7 @@ import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import UndoOutlinedIcon from '@mui/icons-material/UndoOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import MoreVertOutlinedIcon from '@mui/icons-material/MoreVertOutlined';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -48,9 +49,9 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { useNavigate } from 'react-router-dom';
 import { ReturnDialog } from '@/features/pharmacy/BillReturns';
 import { pharmacyCall } from '@/features/pharmacy/pharmacyApi';
+import { InvoiceItemsTable, ItemSearch } from '@/features/billing/InvoiceItems';
 import { invoicesService } from '@/services/invoices.service';
 import { patientsService } from '@/services/patients.service';
-import { MedicineAutocomplete } from '@/components/MedicineAutocomplete';
 import { PatientAutocomplete } from '@/components/PatientAutocomplete';
 import { GenderRadioGroup } from '@/components/GenderRadioGroup';
 import { ageToDateOfBirth, dateOfBirthToAge, type AgeUnit } from '@shared/patientAge';
@@ -60,7 +61,7 @@ import { formatTableDate } from '@/utils/formatDate';
 import { tableSx, chipSx, actionBtnSx, TablePageShell, SearchField, TablePager, Table, TableHead, TableBody, TableRow, TableCell } from '@/components/TableUI';
 import { TableRowsSkeleton } from '@/components/LoadingUI';
 import { useAuth } from '@/features/auth/AuthContext';
-import { alpha, useTheme } from '@mui/material/styles';
+import { alpha, useTheme, type Theme } from '@mui/material/styles';
 
 const statusConfig: Record<string, { label: string; color: 'default' | 'warning' | 'info' | 'success' | 'error' }> = {
   DRAFT: { label: 'Draft', color: 'default' },
@@ -308,17 +309,22 @@ export function RefundDialog({ invoice, onClose }: { invoice: Invoice; onClose: 
 /* ── Create Invoice Dialog ── */
 const itemSchema = z.object({
   description: z.string().trim().min(1, 'Required'),
-  quantity: z.number().min(1),
-  unitPrice: z.number().min(0),
+  quantity: z.number({ error: 'Required' }).min(1, 'Min 1'),
+  unitPrice: z.number({ error: 'Required' }).min(0, 'Min 0'),
 });
 const schema = z.object({
   patientId: z.string().min(1, 'Select a patient.'),
-  discount: z.number().min(0),
+  discount: z.number({ error: 'Enter 0 for no discount.' }).min(0, 'Cannot be less than 0.'),
   notes: z.string(),
   items: z.array(itemSchema).min(1, 'Add at least one item.'),
 });
 type FormValues = z.infer<typeof schema>;
-const defaults: FormValues = { patientId: '', discount: 0, notes: '', items: [{ description: '', quantity: 1, unitPrice: 0 }] };
+const defaults: FormValues = { patientId: '', discount: 0, notes: '', items: [] };
+
+/** Not wider: the chat button in the corner would cover the save button. */
+const invoicePaperProps = { sx: { ...dialogPaperProps.sx, maxWidth: 1080 } };
+/** The tinted strips, as the pharmacy POS has. */
+const invoiceBandSx = { px: 2, py: 1.5, bgcolor: (t: Theme) => alpha(t.palette.primary.main, 0.02) };
 
 export function InvoiceDialog({
   open,
@@ -407,81 +413,112 @@ export function InvoiceDialog({
   const subtotal = items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0);
   const total = Math.max(0, subtotal - (Number(discount) || 0));
   const errors = form.formState.errors;
+  const noItems = errors.items?.root?.message ?? errors.items?.message;
+  /** The same item again is one more of it. A typed name has no price yet: the cursor goes there. */
+  function addItem(description: string, price: number | null): void {
+    const same = items.findIndex((i) => i.description === description);
+    if (same >= 0) {
+      form.setValue(`items.${same}.quantity`, (Number(items[same].quantity) || 0) + 1, { shouldValidate: form.formState.isSubmitted });
+      return;
+    }
+    fields.append(
+      { description, quantity: 1, unitPrice: price ?? 0 },
+      price === null ? { focusName: `items.${items.length}.unitPrice` } : { shouldFocus: false },
+    );
+  }
   const mutation = isEdit ? updateMutation : createMutation;
 
   return (
-    <Dialog fullWidth maxWidth="md" open={open} onClose={onClose} PaperProps={dialogPaperProps} {...telInputDialogProps}>
+    <Dialog fullWidth maxWidth={false} open={open} onClose={onClose} PaperProps={invoicePaperProps} {...telInputDialogProps}>
       <FormDialogTitle
+        icon={<ReceiptLongOutlinedIcon />}
         title={isEdit ? `Edit Invoice — ${invoice?.invoiceNumber ?? ''}` : 'Create Invoice'}
         subtitle={isEdit ? 'Update medicines and adjust the bill total.' : 'Bill a patient for medicines and services.'}
       />
       <Box component="form" onSubmit={form.handleSubmit((values) => mutation.mutate(values))} sx={dialogFormSx}>
-        <DialogContent sx={dialogContentSx}>
-          <Stack spacing={2.5}>
-            {mutation.isError && <Alert severity="error">{mutation.error instanceof Error ? mutation.error.message : `Unable to ${isEdit ? 'update' : 'create'} the invoice.`}</Alert>}
-            {isEdit ? (
-              <TextField
-                fullWidth
-                label="Patient"
-                value={personLabel(invoice!.patient)}
-                disabled
-              />
-            ) : (
-              <PatientAutocomplete
-                value={form.watch('patientId')}
-                onChange={(id) => form.setValue('patientId', id, { shouldValidate: true })}
-                error={Boolean(errors.patientId)}
-                helperText={errors.patientId?.message}
-              />
-            )}
-              <Typography fontWeight={700} variant="subtitle2">Items</Typography>
-              {fields.fields.map((field, index) => {
-                const qty = Number(form.watch(`items.${index}.quantity`)) || 0;
-                const price = Number(form.watch(`items.${index}.unitPrice`)) || 0;
-                const lineTotal = qty * price;
-                return (
-                  <Box key={field.id} sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 1fr) 80px 95px 70px 40px' }, alignItems: 'center' }}>
-                    <MedicineAutocomplete
-                      label="Description / Medicine"
-                      value={form.watch(`items.${index}.description`)}
-                      onChange={(name, medPrice) => {
-                        form.setValue(`items.${index}.description`, name);
-                        form.setValue(`items.${index}.unitPrice`, medPrice);
-                      }}
-                    />
-                    <TextField label="Qty" type="number" slotProps={{ htmlInput: { min: 1, step: 1 } }} {...form.register(`items.${index}.quantity`, { valueAsNumber: true })} />
-                    <TextField label="Unit price" type="number" slotProps={{ htmlInput: { min: 0, step: 'any' } }} {...form.register(`items.${index}.unitPrice`, { valueAsNumber: true })} />
-                    <Typography variant='subtitle1' fontWeight={700} textAlign="center" color="text.secondary">
-                      {money(lineTotal)}
-                    </Typography>
-                    <IconButton aria-label="Remove item" disabled={fields.fields.length === 1} onClick={() => fields.remove(index)}>
-                      <DeleteOutlineIcon />
-                    </IconButton>
-                  </Box>
-                );
-              })}
-              <Button onClick={() => fields.append({ description: '', quantity: 1, unitPrice: 0 })} startIcon={<AddOutlinedIcon />} sx={{ alignSelf: 'flex-start' }}>
-                Add item
-              </Button>
-              <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
-                <TextField label="Discount" type="number" slotProps={{ htmlInput: { min: 0, step: 'any' } }} {...form.register('discount', { valueAsNumber: true })} />
-                <TextField label="Notes" {...form.register('notes')} />
+        <DialogContent sx={{ p: 0, flex: '1 1 auto', minHeight: 0, overflowY: { xs: 'auto', md: 'hidden' }, display: 'flex', flexDirection: 'column' }}>
+          {mutation.isError && (
+            <Alert severity="error" sx={{ m: 2, mb: 0, flexShrink: 0 }}>
+              {mutation.error instanceof Error ? mutation.error.message : `Unable to ${isEdit ? 'update' : 'create'} the invoice.`}
+            </Alert>
+          )}
+          {/* Items beside the bill, as in the pharmacy POS: a long list scrolls and the total stays. */}
+          <Box
+            sx={{
+              display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) 280px', lg: 'minmax(0, 1fr) 340px' },
+              gridTemplateRows: { md: 'minmax(0, 1fr)' }, flex: { md: '1 1 480px' }, minHeight: { md: 0 },
+            }}
+          >
+            <Stack sx={{ minHeight: 0, minWidth: 0, borderRight: { md: '1px solid' }, borderRightColor: { md: 'divider' } }}>
+              <Box sx={{ ...invoiceBandSx, borderBottom: '1px solid', borderBottomColor: 'divider' }}>
+                <ItemSearch error={Boolean(noItems)} onPick={addItem} />
               </Box>
-              <Paper variant="outlined" sx={{ p: 2, textAlign: 'right' }}>
-                <Typography color="text.secondary" variant="body2">Subtotal (medicines): {money(subtotal)}</Typography>
-                <Typography color="text.secondary" variant="body2">Discount: {money(Number(discount) || 0)}</Typography>
-                <Typography fontWeight={700} sx={{ mt: 0.5 }}>Total: {money(total)}</Typography>
-              </Paper>
+              <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 2, py: 1 }}>
+                <InvoiceItemsTable
+                  lines={fields.fields.map((f, i) => ({ ...f, ...items[i], key: f.id }))}
+                  error={noItems}
+                  errorOf={(i) => ({ quantity: errors.items?.[i]?.quantity?.message, unitPrice: errors.items?.[i]?.unitPrice?.message })}
+                  priceProps={(i) => form.register(`items.${i}.unitPrice`, { valueAsNumber: true })}
+                  onQuantity={(i, q) => form.setValue(`items.${i}.quantity`, q, { shouldValidate: form.formState.isSubmitted })}
+                  onRemove={(i) => fields.remove(i)}
+                />
+              </Box>
+              {items.length > 0 && (
+                <Stack direction="row" justifyContent="space-between" sx={{ ...invoiceBandSx, borderTop: '1px solid', borderTopColor: 'divider' }}>
+                  <Typography fontSize={13} fontWeight={600} color="text.secondary">
+                    {items.length} {items.length === 1 ? 'item' : 'items'}
+                  </Typography>
+                  <Typography fontSize={13.5} fontWeight={700}>{money(subtotal)}</Typography>
+                </Stack>
+              )}
             </Stack>
-          </DialogContent>
-          <DialogActions sx={dialogActionsSx}>
-            <Button onClick={onClose} disabled={mutation.isPending} sx={dialogCancelBtnSx}>Cancel</Button>
-            <SubmitButton type="submit" loading={mutation.isPending}>
-              {isEdit ? 'Save changes' : 'Create invoice'}
-            </SubmitButton>
-          </DialogActions>
-        </Box>
-      </Dialog>
+
+            <Box sx={{ minHeight: 0, overflowY: { md: 'auto' }, borderTop: { xs: '1px solid', md: 'none' }, borderTopColor: { xs: 'divider' } }}>
+              <Box sx={{ p: 2 }}>
+                {isEdit ? (
+                  <TextField fullWidth label="Patient" value={personLabel(invoice!.patient)} disabled />
+                ) : (
+                  <PatientAutocomplete
+                    label="Patient"
+                    value={form.watch('patientId')}
+                    onChange={(id) => form.setValue('patientId', id, { shouldValidate: true })}
+                    error={Boolean(errors.patientId)}
+                    helperText={errors.patientId?.message}
+                  />
+                )}
+              </Box>
+              <Stack spacing={1} sx={{ ...invoiceBandSx, py: 2, borderTop: '1px solid', borderBottom: '1px solid', borderColor: 'divider' }}>
+                <Stack direction="row" justifyContent="space-between">
+                  <Typography fontSize={13.5} color="text.secondary">Subtotal</Typography>
+                  <Typography fontSize={13.5} fontWeight={600}>{money(subtotal)}</Typography>
+                </Stack>
+                <Stack direction="row" justifyContent="space-between" alignItems="center">
+                  <Typography fontSize={13.5} color="text.secondary">Discount</Typography>
+                  <TextField
+                    size="small" type="number" error={Boolean(errors.discount)} sx={{ width: 120, '& input': { textAlign: 'right' } }}
+                    slotProps={{ htmlInput: { min: 0, step: 'any', 'aria-label': 'Discount' } }} {...form.register('discount', { valueAsNumber: true })}
+                  />
+                </Stack>
+                {errors.discount && <Typography fontSize={12} color="error.main" textAlign="right">{errors.discount.message}</Typography>}
+                <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ pt: 0.5 }}>
+                  <Typography fontSize={15} fontWeight={700}>Total</Typography>
+                  <Typography fontSize={26} fontWeight={800} color="primary.main" sx={{ lineHeight: 1.2, fontVariantNumeric: 'tabular-nums' }}>{money(total)}</Typography>
+                </Stack>
+              </Stack>
+              <Box sx={{ p: 2 }}>
+                <TextField fullWidth label="Notes" {...form.register('notes')} />
+              </Box>
+            </Box>
+          </Box>
+        </DialogContent>
+        <DialogActions sx={dialogActionsSx}>
+          <Button onClick={onClose} disabled={mutation.isPending} sx={dialogCancelBtnSx}>Cancel</Button>
+          <SubmitButton type="submit" loading={mutation.isPending}>
+            {isEdit ? 'Save changes' : 'Create invoice'}
+          </SubmitButton>
+        </DialogActions>
+      </Box>
+    </Dialog>
   );
 }
 

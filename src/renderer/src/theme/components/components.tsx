@@ -15,7 +15,9 @@ import { MuiLinearProgress } from './linear-progress';
 import { MuiLink } from './link';
 import { MuiOutlinedInput } from './outlined-input';
 import { MuiPaper } from './paper';
-import { MuiPickersInputBase, MuiPickersOutlinedInput, MuiPickersTextField } from './pickers';
+import {
+  MuiDatePicker, MuiPickersInputBase, MuiPickersOutlinedInput, MuiPickersTextField, MuiTimePicker,
+} from './pickers';
 import { MuiStack } from './stack';
 import { MuiTab } from './tab';
 import { MuiTable } from './table';
@@ -35,6 +37,7 @@ export const components = {
   MuiCardHeader,
   MuiCheckbox,
   MuiChip,
+  MuiDatePicker,
   MuiDialog,
   MuiInputBase,
   MuiInputLabel,
@@ -54,4 +57,5 @@ export const components = {
   MuiTableCell,
   MuiTableHead,
   MuiTextField,
+  MuiTimePicker,
 } satisfies Components<Theme>;

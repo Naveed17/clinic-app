@@ -10,12 +10,6 @@ const toYmd = (d: Date): string => d.toLocaleDateString('en-CA');
 /** Midnight here, not in UTC: a day must not move with the time zone. */
 const fromYmd = (ymd: string): Date | null => (ymd ? new Date(`${ymd}T00:00:00`) : null);
 
-/** The corners and border of the other fields: the picker has its own. */
-const likeOthers = {
-  '& .MuiPickersOutlinedInput-root': { borderRadius: 1 },
-  '& .MuiPickersOutlinedInput-root:not(:hover):not(.Mui-focused):not(.Mui-error) .MuiPickersOutlinedInput-notchedOutline': { borderColor: 'divider' },
-};
-
 /** A day, typed or picked. `value` is "2026-12-24"; `onChange` gets '' while the date is not complete. */
 export function DateField({
   value, onChange, label, size, error, helperText, onBlur, inputRef, sx, disableFuture,
@@ -40,10 +34,8 @@ export function DateField({
           setTyping(whole ? null : d);
           onChange(whole ? toYmd(d) : '');
         }}
-        slots={{ openPickerIcon: CalendarMonthOutlinedIcon }}
         slotProps={{
-          openPickerIcon: { sx: { fontSize: 20 } },
-          textField: { size, helperText, onBlur, inputRef, sx: { ...likeOthers, ...(size !== 'small' && { '& .MuiPickersSectionList-root': { py: '13.5px' } }), ...sx }, ...(error === undefined ? {} : { error }) },
+          textField: { size, helperText, onBlur, inputRef, sx, ...(error === undefined ? {} : { error }) },
         }}
       />
     </LocalizationProvider>

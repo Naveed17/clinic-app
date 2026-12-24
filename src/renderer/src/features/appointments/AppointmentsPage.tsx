@@ -169,11 +169,11 @@ export function AppointmentDialog({ appointment, open, onClose, defaultDate, def
     tokenId: z.string().optional(),
     date: z.string().min(1, 'Select a date.'),
     time: z.string().min(1, 'Select a time.'),
-    duration: z.number().min(15).max(240),
+    duration: z.number({ error: 'Enter the minutes.' }).min(15, 'At least 15 minutes.').max(240, 'At most 240 minutes.'),
     reason: z.string(),
     notes: z.string(),
     recurring: z.boolean(),
-    recurrenceCount: z.number().min(2).max(52),
+    recurrenceCount: z.number({ error: 'Enter the weeks.' }).min(2, 'At least 2 weeks.').max(52, 'At most 52 weeks.'),
   });
   type FormValues = z.infer<typeof schema>;
   const form = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: empty });
@@ -327,12 +327,13 @@ export function AppointmentDialog({ appointment, open, onClose, defaultDate, def
   return (
     <Dialog fullWidth maxWidth="sm" open={open} onClose={onClose} PaperProps={dialogPaperProps} {...telInputDialogProps}>
       <FormDialogTitle
+        icon={<CalendarMonthOutlinedIcon />}
         title={appointment ? 'Update appointment' : 'Create appointment'}
         subtitle={appointment ? 'Edit schedule, doctor, and visit details.' : 'Book a new patient visit.'}
       />
       <Box component="form" onSubmit={form.handleSubmit((v) => { if (offlineReason) return; mutation.mutate(v); })} sx={dialogFormSx}>
         <DialogContent sx={dialogContentSx}>
-          <Stack spacing={2.25}>
+          <Stack spacing={2.5} sx={{ pt: 0.5 }}>
             {mutation.isError && (
               <Alert severity="error">
                 {(mutation.error as Error)?.message || 'Unable to save the appointment.'}
@@ -521,7 +522,11 @@ export function AppointmentDialog({ appointment, open, onClose, defaultDate, def
               </Box>
             </LocalizationProvider>
 
-            <TextField fullWidth label="Duration (minutes)" type="number" {...form.register('duration', { valueAsNumber: true })} />
+            <TextField
+              fullWidth label="Duration (minutes)" type="number"
+              error={Boolean(errors.duration)} helperText={errors.duration?.message}
+              {...form.register('duration', { valueAsNumber: true })}
+            />
             <Controller
               name="reason"
               control={form.control}
@@ -540,7 +545,7 @@ export function AppointmentDialog({ appointment, open, onClose, defaultDate, def
             <TextField fullWidth label="Notes" minRows={2} multiline {...form.register('notes')} />
 
             {!appointment && (
-              <Box>
+              <Box sx={{ px: 2, py: 1, borderRadius: 1, border: '1px solid', borderColor: 'divider', bgcolor: (t) => alpha(t.palette.primary.main, 0.05) }}>
                 <FormControlLabel
                   control={
                     <Switch
@@ -557,10 +562,11 @@ export function AppointmentDialog({ appointment, open, onClose, defaultDate, def
                     label="Number of weeks"
                     type="number"
                     size="small"
-                    sx={{ mt: 1.5 }}
+                    sx={{ mt: 1.5, mb: 1 }}
+                    error={Boolean(errors.recurrenceCount)}
                     {...form.register('recurrenceCount', { valueAsNumber: true })}
                     slotProps={{ htmlInput: { min: 2, max: 52 } }}
-                    helperText={`Will create ${form.watch('recurrenceCount')} appointments, one per week`}
+                    helperText={errors.recurrenceCount?.message ?? `Will create ${form.watch('recurrenceCount')} appointments, one per week`}
                   />
                 )}
               </Box>

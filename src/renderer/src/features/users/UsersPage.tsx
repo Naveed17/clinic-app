@@ -3,6 +3,8 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
+import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined';
+import PersonAddAlt1OutlinedIcon from '@mui/icons-material/PersonAddAlt1Outlined';
 import EmailOutlinedIcon from '@mui/icons-material/EmailOutlined';
 import { alpha, useTheme } from '@mui/material/styles';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -69,8 +71,8 @@ const roleColors: Record<string, 'primary' | 'secondary' | 'default' | 'warning'
 const doctorProfileSchema = z.object({
   specialization: z.string().trim(),
   qualification: z.string().trim(),
-  experienceYears: z.number().min(0).max(60),
-  consultationFee: z.number().min(0),
+  experienceYears: z.number().min(0, 'Cannot be less than 0.').max(60, 'At most 60 years.'),
+  consultationFee: z.number().min(0, 'Cannot be less than 0.'),
   phone: z.string().trim(),
   bio: z.string().trim(),
 });
@@ -192,12 +194,13 @@ function UserDialog({ user, open, onClose }: { user?: User; open: boolean; onClo
   return (
     <Dialog fullWidth maxWidth="sm" open={open} onClose={onClose} PaperProps={dialogPaperProps} {...telInputDialogProps}>
       <FormDialogTitle
+        icon={isEditing ? <ManageAccountsOutlinedIcon /> : <PersonAddAlt1OutlinedIcon />}
         title={isEditing ? 'Edit user' : 'Add user'}
         subtitle={isEditing ? 'Update account role and access.' : 'Create a new staff account.'}
       />
-      <Box component="form" onSubmit={form.handleSubmit((values) => mutation.mutate(values))} sx={dialogFormSx}>
+      <Box component="form" noValidate onSubmit={form.handleSubmit((values) => mutation.mutate(values))} sx={dialogFormSx}>
         <DialogContent sx={dialogContentSx}>
-          <Stack spacing={2.25} sx={{ pt: 0.5 }}>
+          <Stack spacing={2.5} sx={{ pt: 0.5 }}>
             {mutation.isError && <Alert severity="error">Unable to save the user. Please try again.</Alert>}
 
             <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
@@ -205,8 +208,8 @@ function UserDialog({ user, open, onClose }: { user?: User; open: boolean; onClo
               <TextField fullWidth label="Last name" error={Boolean(errors.lastName)} helperText={errors.lastName?.message} {...form.register('lastName')} />
             </Box>
             <TextField fullWidth label="Email" type="email" error={Boolean(errors.email)} helperText={errors.email?.message} {...form.register('email')} />
-            <TextField fullWidth label={isEditing ? 'New password (leave blank to keep current)' : 'Password'} type={showPw ? 'text' : 'password'} error={Boolean(errors.password)} helperText={errors.password?.message} {...form.register('password')}
-              slotProps={{ input: { endAdornment: <InputAdornment position="end"><IconButton size="small" onClick={() => setShowPw(v => !v)} edge="end">{showPw ? <VisibilityOutlinedIcon fontSize="small" /> : <VisibilityOffOutlinedIcon fontSize="small" />}</IconButton></InputAdornment> } }}
+            <TextField fullWidth label={isEditing ? 'New password (optional)' : 'Password'} type={showPw ? 'text' : 'password'} error={Boolean(errors.password)} helperText={errors.password?.message} {...form.register('password')}
+              slotProps={{ input: { endAdornment: <InputAdornment position="end"><IconButton size="small" aria-label={showPw ? 'Hide password' : 'Show password'} onClick={() => setShowPw(v => !v)} edge="end">{showPw ? <VisibilityOutlinedIcon fontSize="small" /> : <VisibilityOffOutlinedIcon fontSize="small" />}</IconButton></InputAdornment> } }}
             />
             <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
               <Controller
@@ -230,7 +233,7 @@ function UserDialog({ user, open, onClose }: { user?: User; open: boolean; onClo
                 control={form.control}
                 name="isActive"
                 render={({ field }) => (
-                  <FormControlLabel sx={{ mt: 1 }} control={<Switch checked={field.value} onChange={field.onChange} />} label="Active" />
+                  <FormControlLabel sx={{ height: 50, ml: 0 }} control={<Switch checked={field.value} onChange={field.onChange} />} label="Active" />
                 )}
               />
             </Box>
@@ -245,7 +248,7 @@ function UserDialog({ user, open, onClose }: { user?: User; open: boolean; onClo
             {isDoctor && (
               <>
                 <Divider />
-                <Typography variant="subtitle2" color="text.secondary">Doctor Profile</Typography>
+                <Typography fontSize={15} fontWeight={700}>Doctor Profile</Typography>
                 <Controller
                   control={form.control}
                   name="doctorProfile.specialization"
@@ -271,17 +274,23 @@ function UserDialog({ user, open, onClose }: { user?: User; open: boolean; onClo
                 />
                 <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
                   <TextField fullWidth label="Qualification (e.g. MBBS, MD)" {...form.register('doctorProfile.qualification')} />
-                  <TextField fullWidth label="Experience (years)" type="number" slotProps={{ htmlInput: { min: 0, max: 60 } }} {...form.register('doctorProfile.experienceYears', { valueAsNumber: true })} />
+                  <TextField
+                    fullWidth label="Experience (years)" type="number" error={Boolean(errors.doctorProfile?.experienceYears)} helperText={errors.doctorProfile?.experienceYears?.message}
+                    slotProps={{ htmlInput: { min: 0, max: 60 } }}
+                    {...form.register('doctorProfile.experienceYears', { setValueAs: (v) => (v === '' ? 0 : Number(v)) })}
+                  />
                 </Box>
                 <TextField
                   fullWidth
                   label="Consultation fee"
                   type="number"
+                  error={Boolean(errors.doctorProfile?.consultationFee)}
+                  helperText={errors.doctorProfile?.consultationFee?.message}
                   slotProps={{
                     htmlInput: { min: 0, step: 'any' },
                     input: { startAdornment: <InputAdornment position="start">Rs.</InputAdornment> },
                   }}
-                  {...form.register('doctorProfile.consultationFee', { valueAsNumber: true })}
+                  {...form.register('doctorProfile.consultationFee', { setValueAs: (v) => (v === '' ? 0 : Number(v)) })}
                 />
                 <Controller
                   control={form.control}

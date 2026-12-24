@@ -86,7 +86,7 @@ export function ProductSearch({
 }
 
 /** Less, the number itself, more. */
-function Stepper({
+export function Stepper({
   value, label, disabled, error, onChange,
 }: { value: string; label: string; disabled?: boolean; error?: boolean; onChange: (v: string) => void }): React.JSX.Element {
   const n = num(value) || 0;

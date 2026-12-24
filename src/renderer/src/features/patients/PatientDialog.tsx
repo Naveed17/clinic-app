@@ -1,8 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
-  Alert, Box, Button, Dialog, DialogActions, DialogContent,
+  Alert, Box, Button, Dialog, DialogActions, DialogContent, Divider,
   MenuItem, Stack, TextField, Typography,
 } from '@mui/material';
+import PersonAddAlt1OutlinedIcon from '@mui/icons-material/PersonAddAlt1Outlined';
+import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
 import {
   FormDialogTitle, SubmitButton, dialogActionsSx, dialogCancelBtnSx, dialogContentSx,
   dialogFormSx, dialogPaperProps, telInputDialogProps,
@@ -43,7 +45,7 @@ const patientSchema = z.object({
 export type PatientFormValues = z.infer<typeof patientSchema>;
 
 const emptyFormValues: PatientFormValues = {
-  firstName: '', lastName: '', weight: '', ageValue: '', ageUnit: 'years', gender: '', phone: '',
+  firstName: '', lastName: '', weight: '', ageValue: '', ageUnit: 'years', gender: 'Male', phone: '',
   email: '', address: '', emergencyContactName: '', emergencyContactPhone: '',
   bloodGroup: '', allergies: '', chronicConditions: '', notes: '',
 };
@@ -137,6 +139,7 @@ export function PatientDialog({
     },
     onSuccess: async (savedPatient) => {
       await queryClient.invalidateQueries({ queryKey: ['patients'] });
+      if (patient) await queryClient.invalidateQueries({ queryKey: ['patient', patient.id] });
       await queryClient.invalidateQueries({ queryKey: ['token-patients'] });
       await queryClient.invalidateQueries({ queryKey: ['invoice-patients'] });
       await queryClient.invalidateQueries({ queryKey: ['patient-distinct-addresses'] });
@@ -180,6 +183,7 @@ export function PatientDialog({
       {...telInputDialogProps}
     >
       <FormDialogTitle
+        icon={isEditing ? <PersonOutlinedIcon /> : <PersonAddAlt1OutlinedIcon />}
         title={isEditing ? 'Edit patient' : 'Add patient'}
         subtitle={isEditing ? 'Update patient details and medical info.' : 'Register a new patient in the clinic.'}
       />
@@ -198,7 +202,7 @@ export function PatientDialog({
         sx={dialogFormSx}
       >
         <DialogContent sx={dialogContentSx}>
-          <Stack spacing={2.25} sx={{ pt: 0.5 }}>
+          <Stack spacing={2.5} sx={{ pt: 0.5 }}>
             {mutation.isError && <Alert severity="error">Unable to save the patient. Please try again.</Alert>}
             <Controller
               name="gender"
@@ -278,7 +282,8 @@ export function PatientDialog({
                 />
               )}
             />
-            <Typography color="text.secondary" variant="subtitle2">Emergency contact</Typography>
+            <Divider />
+            <Typography fontSize={15} fontWeight={700}>Emergency contact</Typography>
             <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
               <TextField fullWidth label="Name" {...form.register('emergencyContactName')} />
               <Controller
@@ -295,7 +300,8 @@ export function PatientDialog({
               />
             </Box>
 
-            <Typography color="text.secondary" variant="subtitle2">Medical Information</Typography>
+            <Divider />
+            <Typography fontSize={15} fontWeight={700}>Medical Information</Typography>
             <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 1fr' } }}>
               <TextField select fullWidth label="Blood Group" {...form.register('bloodGroup')} SelectProps={{ MenuProps: selectMenuProps }}>
                 <MenuItem value="">— Unknown —</MenuItem>

@@ -7,6 +7,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { doctorsService } from '@/services/doctors.service';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { alpha, type Theme } from '@mui/material/styles';
+import { chipSx, softCardSx } from '@/components/TableUI';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -19,6 +21,14 @@ interface SlotState {
 
 const emptySlots = (): SlotState[] =>
   DAYS.map((_, i) => ({ dayOfWeek: i, startTime: '09:00', endTime: '17:00', isActive: false }));
+
+/** What is wrong with the hours of a working day. */
+function hoursError(s: SlotState): { start?: string; end?: string } {
+  if (!s.isActive) return {};
+  if (!s.startTime) return { start: 'Enter a time.' };
+  if (!s.endTime) return { end: 'Enter a time.' };
+  return s.endTime <= s.startTime ? { end: 'Must be after the start.' } : {};
+}
 
 export function DoctorSchedulePage(): React.JSX.Element {
   const qc = useQueryClient();
@@ -89,15 +99,15 @@ export function DoctorSchedulePage(): React.JSX.Element {
   const doctorList = (doctors.data ?? []) as { id: string; firstName: string; lastName: string; isActive: boolean }[];
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
       <Box>
-        <Typography variant="h5" fontWeight={700}>Doctor Schedule</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+        <Typography variant="h4" fontWeight={900} sx={{ letterSpacing: '-0.02em' }}>Doctor Schedule</Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
           Set weekly availability for each doctor. Appointments and tokens are blocked outside these hours.
         </Typography>
       </Box>
 
-      <Paper sx={{ p: 3 }}>
+      <Paper elevation={0} sx={{ ...softCardSx, p: 2.5 }}>
         <Stack direction="row" alignItems="center" gap={3} flexWrap="wrap">
           <FormControl sx={{ minWidth: 280 }}>
             <InputLabel>Select Doctor</InputLabel>
@@ -110,7 +120,6 @@ export function DoctorSchedulePage(): React.JSX.Element {
                 setSlots(emptySlots());
                 setSearchParams(id ? { doctorId: id } : {});
               }}
-              sx={{ borderRadius: 1 }}
             >
               {doctorList.map((d) => (
                 <MenuItem key={d.id} value={d.id}>{d.firstName} {d.lastName}</MenuItem>
@@ -140,7 +149,7 @@ export function DoctorSchedulePage(): React.JSX.Element {
       {doctorId && (
         <>
           {scheduleQuery.isLoading ? (
-            <Paper sx={{ p: 3 }}>
+            <Paper elevation={0} sx={{ ...softCardSx, p: 2.5 }}>
               <Stack spacing={1.5}>
                 {Array.from({ length: 7 }, (_, i) => (
                   <Skeleton key={i} variant="rounded" height={56} sx={{ borderRadius: 2 }} />
@@ -148,43 +157,56 @@ export function DoctorSchedulePage(): React.JSX.Element {
               </Stack>
             </Paper>
           ) : (
-            <Paper sx={{ p: 3 }}>
-              <Stack spacing={1.5}>
-                {slots.map((slot) => (
+            <Paper elevation={0} sx={{ ...softCardSx, overflow: 'hidden' }}>
+              {slots.map((slot) => {
+                const wrong = hoursError(slot);
+                return (
                   <Box
                     key={slot.dayOfWeek}
                     sx={{
                       display: 'grid',
-                      gridTemplateColumns: '130px 1fr 1fr 80px',
-                      alignItems: 'center',
+                      gridTemplateColumns: { xs: '1fr 1fr', md: '170px 1fr 1fr 80px' },
+                      alignItems: 'start',
                       gap: 2,
-                      py: 1.25,
-                      px: 2,
-                      borderRadius: 2,
-                      bgcolor: slot.isActive ? 'action.hover' : 'transparent',
-                      opacity: slot.isActive ? 1 : 0.5,
-                      transition: 'all 0.15s',
+                      py: 1.75,
+                      px: 2.5,
+                      borderBottom: '1px solid',
+                      borderBottomColor: 'divider',
+                      bgcolor: (t: Theme) => (slot.isActive ? alpha(t.palette.primary.main, 0.05) : 'transparent'),
+                      transition: 'background-color 0.15s',
                     }}
                   >
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                      <Switch
-                        size="small"
-                        checked={slot.isActive}
-                        onChange={(e) => updateSlot(slot.dayOfWeek, { isActive: e.target.checked })}
-                        color="primary"
-                      />
-                      <Typography fontSize={13.5} fontWeight={slot.isActive ? 700 : 400}>
-                        {DAYS[slot.dayOfWeek]}
-                      </Typography>
-                    </Box>
+                    <FormControlLabel
+                      sx={{ height: 40, ml: 0, mr: 0, gap: 1 }}
+                      control={
+                        <Switch
+                          size="small"
+                          checked={slot.isActive}
+                          // A day off is saved with its hours too, so wrong ones do not stay behind.
+                          onChange={(e) => updateSlot(slot.dayOfWeek, {
+                            isActive: e.target.checked,
+                            ...(wrong.start || wrong.end ? { startTime: '09:00', endTime: '17:00' } : {}),
+                          })}
+                          color="primary"
+                        />
+                      }
+                      label={
+                        <Typography fontSize={14} fontWeight={slot.isActive ? 700 : 500} color={slot.isActive ? 'text.primary' : 'text.secondary'}>
+                          {DAYS[slot.dayOfWeek]}
+                        </Typography>
+                      }
+                    />
                     <TextField
                       label="Start"
                       type="time"
                       size="small"
                       value={slot.startTime}
                       disabled={!slot.isActive}
+                      error={Boolean(wrong.start)}
+                      helperText={wrong.start}
                       onChange={(e) => updateSlot(slot.dayOfWeek, { startTime: e.target.value })}
                       slotProps={{ inputLabel: { shrink: true } }}
+                      sx={{ order: { xs: 1, md: 0 } }}
                     />
                     <TextField
                       label="End"
@@ -192,30 +214,32 @@ export function DoctorSchedulePage(): React.JSX.Element {
                       size="small"
                       value={slot.endTime}
                       disabled={!slot.isActive}
+                      error={Boolean(wrong.end)}
+                      helperText={wrong.end}
                       onChange={(e) => updateSlot(slot.dayOfWeek, { endTime: e.target.value })}
                       slotProps={{ inputLabel: { shrink: true } }}
+                      sx={{ order: { xs: 1, md: 0 } }}
                     />
-                    {slot.isActive ? (
-                      <Chip label="Active" color="success" size="small" sx={{ fontWeight: 700, fontSize: 11 }} />
-                    ) : (
-                      <Chip label="Off" size="small" sx={{ fontWeight: 600, fontSize: 11 }} />
-                    )}
+                    <Box sx={{ height: 40, display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
+                      <Chip size="small" label={slot.isActive ? 'Active' : 'Off'} color={slot.isActive ? 'success' : 'default'} sx={chipSx} />
+                    </Box>
                   </Box>
-                ))}
-              </Stack>
+                );
+              })}
 
-              <Box sx={{ mt: 3, display: 'flex', alignItems: 'center', gap: 2 }}>
+              <Box sx={{ px: 2.5, py: 2, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
                 <Button
                   variant="contained"
                   startIcon={<SaveOutlinedIcon />}
                   loading={saveMutation.isPending}
+                  disabled={slots.some((s) => Object.keys(hoursError(s)).length > 0)}
                   onClick={() => saveMutation.mutate()}
-                  sx={{ borderRadius: 2 }}
+                  sx={{ borderRadius: 2, fontWeight: 700 }}
                 >
                   Save schedule
                 </Button>
                 {saveMutation.isError && (
-                  <Alert severity="error" sx={{ py: 0.5, px: 2, borderRadius: 2 }}>
+                  <Alert severity="error" sx={{ py: 0.5, px: 2 }}>
                     {(saveMutation.error as Error)?.message || 'Failed to save.'}
                   </Alert>
                 )}

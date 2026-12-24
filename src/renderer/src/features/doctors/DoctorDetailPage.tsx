@@ -31,7 +31,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { StatCardsSkeleton } from '@/components/LoadingUI';
 import { DoctorAvatar } from '@/components/DoctorAvatar';
 import type { Doctor } from '@/types/doctor';
-import { DoctorEditDialog } from './DoctorEditDialog';
+import { DoctorDialog } from './DoctorDialog';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DAY_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -720,7 +720,7 @@ export function DoctorDetailPage(): React.JSX.Element {
         </Box>
       </Stack>
 
-      <DoctorEditDialog open={editOpen} doctorId={id!} onClose={() => setEditOpen(false)} />
+      <DoctorDialog open={editOpen} doctor={doctor} onClose={() => setEditOpen(false)} />
     </>
   );
 }
