@@ -61,9 +61,14 @@ export function PatientAutocomplete({
 
   const targetPatientId = typeof value === 'string' ? value : value?.id;
 
+  // The lookup adds the chosen patient to its results. Skip that while searching for someone else,
+  // or they sit on top of the matches and get picked by mistake.
+  const includeId =
+    debouncedQuery.trim() && selectedPatientObj?.id === targetPatientId ? undefined : targetPatientId;
+
   const { data: patients = [], isLoading, isFetching } = useQuery<TokenPerson[]>({
-    queryKey: ['token-patients', debouncedQuery, targetPatientId],
-    queryFn: () => window.clinic.tokens.patients(debouncedQuery, targetPatientId),
+    queryKey: ['token-patients', debouncedQuery, includeId],
+    queryFn: () => window.clinic.tokens.patients(debouncedQuery, includeId),
     staleTime: debouncedQuery ? 15_000 : 60_000,
   });
 
@@ -105,7 +110,7 @@ export function PatientAutocomplete({
     const list = patients.slice(0, 50);
 
     const withRecent =
-      recentlyCreated && !list.some((p) => p.id === recentlyCreated.id)
+      recentlyCreated && !query.trim() && !list.some((p) => p.id === recentlyCreated.id)
         ? [recentlyCreated, ...list]
         : list;
 
@@ -113,7 +118,7 @@ export function PatientAutocomplete({
       return [addNewOption, ...withRecent];
     }
     return withRecent;
-  }, [patients, allowAddNew, addNewOption, recentlyCreated]);
+  }, [patients, allowAddNew, addNewOption, recentlyCreated, query]);
 
   const handleOpenAdd = (nameHint?: string) => {
     const raw = (nameHint ?? query).trim();
