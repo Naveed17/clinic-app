@@ -1,12 +1,13 @@
 import { getPrisma } from '../database/client';
 import { formatMedicineDisplayName } from '../../shared/medicineCatalog';
-import { productBaseUnit, roundMoney, type ReportDay, type SalesReport } from '../../shared/pharmacy';
+import { productBaseUnit, roundMoney, type ReportDay, type SalesReport, type TaxReport } from '../../shared/pharmacy';
 import { formatDatePK, localDayBoundsFromDateStr } from '../utils/date';
+import { isTaxLine } from './tax.service';
 
 const isYmd = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 const emptyDay = (date: string): ReportDay => ({
-  date, bills: 0, sales: 0, returns: 0, net: 0, cost: 0, profit: 0, services: 0, losses: 0,
+  date, bills: 0, sales: 0, returns: 0, net: 0, cost: 0, profit: 0, services: 0, tax: 0, losses: 0,
 });
 
 /** Adds in whole paisas at the end only: thousands of small amounts must not drift. */
@@ -21,7 +22,69 @@ function closeDay(d: ReportDay): ReportDay {
     cost,
     profit: roundMoney(net - cost),
     services: roundMoney(d.services),
+    tax: roundMoney(d.tax),
     losses: roundMoney(d.losses),
+  };
+}
+
+function boundsOf(range: { from: string; to: string }): { start: Date; end: Date } {
+  if (!isYmd(range?.from) || !isYmd(range?.to) || range.from > range.to) throw new Error('Choose the dates.');
+  const start = localDayBoundsFromDateStr(range.from).dayStart;
+  const end = localDayBoundsFromDateStr(range.to).dayEnd;
+  if (end.getTime() - start.getTime() > 367 * 86_400_000) throw new Error('Choose at most one year.');
+  return { start, end };
+}
+
+/** The sales tax of a period, bill by bill: collected on the day of the bill, given back on the day of the return. */
+export async function taxReport(range: { from: string; to: string }): Promise<TaxReport> {
+  const { start, end } = boundsOf(range);
+  const db = getPrisma();
+  // The tax is the last line of its bill, a few milliseconds after the items.
+  const from = new Date(start.getTime() - 60_000);
+  const lines = await db.pharmacySaleLine.findMany({ where: { createdAt: { gte: from, lte: end } }, orderBy: { createdAt: 'desc' } });
+  /** A bill, or one return: the lines of a return share their time. */
+  const keyOf = (l: (typeof lines)[number]): string => (l.kind === 'RETURN' ? `${l.saleId} ${l.createdAt.getTime()}` : l.saleId);
+  const items = new Map<string, number>();
+  for (const l of lines) {
+    if (!isTaxLine(l)) items.set(keyOf(l), (items.get(keyOf(l)) ?? 0) + Number(l.lineTotal) - Number(l.discount));
+  }
+  // The exact tax is the price of its line; the line total is what brought the bill to whole rupees.
+  const taxes = lines.filter((l) => isTaxLine(l) && l.createdAt >= start && Number(l.unitPrice) > 0);
+
+  const ids = [...new Set(taxes.map((l) => l.saleId))];
+  const bills = new Map<string, { invoiceNumber: string; patientName: string }>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const found = await db.invoice.findMany({
+      where: { id: { in: ids.slice(i, i + 500) } },
+      select: { id: true, invoiceNumber: true, patient: { select: { firstName: true, lastName: true } } },
+    });
+    for (const b of found) {
+      bills.set(b.id, { invoiceNumber: b.invoiceNumber, patientName: [b.patient.firstName, b.patient.lastName].filter(Boolean).join(' ') });
+    }
+  }
+
+  const rows = taxes.map((l): TaxReport['rows'][number] => {
+    const returned = l.kind === 'RETURN';
+    const sign = returned ? -1 : 1;
+    const rate = l.name.match(/([\d.]+)%/)?.[1];
+    return {
+      id: l.id,
+      at: l.createdAt.toISOString(),
+      returned,
+      invoiceNumber: bills.get(l.saleId)?.invoiceNumber ?? '',
+      patientName: bills.get(l.saleId)?.patientName ?? '',
+      net: sign * roundMoney(items.get(keyOf(l)) ?? 0),
+      rate: rate === undefined ? null : Number(rate),
+      tax: sign * roundMoney(Number(l.unitPrice)),
+    };
+  });
+  const sum = (of: typeof rows, key: 'net' | 'tax'): number => roundMoney(of.reduce((all, r) => all + r[key], 0));
+  return {
+    collected: sum(rows.filter((r) => !r.returned), 'tax'),
+    givenBack: Math.abs(sum(rows.filter((r) => r.returned), 'tax')),
+    due: sum(rows, 'tax'),
+    net: sum(rows, 'net'),
+    rows,
   };
 }
 
@@ -30,10 +93,7 @@ function closeDay(d: ReportDay): ReportDay {
  * came back. Service and lab money is kept apart: it has no stock and no cost.
  */
 export async function salesReport(range: { from: string; to: string }): Promise<SalesReport> {
-  if (!isYmd(range?.from) || !isYmd(range?.to) || range.from > range.to) throw new Error('Choose the dates.');
-  const start = localDayBoundsFromDateStr(range.from).dayStart;
-  const end = localDayBoundsFromDateStr(range.to).dayEnd;
-  if (end.getTime() - start.getTime() > 367 * 86_400_000) throw new Error('Choose at most one year.');
+  const { start, end } = boundsOf(range);
   const db = getPrisma();
   const within = { gte: start, lte: end };
 
@@ -80,8 +140,12 @@ export async function salesReport(range: { from: string; to: string }): Promise<
         saleId: l.saleId, at: l.createdAt.toISOString(), invoiceNumber: '', patientName: '', items: '', reason: l.reason ?? '', by: l.createdByName, amount: 0,
       };
       r.amount = roundMoney(r.amount + amount);
-      r.items = [r.items, `${l.name} × ${l.baseQuantity}`].filter(Boolean).join(', ');
+      if (!isTaxLine(l)) r.items = [r.items, `${l.name} × ${l.baseQuantity}`].filter(Boolean).join(', ');
       returns.set(key, r);
+    }
+    if (isTaxLine(l)) {
+      day.tax += sign * Number(l.unitPrice);
+      continue;
     }
     if (l.lineType === 'SERVICE') {
       day.services += sign * amount;
@@ -123,7 +187,7 @@ export async function salesReport(range: { from: string; to: string }): Promise<
   return {
     totals: {
       bills: sum('bills'), sales: sum('sales'), returns: sum('returns'), net: sum('net'), cost: sum('cost'),
-      profit: sum('profit'), services: sum('services'), losses: sum('losses'), noCost,
+      profit: sum('profit'), services: sum('services'), tax: sum('tax'), losses: sum('losses'), noCost,
     },
     days: closed,
     medicines: [...medicines.values()]

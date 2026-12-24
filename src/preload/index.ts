@@ -752,7 +752,7 @@ const api = {
     pdf: (base64: string, options?: { printDialog?: boolean; paper?: 'pos80' | 'A4' }) =>
       ipc<{ ok: boolean; error?: string }>('print:pdf', base64, options),
     /** HTML receipt — Chromium print dialog with live preview. */
-    html: (html: string, options?: { printDialog?: boolean; paper?: 'pos80' | 'A4' }) =>
+    html: (html: string, options?: { printDialog?: boolean; paper?: 'pos80' | 'A4'; needPrinter?: boolean }) =>
       ipc<{ ok: boolean; error?: string }>('print:html', html, options),
     /** Offscreen HTML → PNG base64 (prescription list thumbnails). */
     captureHtml: (html: string, options?: { width?: number; height?: number }) =>

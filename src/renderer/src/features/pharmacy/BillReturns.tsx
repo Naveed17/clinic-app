@@ -1,18 +1,21 @@
 import { useState } from 'react';
 import {
   Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, FormControlLabel, MenuItem, Paper, Stack, TableBody,
-  TableCell, TableHead, TableRow, TextField, Typography,
+  TableCell, TableHead, TableRow, Typography,
 } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { z } from 'zod';
 import {
-  FormDialogTitle, SubmitButton, dialogActionsSx, dialogCancelBtnSx, dialogContentSx, dialogPaperProps,
+  FormDialogTitle, SubmitButton, dialogActionsSx, dialogCancelBtnSx, dialogContentSx, dialogFormSx, dialogPaperProps,
 } from '@/components/DialogUI';
 import { TableRowsSkeleton } from '@/components/LoadingUI';
 import { softCardSx, tableSx } from '@/components/TableUI';
-import { PAYMENT_METHODS, returnShare, roundMoney, type BillDetail } from '@shared/pharmacy';
+import { PAYMENT_METHODS, returnShare, returnTax, roundMoney, type BillDetail } from '@shared/pharmacy';
 import { money, num, pharmacyCall, usePharmacyQuery } from './pharmacyApi';
 import { NumberField } from './PharmacyFields';
+import { FormText } from './FormFields';
 import { CardTable, Figure, MedicineCell } from './PharmacyTable';
+import { isCount, onSubmit, requiredText, useZodForm } from './zodForm';
 
 /** Everything that shows a bill, its money or the stock it moved. */
 const AFTER_RETURN = ['pharmacy', 'medicines', 'invoices', 'invoice', 'invoice-payments', 'patient-ledger', 'tokens'];
@@ -23,15 +26,34 @@ export function ReturnDialog({
   const qc = useQueryClient();
   const { data: bill, error } = usePharmacyQuery('bills.get', { id: invoice.id });
   const [returnId] = useState(() => crypto.randomUUID());
-  const [quantities, setQuantities] = useState<Record<string, string>>({});
-  const [damaged, setDamaged] = useState<Record<string, boolean>>({});
-  const [reason, setReason] = useState('');
-  const [method, setMethod] = useState('CASH');
+  const schema = z.object({
+    /** By line of the bill. */
+    quantities: z.record(z.string(), z.string()),
+    damaged: z.record(z.string(), z.boolean()),
+    reason: requiredText('Write the reason.'),
+    method: z.string(),
+  }).superRefine((v, ctx) => {
+    const open = (bill?.lines ?? []).filter((l) => l.returned < l.sold);
+    const none = open.every((l) => num(v.quantities[l.id] ?? '') === 0);
+    for (const [i, l] of open.entries()) {
+      const quantity = num(v.quantities[l.id] ?? '');
+      const left = l.sold - l.returned;
+      const message = none
+        ? i === 0 && 'Enter a quantity.'
+        : quantity !== 0 && !(isCount(quantity) && quantity <= left) && `Enter 1 to ${left}.`;
+      if (message) ctx.addIssue({ code: 'custom', path: ['quantities', l.id], message });
+    }
+  });
+  const form = useZodForm<z.infer<typeof schema>>(schema, { quantities: {}, damaged: {}, reason: '', method: 'CASH' });
+  const { quantities, damaged, reason, method } = form.watch();
+  const { errors } = form.formState;
 
   const lines = (bill?.lines ?? []).map((l) => ({ ...l, left: l.sold - l.returned, quantity: num(quantities[l.id] ?? '') }));
   const chosen = lines.filter((l) => l.quantity !== 0);
   const invalid = chosen.some((l) => !(Number.isInteger(l.quantity) && l.quantity > 0 && l.quantity <= l.left));
-  const refund = invalid ? 0 : roundMoney(chosen.reduce((sum, l) => sum + returnShare(l, l.quantity).net, 0));
+  const items = invalid ? 0 : roundMoney(chosen.reduce((sum, l) => sum + returnShare(l, l.quantity).net, 0));
+  const { tax, paid } = bill ? returnTax(bill.tax, items) : { tax: 0, paid: 0 };
+  const refund = roundMoney(items + paid);
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -52,68 +74,73 @@ export function ReturnDialog({
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md" PaperProps={dialogPaperProps}>
       <FormDialogTitle title={`Return — ${invoice.invoiceNumber}`} subtitle="Enter what the patient brought back, in single units." />
-      <DialogContent sx={dialogContentSx}>
-        {(error ?? mutation.error) && <Alert severity="error" sx={{ mb: 2 }}>{(error ?? mutation.error)?.message}</Alert>}
-        <CardTable>
-          <TableHead sx={tableSx.head}>
-            <TableRow>
-              <TableCell>Item</TableCell>
-              <TableCell>Sold</TableCell>
-              <TableCell align="right">Paid</TableCell>
-              <TableCell>Return</TableCell>
-              <TableCell>Condition</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {!bill && !error && <TableRowsSkeleton cols={5} rows={3} />}
-            {lines.map((l) => (
-              <TableRow key={l.id} sx={tableSx.row}>
-                <TableCell>
-                  <MedicineCell wrap name={l.name} sub={l.batchNumber && `Batch ${l.batchNumber}`} />
-                </TableCell>
-                <TableCell>
-                  {l.sold} {l.unit}
-                  {l.returned > 0 && <Typography fontSize={11.5} color="warning.main">{l.returned} already returned</Typography>}
-                </TableCell>
-                <TableCell align="right"><Figure value={money(l.lineTotal - l.discount)} /></TableCell>
-                <TableCell sx={{ width: 150 }}>
-                  <NumberField
-                    value={quantities[l.id] ?? ''}
-                    disabled={l.left === 0}
-                    error={l.quantity > l.left}
-                    helperText={l.left > 0 ? `Up to ${l.left}` : 'All returned'}
-                    slotProps={{ htmlInput: { min: 0, step: 1, 'aria-label': `Return ${l.name}` } }}
-                    onChange={(e) => setQuantities({ ...quantities, [l.id]: e.target.value })}
-                  />
-                </TableCell>
-                <TableCell>
-                  {l.type === 'MEDICINE' && l.left > 0 && (
-                    <FormControlLabel
-                      label={<Typography fontSize={13}>Damaged, do not sell again</Typography>}
-                      control={
-                        <Checkbox size="small" checked={damaged[l.id] ?? false} onChange={(e) => setDamaged({ ...damaged, [l.id]: e.target.checked })} />
-                      }
-                    />
-                  )}
-                </TableCell>
+      <Box component="form" noValidate onSubmit={onSubmit(form, () => mutation.mutate())} sx={dialogFormSx}>
+        <DialogContent sx={dialogContentSx}>
+          {(error ?? mutation.error) && <Alert severity="error" sx={{ mb: 2 }}>{(error ?? mutation.error)?.message}</Alert>}
+          <CardTable>
+            <TableHead sx={tableSx.head}>
+              <TableRow>
+                <TableCell>Item</TableCell>
+                <TableCell>Sold</TableCell>
+                <TableCell align="right">Paid</TableCell>
+                <TableCell>Return</TableCell>
+                <TableCell>Condition</TableCell>
               </TableRow>
-            ))}
-          </TableBody>
-        </CardTable>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }} sx={{ mt: 2.5 }}>
-          <TextField label="Reason" required value={reason} onChange={(e) => setReason(e.target.value)} sx={{ flex: 1 }} />
-          <TextField select label="Money given back by" value={method} onChange={(e) => setMethod(e.target.value)} sx={{ minWidth: 190 }}>
-            {PAYMENT_METHODS.map((m) => <MenuItem key={m.value} value={m.value}>{m.label}</MenuItem>)}
-          </TextField>
-          <Typography fontWeight={800}>Give back: {money(refund)}</Typography>
-        </Stack>
-      </DialogContent>
-      <DialogActions sx={dialogActionsSx}>
-        <Button onClick={onClose} disabled={mutation.isPending} sx={dialogCancelBtnSx}>Cancel</Button>
-        <SubmitButton loading={mutation.isPending} disabled={invalid || chosen.length === 0 || !reason.trim()} onClick={() => mutation.mutate()}>
-          Save return
-        </SubmitButton>
-      </DialogActions>
+            </TableHead>
+            <TableBody>
+              {!bill && !error && <TableRowsSkeleton cols={5} rows={3} />}
+              {lines.map((l) => (
+                <TableRow key={l.id} sx={tableSx.row}>
+                  <TableCell>
+                    <MedicineCell wrap name={l.name} sub={l.batchNumber && `Batch ${l.batchNumber}`} />
+                  </TableCell>
+                  <TableCell>
+                    {l.sold} {l.unit}
+                    {l.returned > 0 && <Typography fontSize={11.5} color="warning.main">{l.returned} already returned</Typography>}
+                  </TableCell>
+                  <TableCell align="right"><Figure value={money(l.lineTotal - l.discount)} /></TableCell>
+                  <TableCell sx={{ width: 150 }}>
+                    <NumberField
+                      value={quantities[l.id] ?? ''}
+                      disabled={l.left === 0}
+                      error={Boolean(errors.quantities?.[l.id])}
+                      helperText={errors.quantities?.[l.id]?.message ?? (l.left > 0 ? `Up to ${l.left}` : 'All returned')}
+                      slotProps={{ htmlInput: { min: 0, step: 1, 'aria-label': `Return ${l.name}` } }}
+                      onChange={(e) => form.setValue('quantities', { ...quantities, [l.id]: e.target.value })}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    {l.type === 'MEDICINE' && l.left > 0 && (
+                      <FormControlLabel
+                        label={<Typography fontSize={13}>Damaged, do not sell again</Typography>}
+                        control={
+                          <Checkbox size="small" checked={damaged[l.id] ?? false} onChange={(e) => form.setValue('damaged', { ...damaged, [l.id]: e.target.checked })} />
+                        }
+                      />
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </CardTable>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'flex-start' }} sx={{ mt: 2.5 }}>
+            <FormText control={form.control} name="reason" label="Reason" required sx={{ flex: 1 }} />
+            <FormText control={form.control} name="method" select label="Money given back by" sx={{ minWidth: 190 }}>
+              {PAYMENT_METHODS.map((m) => <MenuItem key={m.value} value={m.value}>{m.label}</MenuItem>)}
+            </FormText>
+            <Box>
+              <Typography fontWeight={800}>Give back: {money(refund)}</Typography>
+              {tax > 0 && <Typography fontSize={12} color="text.secondary">With {money(tax)} tax</Typography>}
+            </Box>
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={dialogActionsSx}>
+          <Button onClick={onClose} disabled={mutation.isPending} sx={dialogCancelBtnSx}>Cancel</Button>
+          <SubmitButton loading={mutation.isPending} disabled={!bill} type="submit">
+            Save return
+          </SubmitButton>
+        </DialogActions>
+      </Box>
     </Dialog>
   );
 }

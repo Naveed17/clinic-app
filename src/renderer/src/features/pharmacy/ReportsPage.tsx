@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Alert, Box, Button, Chip, Paper, Stack, Tab, TableBody, TableCell, TableHead, TableRow, Tabs, ToggleButton, ToggleButtonGroup, Typography,
+  Alert, Box, Button, Paper, Stack, Tab, TableBody, TableCell, TableHead, TableRow, Tabs, ToggleButton, ToggleButtonGroup, Typography,
 } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import AssignmentReturnOutlinedIcon from '@mui/icons-material/AssignmentReturnOutlined';
@@ -8,37 +8,20 @@ import BiotechOutlinedIcon from '@mui/icons-material/BiotechOutlined';
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
 import PointOfSaleOutlinedIcon from '@mui/icons-material/PointOfSaleOutlined';
 import TrendingUpOutlinedIcon from '@mui/icons-material/TrendingUpOutlined';
-import { LocalizationProvider } from '@mui/x-date-pickers';
-import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
-import { DateRangePickerField } from '@/components/DateRangePickerField';
 import { TableRowsSkeleton } from '@/components/LoadingUI';
 import { TablePager, softCardSx, tableSx } from '@/components/TableUI';
 import { PAYMENT_METHODS, roundMoney, type ReportDay, type SalesReport } from '@shared/pharmacy';
 import { ColorTile } from './ColorTile';
-import { billCount, formatDay, money, saveCsv, todayYmd, usePharmacyQuery } from './pharmacyApi';
+import { billCount, formatDay, money, saveCsv, thisMonth, usePharmacyQuery } from './pharmacyApi';
+import { PeriodPicker } from './PeriodPicker';
 import { CardTable, EmptyRow, Figure, IconText, MedicineCell } from './PharmacyTable';
 import { SalesBars } from './SalesBars';
 import { SalesDonut } from './SalesDonut';
+import { TaxReport } from './TaxReport';
 
 const PER_PAGE = 25;
 /** Days of the small bars in a coloured card. */
 const TILE_DAYS = 6;
-
-function ymd(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-/** The periods asked for most, up to today. */
-function periods(): Array<{ label: string; from: string; to: string }> {
-  const now = new Date();
-  const [y, m, d] = [now.getFullYear(), now.getMonth(), now.getDate()];
-  const to = todayYmd();
-  return [
-    { label: 'Today', from: to, to },
-    { label: 'Last 7 days', from: ymd(new Date(y, m, d - 6)), to },
-    { label: 'This month', from: ymd(new Date(y, m, 1)), to },
-    { label: 'Last month', from: ymd(new Date(y, m - 1, 1)), to: ymd(new Date(y, m, 0)) },
-  ];
-}
 
 /** A bar for each day, or for each month when there would be too many. */
 function chartDays(days: ReportDay[], key: 'net' | 'profit'): Array<{ date: string; net: number }> {
@@ -87,7 +70,7 @@ const when = (iso: string): string =>
   new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 const views = (r: SalesReport): View[] => [
-  view('days', 'By day', 'No sales in this period.', r.days.filter((d) => d.bills || d.returns || d.services || d.losses).reverse(), [
+  view('days', 'By day', 'No sales in this period.', r.days.filter((d) => d.bills || d.returns || d.services || d.tax || d.losses).reverse(), [
     { label: 'Date', csv: (d) => d.date, text: (d) => formatDay(d.date) },
     { label: 'Bills', right: true, sum: true, csv: (d) => d.bills },
     amount('Sales', (d) => d.sales),
@@ -96,6 +79,7 @@ const views = (r: SalesReport): View[] => [
     amount('Cost', (d) => d.cost),
     amount('Profit', (d) => d.profit),
     amount('Services and lab', (d) => d.services),
+    ...(r.totals.tax ? [amount<ReportDay>('Tax', (d) => d.tax)] : []),
   ]),
   view('medicines', 'By medicine', 'No medicines sold in this period.', r.medicines, [
     { label: 'Medicine', csv: (m) => m.name },
@@ -125,14 +109,16 @@ const views = (r: SalesReport): View[] => [
 ];
 
 export function ReportsPage(): React.JSX.Element {
-  const [range, setRange] = useState(() => ({ from: `${todayYmd().slice(0, 8)}01`, to: todayYmd() }));
+  const [range, setRange] = useState(thisMonth);
   const [tab, setTab] = useState('days');
   const [page, setPage] = useState(0);
   const [chart, setChart] = useState<'net' | 'profit'>('net');
   const { palette } = useTheme();
   const { data, isLoading, error } = usePharmacyQuery('reports.sales', range);
   const { data: overview } = usePharmacyQuery('overview', undefined);
+  const { data: taxRate = 0 } = usePharmacyQuery('tax.get', undefined);
   const t = data?.totals;
+  const withTax = tab === 'tax' || taxRate > 0 || Boolean(t?.tax);
   const all = data ? views(data) : [];
   const shown = all.find((v) => v.key === tab);
   const rows = shown?.cells ?? [];
@@ -147,6 +133,7 @@ export function ReportsPage(): React.JSX.Element {
     ...(data?.payments ?? []).map((p): [string, number, string] => [
       `Received: ${PAYMENT_METHODS.find((m) => m.value === p.method)?.label ?? p.method}`, p.amount, 'Less money given back',
     ]),
+    ...(t?.tax ? [['Sales tax', t.tax, 'Received with the bills, not in sales or profit'] as [string, number, string]] : []),
     ['Stock lost or damaged', t?.losses, 'At cost, not taken off the profit'],
     ['Stock value now', overview?.stockValue, 'At cost'],
     ['Owed to suppliers now', overview?.supplierDues, 'All suppliers together'],
@@ -160,20 +147,7 @@ export function ReportsPage(): React.JSX.Element {
           <Typography variant="h4" fontWeight={900} sx={{ letterSpacing: '-0.02em' }}>Pharmacy Reports</Typography>
           <Typography variant="body2" color="text.secondary">Returns count on the day they came back.</Typography>
         </Box>
-        <Stack direction="row" alignItems="center" flexWrap="wrap" useFlexGap spacing={1}>
-          {periods().map((p) => {
-            const on = p.from === range.from && p.to === range.to;
-            return (
-              <Chip
-                key={p.label} label={p.label} onClick={() => choose(p.from, p.to)}
-                color={on ? 'primary' : 'default'} variant={on ? 'filled' : 'outlined'} sx={{ fontWeight: 600 }}
-              />
-            );
-          })}
-          <LocalizationProvider dateAdapter={AdapterDateFns}>
-            <DateRangePickerField dateFrom={range.from} dateTo={range.to} onChange={choose} />
-          </LocalizationProvider>
-        </Stack>
+        <PeriodPicker value={range} onChange={choose} />
       </Stack>
       {error && <Alert severity="error">{error.message}</Alert>}
       {t && t.noCost > 0 && (
@@ -238,16 +212,17 @@ export function ReportsPage(): React.JSX.Element {
             {['By day', 'By medicine', 'Returns', 'Stock corrections'].map((label, i) => (
               <Tab key={label} label={label} value={['days', 'medicines', 'returns', 'adjustments'][i]} />
             ))}
+            {withTax && <Tab label="Sales tax" value="tax" />}
           </Tabs>
-          <Button
+          {tab !== 'tax' && <Button
             startIcon={<FileDownloadOutlinedIcon />}
             disabled={rows.length === 0}
             onClick={() => shown && saveCsv(`Pharmacy_${shown.key}_${range.from}_${range.to}`, shown.columns.map((c) => c.label), shown.csv)}
           >
             Export CSV
-          </Button>
+          </Button>}
         </Stack>
-        <CardTable sx={{ px: 2, py: 1.5 }}>
+        {tab === 'tax' ? <TaxReport range={range} /> : <CardTable sx={{ px: 2, py: 1.5 }}>
           <TableHead sx={tableSx.head}>
             <TableRow>
               {shown?.columns.map((c) => <TableCell key={c.label} align={c.right ? 'right' : 'left'}>{c.label}</TableCell>)}
@@ -279,7 +254,7 @@ export function ReportsPage(): React.JSX.Element {
               </TableRow>
             )}
           </TableBody>
-        </CardTable>
+        </CardTable>}
         {rows.length > PER_PAGE && <TablePager page={page} rowsPerPage={PER_PAGE} total={rows.length} onPageChange={setPage} />}
       </Paper>
     </Stack>

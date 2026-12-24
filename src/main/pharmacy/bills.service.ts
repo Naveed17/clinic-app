@@ -4,14 +4,17 @@ import {
   PAYMENT_METHODS,
   productBaseUnit,
   returnShare,
+  returnTax,
   roundMoney,
   roundUnitPrice,
   type BillDetail,
+  type BillTax,
   type SaleReturnInput,
   type SaleReturnResult,
 } from '../../shared/pharmacy';
 import type { ActorContext } from '../utils/audit';
 import { actorFields, cleanText, requireInt, stableId, writeTx, type Tx } from './stock';
+import { isTaxLine } from './tax.service';
 
 /** All bills, also those from before the module. Search looks through every bill, not only the latest. */
 export async function listBills(search?: string): Promise<unknown[]> {
@@ -28,6 +31,29 @@ function returnedSoFar(lines: Line[]): Map<string, number> {
   }
   return back;
 }
+
+function billTax(lines: Line[]): BillTax {
+  const money = (kind: string, tax: boolean): number =>
+    roundMoney(
+      lines
+        .filter((l) => l.kind === kind && isTaxLine(l) === tax)
+        .reduce((s, l) => s + Number(l.lineTotal) - Number(l.discount), 0),
+    );
+  const exact = (kind: string): number =>
+    roundMoney(lines.filter((l) => l.kind === kind && isTaxLine(l)).reduce((s, l) => s + Number(l.unitPrice), 0));
+  return {
+    net: money('SALE', false),
+    tax: exact('SALE'),
+    paid: money('SALE', true),
+    netBack: money('RETURN', false),
+    taxBack: exact('RETURN'),
+    paidBack: money('RETURN', true),
+  };
+}
+
+/** Whether every item came back. The tax follows the items. */
+const allReturned = (lines: Line[], back: Map<string, number>): boolean =>
+  lines.every((l) => l.kind !== 'SALE' || isTaxLine(l) || (back.get(l.id) ?? 0) >= l.baseQuantity);
 
 /** Null for a bill that was not made in the pharmacy: those have no stock and cannot be returned. */
 export async function getBill(id: string): Promise<BillDetail | null> {
@@ -52,14 +78,15 @@ export async function getBill(id: string): Promise<BillDetail | null> {
     const key = l.createdAt.toISOString();
     const entry = returns.get(key) ?? { at: key, by: l.createdByName, reason: l.reason ?? '', amount: 0, items: [] };
     entry.amount = roundMoney(entry.amount + Number(l.lineTotal) - Number(l.discount));
-    entry.items.push(`${l.name} × ${l.baseQuantity}`);
+    if (!isTaxLine(l)) entry.items.push(`${l.name} × ${l.baseQuantity}`);
     returns.set(key, entry);
   }
 
   return {
     soldBy: sale.createdByName,
+    tax: billTax(lines),
     lines: lines
-      .filter((l) => l.kind === 'SALE')
+      .filter((l) => l.kind === 'SALE' && !isTaxLine(l))
       .map((l) => {
         const batch = l.batchId ? batchById.get(l.batchId) : undefined;
         return {
@@ -88,23 +115,24 @@ export async function settleBill(tx: Tx, saleId: string): Promise<void> {
   if (!invoice || invoice.isDeleted || invoice.status === 'VOID') return;
   const lines = await tx.pharmacySaleLine.findMany({ where: { saleId } });
   const sum = (amount: (l: Line) => unknown): number =>
-    roundMoney(lines.reduce((s, l) => s + (l.kind === 'RETURN' ? -1 : 1) * Number(amount(l)), 0));
+    roundMoney(lines.filter((l) => !isTaxLine(l)).reduce((s, l) => s + (l.kind === 'RETURN' ? -1 : 1) * Number(amount(l)), 0));
   const subtotal = sum((l) => l.lineTotal);
   const discount = sum((l) => l.discount);
-  const total = roundMoney(subtotal - discount);
-  const back = returnedSoFar(lines);
-  const allBack = lines.every((l) => l.kind !== 'SALE' || (back.get(l.id) ?? 0) >= l.baseQuantity);
-  const status = allBack ? 'REFUNDED' : 'PAID';
+  const taxed = billTax(lines);
+  const tax = roundMoney(taxed.tax - taxed.taxBack);
+  const total = roundMoney(subtotal - discount + taxed.paid - taxed.paidBack);
+  const status = allReturned(lines, returnedSoFar(lines)) ? 'REFUNDED' : 'PAID';
   if (
     Number(invoice.subtotal) === subtotal &&
     Number(invoice.discount) === discount &&
+    Number(invoice.tax) === tax &&
     Number(invoice.total) === total &&
     Number(invoice.amountPaid) === total &&
     invoice.status === status
   ) {
     return;
   }
-  await tx.invoice.update({ where: { id: saleId }, data: { subtotal, discount, total, amountPaid: total, status } });
+  await tx.invoice.update({ where: { id: saleId }, data: { subtotal, discount, tax, total, amountPaid: total, status } });
 }
 
 /**
@@ -129,7 +157,9 @@ export async function returnSale(input: SaleReturnInput, actor: ActorContext): P
     const lineId = (soldId: string): string => stableId('sale-return', input.id, soldId);
 
     // Pressed twice, or sent again after the connection dropped: the first one counts.
-    const done = lines.filter((l) => wanted.some((w) => l.id === lineId(w.lineId)));
+    const taxLine = lines.find((l) => l.kind === 'SALE' && isTaxLine(l));
+    const ids = [...wanted.map((w) => w.lineId), ...(taxLine ? [taxLine.id] : [])].map(lineId);
+    const done = lines.filter((l) => ids.includes(l.id));
     if (done.length > 0) {
       return { refund: roundMoney(done.reduce((sum, l) => sum + Number(l.lineTotal) - Number(l.discount), 0)) };
     }
@@ -139,7 +169,7 @@ export async function returnSale(input: SaleReturnInput, actor: ActorContext): P
     let gross = 0;
     let refund = 0;
     for (const w of wanted) {
-      const sold = lines.find((l) => l.id === w.lineId && l.kind === 'SALE');
+      const sold = lines.find((l) => l.id === w.lineId && l.kind === 'SALE' && !isTaxLine(l));
       if (!sold) throw new Error('One of the items is not on this bill.');
       const quantity = requireInt(w.quantity, `${sold.name}: return quantity`, 1);
       const before = back.get(sold.id) ?? 0;
@@ -204,8 +234,32 @@ export async function returnSale(input: SaleReturnInput, actor: ActorContext): P
       if (!w.restock) await tx.pharmacyStockMovement.create({ data: { ...movement, kind: 'DAMAGE', quantity: -quantity } });
     }
 
-    const sold = lines.filter((l) => l.kind === 'SALE');
-    const allBack = sold.every((l) => (back.get(l.id) ?? 0) >= l.baseQuantity);
+    const allBack = allReturned(lines, back);
+    const discountBack = roundMoney(gross - refund);
+    const { tax: taxBack, paid: taxPaidBack } = returnTax(billTax(lines), refund);
+    if (taxLine && (taxBack > 0 || taxPaidBack > 0)) {
+      // Counted as returned with the last item only: the amount is what matters.
+      const quantity = allBack ? 1 : 0;
+      await tx.pharmacySaleLine.create({
+        data: {
+          id: lineId(taxLine.id),
+          saleId: sale.id,
+          kind: 'RETURN',
+          returnOfLineId: taxLine.id,
+          lineType: taxLine.lineType,
+          name: taxLine.name,
+          unit: taxLine.unit,
+          quantity,
+          baseQuantity: quantity,
+          unitPrice: taxBack,
+          lineTotal: taxPaidBack,
+          reason,
+          createdAt: now,
+          ...actorFields(actor),
+        },
+      });
+      refund = roundMoney(refund + taxPaidBack);
+    }
     if (refund > 0) {
       await tx.payment.create({
         data: { id: input.id, invoiceId: sale.id, amount: -refund, method: input.method as never, notes: `Return: ${reason}`, paidAt: now },
@@ -215,7 +269,8 @@ export async function returnSale(input: SaleReturnInput, actor: ActorContext): P
       where: { id: sale.id },
       data: {
         subtotal: roundMoney(Number(invoice.subtotal) - gross),
-        discount: roundMoney(Number(invoice.discount) - (gross - refund)),
+        discount: roundMoney(Number(invoice.discount) - discountBack),
+        tax: roundMoney(Number(invoice.tax) - taxBack),
         total: roundMoney(Number(invoice.total) - refund),
         amountPaid: roundMoney(Number(invoice.amountPaid) - refund),
         status: allBack ? 'REFUNDED' : 'PAID',

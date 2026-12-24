@@ -7,7 +7,7 @@ import {
 import { SearchField } from '@/components/TableUI';
 import { formatMedicineDisplayName } from '@shared/medicineCatalog';
 import { categoryKey, type PharmacyProduct } from '@shared/pharmacy';
-import { pharmacyCall, typeLabel } from './pharmacyApi';
+import { pharmacyCall } from './pharmacyApi';
 
 /** Rows drawn at once; the search finds the rest. */
 const SHOWN = 100;
@@ -23,7 +23,7 @@ export function CategoryMedicinesDialog({
 
   const q = search.trim().toLowerCase();
   const found = products.filter((p) =>
-    [formatMedicineDisplayName(p.name, p.mg), p.genericName, p.company, typeLabel(p.type), p.category].some((v) => v?.toLowerCase().includes(q)),
+    [formatMedicineDisplayName(p.name, p.mg), p.genericName, p.company, p.baseUnit, p.category].some((v) => v?.toLowerCase().includes(q)),
   );
   // Those already in the category first. By how it was opened, so a tick does not move the row away.
   const rows = [...found.filter((p) => before.has(p.id)), ...found.filter((p) => !before.has(p.id))];
@@ -69,7 +69,7 @@ export function CategoryMedicinesDialog({
                   <Box sx={{ minWidth: 0 }}>
                     <Typography fontSize={13.5} fontWeight={500} lineHeight={1.3}>{formatMedicineDisplayName(p.name, p.mg)}</Typography>
                     <Typography fontSize={11.5} color="text.secondary">
-                      {[typeLabel(p.type), p.genericName, other && `Now in ${other}`].filter(Boolean).join(' · ')}
+                      {[p.baseUnit, p.genericName, other && `Now in ${other}`].filter(Boolean).join(' · ')}
                     </Typography>
                   </Box>
                 </ListItemButton>

@@ -5,9 +5,10 @@ import {
   NO_EXPIRY,
   expiryDateOf,
   isExpired,
-  parseExpiryMonth,
+  parseExpiryDate,
   roundUnitPrice,
   type OpeningStockInput,
+  type PackUnit,
 } from '../../shared/pharmacy';
 import type { ActorContext } from '../utils/audit';
 
@@ -77,19 +78,28 @@ export async function ensureBatch(
   expiry: string | null,
   salePrice: number,
 ): Promise<{ id: string; batchNumber: string; expiryDate: Date }> {
-  const month = expiry === null ? null : parseExpiryMonth(expiry);
-  if (expiry !== null && !month) throw new Error(`${label}: the expiry is not valid.`);
-  const expiryDate = month ? expiryDateOf(month) : NO_EXPIRY;
+  const day = expiry === null ? null : parseExpiryDate(expiry);
+  if (expiry !== null && !day) throw new Error(`${label}: the expiry is not valid.`);
+  const expiryDate = day ? expiryDateOf(day) : NO_EXPIRY;
+  const month = day?.slice(0, 7);
+  const monthEnd = month ? expiryDateOf(month) : NO_EXPIRY;
   if (isExpired(expiryDate)) throw new Error(`${label}: this batch is already expired.`);
 
-  const number = cleanText(batchNumber)?.toUpperCase() ?? (month ? `EXP-${month}` : 'NO-BATCH');
+  const number = cleanText(batchNumber)?.toUpperCase() ?? (day ? `EXP-${expiryDate.getTime() === monthEnd.getTime() ? month : day}` : 'NO-BATCH');
   if (number === PRICE_BATCH) throw new Error(`${label}: please enter the batch number printed on the pack.`);
 
   const batches = await tx.medicineBatch.findMany({ where: { medicineId } });
   const existing = batches.find((b) => b.batchNumber.trim().toUpperCase() === number);
   if (existing) {
     if (existing.expiryDate.getTime() !== expiryDate.getTime()) {
-      const used = await tx.pharmacyStockMovement.count({ where: { batchId: existing.id } });
+      // The last day of a month can also mean that only the month was known, so the same month with
+      // an exact day is the same batch, and the exact day is kept.
+      const sameMonth = existing.expiryDate.toISOString().slice(0, 7) === month;
+      if (sameMonth && expiryDate.getTime() === monthEnd.getTime()) {
+        return { id: existing.id, batchNumber: existing.batchNumber, expiryDate: existing.expiryDate };
+      }
+      const monthOnly = sameMonth && existing.expiryDate.getTime() === monthEnd.getTime();
+      const used = monthOnly ? 0 : await tx.pharmacyStockMovement.count({ where: { batchId: existing.id } });
       if (used > 0) {
         throw new Error(`${label}: batch ${number} was already received with a different expiry date.`);
       }
@@ -187,4 +197,12 @@ export async function addOpeningStock(
 export async function stockByBatch(tx: Tx, where: Prisma.PharmacyStockMovementWhereInput = {}): Promise<Map<string, number>> {
   const rows = await tx.pharmacyStockMovement.groupBy({ by: ['batchId'], where, _sum: { quantity: true } });
   return new Map(rows.map((r) => [r.batchId, r._sum.quantity ?? 0]));
+}
+
+/** New price of a pack that has its own. */
+export async function setPackPrice(tx: Tx, medicineId: string, size: number, price: number): Promise<void> {
+  const row = await tx.pharmacyProduct.findUnique({ where: { id: medicineId } });
+  if (!row?.packUnits) return;
+  const units = (JSON.parse(row.packUnits) as PackUnit[]).map((u) => (u.size === size ? { ...u, price } : u));
+  await tx.pharmacyProduct.update({ where: { id: medicineId }, data: { packUnits: JSON.stringify(units) } });
 }

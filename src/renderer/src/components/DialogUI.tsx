@@ -96,12 +96,17 @@ export function SubmitButton({
 interface FormDialogTitleProps {
   title: string;
   subtitle?: string;
+  /** Shown in a round tile before the title. */
+  icon?: React.ReactNode;
 }
 
-export function FormDialogTitle({ title, subtitle }: FormDialogTitleProps): React.JSX.Element {
+export function FormDialogTitle({ title, subtitle, icon }: FormDialogTitleProps): React.JSX.Element {
   return (
     <Box
       sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 1.75,
         px: 3,
         pt: 2.75,
         pb: 2,
@@ -111,14 +116,26 @@ export function FormDialogTitle({ title, subtitle }: FormDialogTitleProps): Reac
         flexShrink: 0,
       }}
     >
-      <Typography variant="h6" fontWeight={800} sx={{ letterSpacing: '-0.01em' }}>
-        {title}
-      </Typography>
-      {subtitle && (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.35 }}>
-          {subtitle}
-        </Typography>
+      {icon && (
+        <Box
+          sx={{
+            width: 44, height: 44, flexShrink: 0, borderRadius: '50%', display: 'grid', placeItems: 'center', color: 'primary.main',
+            bgcolor: (theme) => alpha(theme.palette.primary.main, 0.14),
+          }}
+        >
+          {icon}
+        </Box>
       )}
+      <Box sx={{ minWidth: 0, flex: 1 }}>
+        <Typography variant="h6" fontWeight={800} sx={{ letterSpacing: '-0.01em' }}>
+          {title}
+        </Typography>
+        {subtitle && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.35 }}>
+            {subtitle}
+          </Typography>
+        )}
+      </Box>
     </Box>
   );
 }

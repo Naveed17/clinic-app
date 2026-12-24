@@ -147,7 +147,7 @@ declare global {
         ) => Promise<{ ok: boolean; error?: string }>;
         html: (
           html: string,
-          options?: { printDialog?: boolean; paper?: 'pos80' | 'A4' },
+          options?: { printDialog?: boolean; paper?: 'pos80' | 'A4'; needPrinter?: boolean },
         ) => Promise<{ ok: boolean; error?: string }>;
         captureHtml: (
           html: string,

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
-  Alert, Button, Chip, Dialog, DialogActions, DialogContent, MenuItem, Stack, TextField, Typography,
+  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, MenuItem, Stack, Typography,
 } from '@mui/material';
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -9,8 +9,9 @@ import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import PhoneOutlinedIcon from '@mui/icons-material/PhoneOutlined';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { z } from 'zod';
 import {
-  ConfirmDialog, FormDialogTitle, SubmitButton, dialogActionsSx, dialogCancelBtnSx, dialogContentSx, dialogPaperProps,
+  ConfirmDialog, FormDialogTitle, SubmitButton, dialogActionsSx, dialogCancelBtnSx, dialogContentSx, dialogFormSx, dialogPaperProps,
 } from '@/components/DialogUI';
 import { TableRowsSkeleton } from '@/components/LoadingUI';
 import {
@@ -19,9 +20,10 @@ import {
 import { formatTableDate } from '@/utils/formatDate';
 import { PAYMENT_METHODS, type LedgerEntry, type LedgerKind, type Supplier } from '@shared/pharmacy';
 import { money, num, pharmacyCall, usePharmacyQuery } from './pharmacyApi';
-import { NumberField } from './PharmacyFields';
+import { FormNumber, FormText } from './FormFields';
 import { CardTable, EmptyRow, Figure, IconText, RowAction, SupplierCell } from './PharmacyTable';
 import { SupplierDialog } from './SupplierDialog';
+import { numberText, onSubmit, requiredText, useZodForm } from './zodForm';
 
 const PER_PAGE = 25;
 const KIND_LABEL: Record<LedgerKind, string> = {
@@ -40,14 +42,26 @@ function Balance({ value }: { value: number }): React.JSX.Element {
   return <Chip size="small" color="success" label="Clear" sx={chipSx} />;
 }
 
+const paymentSchema = z.object({
+  amount: numberText((n) => n > 0, 'Enter the amount paid.'),
+  method: z.string(),
+  reference: z.string(),
+  notes: z.string(),
+});
+type Payment = z.infer<typeof paymentSchema>;
+const reasonSchema = z.object({ reason: requiredText('Write the reason.') });
+type Reason = z.infer<typeof reasonSchema>;
+
 function PaymentDialog({ supplier, onClose }: { supplier: Supplier; onClose: () => void }): React.JSX.Element {
   const qc = useQueryClient();
   // One id per opened form: pressing Save again after a lost reply does not pay twice.
   const [id] = useState(() => crypto.randomUUID());
-  const [f, setF] = useState({ amount: supplier.balance > 0 ? String(supplier.balance) : '', method: 'CASH', reference: '', notes: '' });
-  const amount = num(f.amount);
+  const form = useZodForm<Payment>(paymentSchema, {
+    amount: supplier.balance > 0 ? String(supplier.balance) : '', method: 'CASH', reference: '', notes: '',
+  });
+  const amount = num(form.watch('amount'));
   const mutation = useMutation({
-    mutationFn: () => pharmacyCall('suppliers.pay', { id, supplierId: supplier.id, ...f, amount }),
+    mutationFn: (v: Payment) => pharmacyCall('suppliers.pay', { id, supplierId: supplier.id, ...v, amount: num(v.amount) }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['pharmacy'] });
       onClose();
@@ -57,24 +71,26 @@ function PaymentDialog({ supplier, onClose }: { supplier: Supplier; onClose: () 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs" PaperProps={dialogPaperProps}>
       <FormDialogTitle title={`Pay ${supplier.name}`} subtitle={supplier.balance > 0 ? `Owed: ${money(supplier.balance)}` : 'Nothing is owed now'} />
-      <DialogContent sx={dialogContentSx}>
-        <Stack spacing={2} sx={{ pt: 0.5 }}>
-          {mutation.error && <Alert severity="error">{mutation.error.message}</Alert>}
-          <NumberField money autoFocus label="Amount paid" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
-          {amount > Math.max(0, supplier.balance) && (
-            <Alert severity="info">{money(amount - Math.max(0, supplier.balance))} will be kept as advance with the supplier.</Alert>
-          )}
-          <TextField select label="Paid by" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}>
-            {PAYMENT_METHODS.map((m) => <MenuItem key={m.value} value={m.value}>{m.label}</MenuItem>)}
-          </TextField>
-          <TextField label="Reference (cheque, transaction)" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} />
-          <TextField label="Notes" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
-        </Stack>
-      </DialogContent>
-      <DialogActions sx={dialogActionsSx}>
-        <Button onClick={onClose} disabled={mutation.isPending} sx={dialogCancelBtnSx}>Cancel</Button>
-        <SubmitButton loading={mutation.isPending} disabled={!(amount > 0)} onClick={() => mutation.mutate()}>Save payment</SubmitButton>
-      </DialogActions>
+      <Box component="form" noValidate onSubmit={onSubmit(form, (values) => mutation.mutate(values))} sx={dialogFormSx}>
+        <DialogContent sx={dialogContentSx}>
+          <Stack spacing={2} sx={{ pt: 0.5 }}>
+            {mutation.error && <Alert severity="error">{mutation.error.message}</Alert>}
+            <FormNumber control={form.control} name="amount" money autoFocus required label="Amount paid" />
+            {amount > Math.max(0, supplier.balance) && (
+              <Alert severity="info">{money(amount - Math.max(0, supplier.balance))} will be kept as advance with the supplier.</Alert>
+            )}
+            <FormText control={form.control} name="method" select label="Paid by">
+              {PAYMENT_METHODS.map((m) => <MenuItem key={m.value} value={m.value}>{m.label}</MenuItem>)}
+            </FormText>
+            <FormText control={form.control} name="reference" label="Reference (cheque, transaction)" />
+            <FormText control={form.control} name="notes" label="Notes" />
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={dialogActionsSx}>
+          <Button onClick={onClose} disabled={mutation.isPending} sx={dialogCancelBtnSx}>Cancel</Button>
+          <SubmitButton loading={mutation.isPending} type="submit">Save payment</SubmitButton>
+        </DialogActions>
+      </Box>
     </Dialog>
   );
 }
@@ -83,9 +99,9 @@ function LedgerDialog({ supplier, onClose }: { supplier: Supplier; onClose: () =
   const qc = useQueryClient();
   const { data: entries = [], isLoading, error } = usePharmacyQuery('suppliers.ledger', { id: supplier.id });
   const [cancelling, setCancelling] = useState<LedgerEntry | null>(null);
-  const [reason, setReason] = useState('');
+  const form = useZodForm<Reason>(reasonSchema, { reason: '' });
   const reverse = useMutation({
-    mutationFn: (entryId: string) => pharmacyCall('suppliers.reversePayment', { entryId, reason }),
+    mutationFn: (input: Reason & { entryId: string }) => pharmacyCall('suppliers.reversePayment', input),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['pharmacy'] });
       setCancelling(null);
@@ -130,7 +146,7 @@ function LedgerDialog({ supplier, onClose }: { supplier: Supplier; onClose: () =
                   <TableCell align="right"><Figure value={e.balanceAfter < 0 ? `${money(-e.balanceAfter)} advance` : money(e.balanceAfter)} /></TableCell>
                   <TableCell align="right">
                     {e.kind === 'PAYMENT' && !e.reversed && (
-                      <Button size="small" color="error" onClick={() => { reverse.reset(); setReason(''); setCancelling(e); }}>Cancel</Button>
+                      <Button size="small" color="error" onClick={() => { reverse.reset(); form.reset(); setCancelling(e); }}>Cancel</Button>
                     )}
                   </TableCell>
                 </TableRow>
@@ -148,14 +164,14 @@ function LedgerDialog({ supplier, onClose }: { supplier: Supplier; onClose: () =
         message={
           <Stack spacing={2}>
             <Typography>{money(-(cancelling?.amount ?? 0))} will be owed again. Both entries stay in the ledger.</Typography>
-            <TextField label="Reason" required autoFocus value={reason} onChange={(e) => setReason(e.target.value)} />
+            <FormText control={form.control} name="reason" label="Reason" required autoFocus />
           </Stack>
         }
         confirmLabel="Cancel payment"
         cancelLabel="Keep it"
         loading={reverse.isPending}
         error={reverse.error ? <Alert severity="error" sx={{ mt: 2 }}>{reverse.error.message}</Alert> : undefined}
-        onConfirm={() => cancelling && reverse.mutate(cancelling.id)}
+        onConfirm={() => void form.handleSubmit((v) => cancelling && reverse.mutate({ ...v, entryId: cancelling.id }))()}
         onClose={() => setCancelling(null)}
       />
     </Dialog>

@@ -3,6 +3,7 @@ import type { Invoice } from '@/types/invoice';
 import bwipjs from 'bwip-js';
 import { POS_PAPER, POS_RECEIPT } from '@shared/invoicePaper';
 import { getCareflowLogoDataUrl } from '@/utils/careflowLogo';
+import { roundMoney } from '@shared/pharmacy';
 
 function escapeHtml(value: string): string {
   return value
@@ -45,7 +46,9 @@ export function buildInvoiceReceiptHtml(
   logoSrc = '',
 ): string {
   const css = POS_PAPER;
-  const doctorFee = Math.max(0, invoice.total + invoice.discount - invoice.subtotal);
+  const rest = Math.max(0, roundMoney(invoice.total + invoice.discount - invoice.subtotal - (invoice.tax ?? 0)));
+  // A bill with tax is brought to whole rupees: those paisa are not a fee.
+  const doctorFee = (invoice.tax ?? 0) > 0 && rest < 1 ? 0 : rest;
   const items = invoice.items ?? [];
   const barcode = barcodeDataUrl(invoice.invoiceNumber);
   const stars = POS_RECEIPT.starLine;
@@ -87,6 +90,16 @@ export function buildInvoiceReceiptHtml(
         <div class="desc">Discount</div>
         <div class="qty"></div>
         <div class="price">- ${money(invoice.discount)}</div>
+      </div>`
+      : '';
+
+  const taxRow =
+    (invoice.tax ?? 0) > 0
+      ? `
+      <div class="row">
+        <div class="desc">Tax</div>
+        <div class="qty"></div>
+        <div class="price">${money(invoice.tax ?? 0)}</div>
       </div>`
       : '';
 
@@ -192,6 +205,7 @@ export function buildInvoiceReceiptHtml(
   ${doctorRow}
   <div class="stars">${stars}</div>
   ${discountRow}
+  ${taxRow}
   <div class="row total"><div class="desc">TOTAL</div><div class="price">${money(invoice.total)}</div></div>
   ${paidRows}
   ${notesRow}
@@ -205,8 +219,8 @@ export function buildInvoiceReceiptHtml(
 </html>`;
 }
 
-/** Open POS 80mm in-app print preview for this invoice. */
-export async function printInvoiceReceipt(invoice: Invoice): Promise<void> {
+/** Open the POS 80mm preview of this invoice, or with `silent` print it at once on the receipt printer. */
+export async function printInvoiceReceipt(invoice: Invoice, options?: { silent?: boolean }): Promise<void> {
   const settings = (await window.clinic?.settings.get?.()) ?? {};
   const logoSrc = await getCareflowLogoDataUrl();
   const html = buildInvoiceReceiptHtml(
@@ -218,7 +232,10 @@ export async function printInvoiceReceipt(invoice: Invoice): Promise<void> {
     },
     logoSrc,
   );
-  const result = await window.clinic.print.html(html);
+  const result = await window.clinic.print.html(
+    html,
+    options?.silent ? { printDialog: false, paper: 'pos80', needPrinter: true } : undefined,
+  );
   if (!result?.ok) {
     throw new Error(result?.error || 'Print failed');
   }

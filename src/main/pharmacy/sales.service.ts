@@ -3,14 +3,16 @@ import { getPrisma } from '../database/client';
 import { formatMedicineDisplayName, normalizeMedicineMg } from '../../shared/medicineCatalog';
 import {
   PAYMENT_METHODS,
+  TAX_UNIT,
   hasExpiry,
   isExpired,
-  packPrice,
   parsePacks,
   productBaseUnit,
   roundMoney,
+  lineAmount,
   saleTotals,
   splitAmount,
+  unitPriceOf,
   type PosProduct,
   type PosServiceOrder,
   type SaleInput,
@@ -21,6 +23,7 @@ import type { ActorContext } from '../utils/audit';
 import { todayPK } from '../utils/date';
 import { listPharmacyQueue, type PharmacyQueueItem } from '../tokens/token.service';
 import { actorFields, cleanText, ensureBatch, priceOf, requireAmount, requireInt, stockByBatch, writeTx, type Tx } from './stock';
+import { readTaxRate } from './tax.service';
 
 /** How far back unpaid lab orders are offered. Older ones were settled before the module came. */
 const LAB_ORDER_DAYS = 30;
@@ -194,9 +197,10 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
       const label = formatMedicineDisplayName(medicine.name, medicine.mg);
       const unitSize = requireInt(l.unitSize, `${label}: unit`, 1);
       const baseUnit = productBaseUnit(medicine.unit, details?.packUnits);
-      const pack = parsePacks(details?.packUnits).find((p) => p.size === unitSize);
+      const packs = parsePacks(details?.packUnits);
+      const pack = packs.find((p) => p.size === unitSize);
       if (unitSize !== 1 && !pack) throw new Error(`${label}: its pack size has changed. Choose the unit again.`);
-      const unitPrice = packPrice(priceOf(medicine.batches), unitSize);
+      const unitPrice = unitPriceOf({ salePrice: priceOf(medicine.batches), packs }, unitSize);
       if (unitPrice <= 0) throw new Error(`${label} has no sale price. Set it in Products first.`);
       if (Math.abs(unitPrice - Number(l.unitPrice)) > 0.004) {
         throw new Error(`${label}: the price is now Rs. ${unitPrice}. Check the bill and save again.`);
@@ -214,7 +218,12 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
     }
 
     // ── Money: the bill is only saved fully paid ──
-    const { subtotal, total } = saleTotals(lines, discount);
+    const taxRate = await readTaxRate(tx);
+    if (Number(input.taxRate ?? 0) !== taxRate) {
+      throw new Error(`The sales tax is now ${taxRate}%. Check the bill and save again.`);
+    }
+    const { subtotal, tax, total } = saleTotals(lines, discount, taxRate);
+    if (!Number.isInteger(discount)) throw new Error('Enter the discount in whole rupees.');
     if (discount > subtotal) throw new Error('The discount is more than the bill.');
     const paid = roundMoney(payments.reduce((sum, p) => sum + p.amount, 0));
     if (paid < total) throw new Error(`Rs. ${roundMoney(total - paid)} is still to be paid. A bill is saved only when it is fully paid.`);
@@ -262,6 +271,7 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
         issuedAt: now,
         subtotal,
         discount,
+        tax,
         total,
         amountPaid: total,
         notes: cleanText(input.notes),
@@ -274,7 +284,7 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
       await tx.payment.create({ data: { invoiceId: input.id, ...p, method: p.method as never, paidAt: new Date(now.getTime() + i) } });
     }
 
-    const lineTotals = lines.map((l) => roundMoney(l.quantity * l.unitPrice));
+    const lineTotals = lines.map((l) => lineAmount(l.quantity, l.unitPrice));
     const discounts = splitAmount(discount, lineTotals);
     for (const [i, l] of lines.entries()) {
       const lineTotal = lineTotals[i] ?? 0;
@@ -314,7 +324,7 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
       const pieces = await takeFromBatches(tx, l.medicine, l.name, stock, l.quantity * l.unitSize);
       const whole = pieces.length === 1;
       const totals = splitAmount(lineTotal, pieces.map((p) => p.quantity));
-      const parts = splitAmount(lineDiscount, pieces.map((p) => p.quantity));
+      const parts = splitAmount(lineDiscount, totals);
       for (const [n, piece] of pieces.entries()) {
         const saleLineId = randomUUID();
         await tx.pharmacySaleLine.create({
@@ -346,6 +356,25 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
           },
         });
       }
+    }
+
+    if (tax > 0) {
+      await tx.pharmacySaleLine.create({
+        data: {
+          saleId: input.id,
+          kind: 'SALE',
+          lineType: 'SERVICE',
+          name: `Tax ${taxRate}%`,
+          unit: TAX_UNIT,
+          quantity: 1,
+          baseQuantity: 1,
+          // The exact tax, and what was paid for it: that brings the bill to whole rupees.
+          unitPrice: tax,
+          lineTotal: roundMoney(total - (subtotal - discount)),
+          createdAt: new Date(now.getTime() + lines.length),
+          ...actorFields(actor),
+        },
+      });
     }
 
     if (input.prescriptionId) {

@@ -23,6 +23,7 @@ import {
   refreshBatchCost,
   requireAmount,
   requireInt,
+  setPackPrice,
   setSalePrice,
   stockByBatch,
   writeTx,
@@ -112,6 +113,8 @@ export async function savePurchase(
         expiry: l.expiry ?? null,
         unit: pack?.unit ?? productBaseUnit(medicine.unit, packUnits),
         unitSize,
+        /** The pack has a price of its own: then that one changes, not the price of a single unit. */
+        ownPrice: Number(pack?.price) > 0 ? roundMoney(l.salePrice) : 0,
         quantity,
         freeQuantity,
         unitCost,
@@ -180,7 +183,8 @@ export async function savePurchase(
         },
       });
       await refreshBatchCost(tx, batch.id);
-      if (l.salePrice > 0) await setSalePrice(tx, l.medicine.id, l.salePrice);
+      if (l.ownPrice > 0) await setPackPrice(tx, l.medicine.id, l.unitSize, l.ownPrice);
+      else if (l.salePrice > 0) await setSalePrice(tx, l.medicine.id, l.salePrice);
     }
 
     const ledger = { supplierId: supplier.id, purchaseId: input.id, entryAt: purchasedAt, ...actorFields(actor) };

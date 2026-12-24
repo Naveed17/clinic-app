@@ -27,6 +27,7 @@ import { PdfBlobPreview } from '@/utils/PdfBlobPreview';
 import { printInvoiceReceipt } from '@/utils/printInvoiceReceipt';
 import { POS_PAPER, POS_RECEIPT } from '@shared/invoicePaper';
 import { DEFAULT_CLINIC_LOGO, useClinicBrandLogo } from '@/utils/clinicBrandLogo';
+import { roundMoney } from '@shared/pharmacy';
 
 function generateBarcode(text: string): string | null {
   try {
@@ -96,7 +97,9 @@ function ReceiptDocument({
 }) {
   // Doctor fee is included in the invoice total but is not stored as a separate
   // database column. Derive it from the medicines subtotal, discount, and total.
-  const doctorFee = Math.max(0, invoice.total + invoice.discount - invoice.subtotal);
+  const rest = Math.max(0, roundMoney(invoice.total + invoice.discount - invoice.subtotal - (invoice.tax ?? 0)));
+  // A bill with tax is brought to whole rupees: those paisa are not a fee.
+  const doctorFee = (invoice.tax ?? 0) > 0 && rest < 1 ? 0 : rest;
   const items = invoice.items ?? [];
   const paid = Number(invoice.amountPaid ?? 0);
   const due = Math.max(0, Number(invoice.total) - paid);
@@ -163,6 +166,12 @@ function ReceiptDocument({
           <View style={styles.row}>
             <Text style={styles.subLabel}>Discount</Text>
             <Text style={styles.subValue}>- {money(invoice.discount)}</Text>
+          </View>
+        )}
+        {(invoice.tax ?? 0) > 0 && (
+          <View style={styles.row}>
+            <Text style={styles.subLabel}>Tax</Text>
+            <Text style={styles.subValue}>{money(invoice.tax ?? 0)}</Text>
           </View>
         )}
         <View style={styles.row}>

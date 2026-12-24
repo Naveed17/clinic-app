@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Alert, Button, Chip, MenuItem, Stack, TextField } from '@mui/material';
+import { Alert, Button, Chip, Divider, MenuItem, Stack, TextField } from '@mui/material';
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import GridViewOutlinedIcon from '@mui/icons-material/GridViewOutlined';
@@ -10,9 +10,8 @@ import {
   SearchField, TableBody, TableCell, TableHead, TablePageShell, TablePager, TableRow, chipSx, tableSx,
 } from '@/components/TableUI';
 import { formatMedicineDisplayName } from '@shared/medicineCatalog';
-import { MEDICINE_TYPES } from '@shared/medicineTypes';
 import { categoryKey, formatStock, isLowStock, type PharmacyProduct } from '@shared/pharmacy';
-import { NO_CATEGORY, money, typeLabel, useCategoryNames, usePharmacyQuery } from './pharmacyApi';
+import { NO_CATEGORY, money, useCategoryNames, usePharmacyQuery } from './pharmacyApi';
 import { EmptyRow, Figure, IconText, MedicineCell, RowAction } from './PharmacyTable';
 import { ProductForm } from './ProductForm';
 import { ProductImportDialog } from './ProductImportDialog';
@@ -36,12 +35,11 @@ export function ProductsPage(): React.JSX.Element {
   const [page, setPage] = useState(0);
   // In the address, so the Categories page can open one group.
   const [params, setParams] = useSearchParams();
-  const type = params.get('type') ?? '';
   const category = params.get('category') ?? '';
-  function choose(key: 'type' | 'category', value: string): void {
+  function chooseCategory(value: string): void {
     const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
-    else next.delete(key);
+    if (value) next.set('category', value);
+    else next.delete('category');
     setParams(next, { replace: true });
     setPage(0);
   }
@@ -54,13 +52,12 @@ export function ProductsPage(): React.JSX.Element {
     return products.filter((p) => {
       if (show === 'inactive' ? p.isActive : !p.isActive) return false;
       if (show === 'low' && !isLowStock(p)) return false;
-      if (type && p.type !== type) return false;
       if (category && categoryKey(p.category) !== (category === NO_CATEGORY ? '' : categoryKey(category))) return false;
       return [formatMedicineDisplayName(p.name, p.mg), p.genericName, p.company, p.category, p.rack].some((v) =>
         v?.toLowerCase().includes(q),
       );
     });
-  }, [products, search, show, type, category]);
+  }, [products, search, show, category]);
   if (editing) return <ProductForm product={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />;
   const current = Math.min(page, Math.max(0, Math.ceil(filtered.length / PER_PAGE) - 1));
 
@@ -87,14 +84,9 @@ export function ProductsPage(): React.JSX.Element {
               placeholder="Search name, generic, company or rack"
               sx={{ flex: 1, maxWidth: 340 }}
             />
-            <TextField select size="small" label="Type" value={type} sx={{ minWidth: 130 }} slotProps={allShown}
-              onChange={(e) => choose('type', e.target.value)}>
-              <MenuItem value="">All types</MenuItem>
-              {MEDICINE_TYPES.map((t) => <MenuItem key={t} value={t}>{typeLabel(t)}</MenuItem>)}
-            </TextField>
             <TextField select size="small" label="Category" sx={{ minWidth: 160 }} slotProps={allShown}
               value={category === NO_CATEGORY ? category : (categories.find((c) => categoryKey(c) === categoryKey(category)) ?? '')}
-              onChange={(e) => choose('category', e.target.value)}>
+              onChange={(e) => chooseCategory(e.target.value)}>
               <MenuItem value="">All categories</MenuItem>
               {categories.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
               <MenuItem value={NO_CATEGORY}>No category</MenuItem>
@@ -118,8 +110,8 @@ export function ProductsPage(): React.JSX.Element {
         <TableHead sx={tableSx.head}>
           <TableRow>
             <TableCell>Medicine</TableCell>
-            <TableCell>Type</TableCell>
             <TableCell>Category</TableCell>
+            <TableCell>Unit</TableCell>
             <TableCell>Company</TableCell>
             <TableCell>Pack</TableCell>
             <TableCell align="right">Sale price</TableCell>
@@ -138,18 +130,23 @@ export function ProductsPage(): React.JSX.Element {
           ) : (
             filtered.slice(current * PER_PAGE, (current + 1) * PER_PAGE).map((p) => {
               const base = p.baseUnit;
-              const top = p.packs.at(-1);
               return (
                 <TableRow key={p.id} sx={tableSx.row}>
                   <TableCell>
                     <MedicineCell name={formatMedicineDisplayName(p.name, p.mg)} sub={p.genericName} />
                   </TableCell>
-                  <TableCell><Chip size="small" color="primary" variant="outlined" label={typeLabel(p.type)} sx={{ fontWeight: 600, fontSize: 11 }} /></TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{p.category ?? '—'}</TableCell>
+                  <TableCell><Chip size="small" color="primary" variant="outlined" label={base} sx={{ fontWeight: 600, fontSize: 11 }} /></TableCell>
                   <TableCell>{p.company ?? '—'}</TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{top ? `${top.unit} of ${top.size}` : base}</TableCell>
+                  <TableCell>
+                    {p.packs.length === 0 ? '—' : (
+                      <Stack direction="row" spacing={1.5} divider={<Divider orientation="vertical" flexItem />}>
+                        {p.packs.map((pack) => <Figure key={pack.size} value={pack.unit} sub={`${pack.size} ${base}`} />)}
+                      </Stack>
+                    )}
+                  </TableCell>
                   <TableCell align="right">
-                    <Figure value={`${money(p.salePrice)} / ${base}`} sub={top && `${money(p.salePrice * top.size)} / ${top.unit}`} />
+                    <Figure value={money(p.salePrice)} />
                   </TableCell>
                   <TableCell>
                     <Stack direction="row" spacing={1} alignItems="center" sx={{ whiteSpace: 'nowrap' }}>

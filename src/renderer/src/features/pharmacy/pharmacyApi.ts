@@ -2,7 +2,9 @@ import { useMemo } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import {
   categoryKey,
-  parseExpiryMonth,
+  expiryDateOf,
+  isExpired,
+  parseExpiryDate,
   roundMoney,
   type PackUnit,
   type PharmacyCategory,
@@ -37,10 +39,6 @@ export function usePharmacyQuery<K extends PharmacyOp>(
   });
 }
 
-const TYPE_LABEL: Record<string, string> = { Tab: 'Tablet', 'D/W': 'Drip (D/W)', 'D/S': 'Drip (D/S)' };
-/** The type of a medicine in full, "Tab" → "Tablet". */
-export const typeLabel = (type: string): string => TYPE_LABEL[type] ?? type;
-
 /** All categories, one spelling each: the saved ones, and those that products got from a file. */
 export function useCategories(): PharmacyCategory[] {
   const { data: saved } = usePharmacyQuery('categories.list', undefined);
@@ -63,8 +61,11 @@ export const money = (value: number): string =>
   `Rs. ${new Intl.NumberFormat('en-PK', { maximumFractionDigits: 2 }).format(Number(value) || 0)}`;
 
 /** "2027-05-31T…" → "05/2027" */
+/** "2027-05-31" → "31/05/2027" */
+export const expiryText = (iso: string): string => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+
 export function formatExpiry(iso: string | null): string {
-  return iso ? `${iso.slice(5, 7)}/${iso.slice(0, 4)}` : 'No expiry';
+  return iso ? expiryText(iso) : 'No expiry';
 }
 
 /** Units that usually hold several of a smaller one. */
@@ -97,14 +98,44 @@ export const NO_EXPIRY_TEXT = 'None';
 
 export function expiryError(text: string): string | null {
   if (text === NO_EXPIRY_TEXT) return null;
-  if (!text.trim()) return 'Enter the expiry';
-  return parseExpiryMonth(text) ? null : 'Use MM/YYYY';
+  if (!text.trim()) return 'Enter the expiry.';
+  const date = parseExpiryDate(text);
+  if (!date) return 'Use DD/MM/YYYY or MM/YYYY.';
+  return isExpired(expiryDateOf(date)) ? 'This date has passed.' : null;
+}
+
+/**
+ * Text of an expiry field after a key: "22052028" becomes 22/05/2028 and "052028" becomes 05/2028.
+ * After a first number up to 12, a 2 can only start a year, because no month starts with it.
+ */
+export function typeExpiry(next: string, before: string): string {
+  // Taking characters away must not bring the slash back; pasted dates like "May-28" stay as they are.
+  if (next.length < before.length || /[a-z]|^\d{4}[-/.]/i.test(next)) return next;
+  const digits = next
+    .split(/\D+/)
+    .map((part, i, all) => (part.length === 1 && i < all.length - 1 ? `0${part}` : part))
+    .join('');
+  const pad = (n: string, max: number): string => (n.length === 1 && Number(n) > max ? `0${n}` : n);
+  const first = pad(digits.slice(0, 2), 3);
+  if (first.length < 2) return first;
+  const rest = digits.slice(digits.startsWith(first) ? 2 : 1);
+  if (Number(first) <= 12 && rest.startsWith('2')) return `${first}/${rest.slice(0, 4)}`;
+  const month = pad(rest.slice(0, 2), 1);
+  if (month.length < 2) return `${first}/${month}`;
+  return `${first}/${month}/${rest.slice(rest.startsWith(month) ? 2 : 1).slice(0, 4)}`;
 }
 
 /** Value for saving. Check `expiryError` first. */
 export function expiryValue(text: string): string | null {
-  return text === NO_EXPIRY_TEXT ? null : parseExpiryMonth(text);
+  return text === NO_EXPIRY_TEXT ? null : parseExpiryDate(text);
 }
+
+/** Days of a report, both included. */
+export interface Period {
+  from: string;
+  to: string;
+}
+export const thisMonth = (): Period => ({ from: `${todayYmd().slice(0, 8)}01`, to: todayYmd() });
 
 export const billCount = (n: number): string => `${n} ${n === 1 ? 'bill' : 'bills'}`;
 

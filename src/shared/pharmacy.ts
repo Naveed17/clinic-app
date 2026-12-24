@@ -5,6 +5,8 @@ export interface PackUnit {
   unit: string;
   /** Base units in one of this unit, e.g. 100 tablets in a box. */
   size: number;
+  /** Its own sale price. Without one it is the price of a single unit times `size`. */
+  price?: number;
 }
 
 const BASE_UNITS: Record<string, string> = {
@@ -84,37 +86,52 @@ export const roundMoney = (n: number): number => Math.round((Number(n) || 0) * 1
 /** Price or cost of one base unit: a Rs. 100 strip of 30 needs more than two decimals. */
 export const roundUnitPrice = (n: number): number => Math.round((Number(n) || 0) * 10000) / 10000;
 
-/* ── Expiry: packs print month and year, and the medicine is good until that month ends ── */
+/* ── Expiry: a day, or the month and year of the pack: then the medicine is good until that month ends ── */
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
-/** "05/2027", "May-27", "31/05/2027", "2027-05-31" → "2027-05". Null when it is not a date. */
-export function parseExpiryMonth(raw: string): string | null {
+function readExpiry(raw: string): { month: string; day: number | null } | null {
   const text = raw.trim().toLowerCase();
   let year: number | undefined;
   let month: number | undefined;
+  let day: string | undefined;
   let m: RegExpMatchArray | null;
-  if ((m = text.match(/^(\d{4})[-/.](\d{1,2})(?:[-/.]\d{1,2})?(?:[t ].*)?$/))) {
+  if ((m = text.match(/^(\d{4})[-/.](\d{1,2})(?:[-/.](\d{1,2}))?(?:[t ].*)?$/))) {
     year = Number(m[1]);
     month = Number(m[2]);
-  } else if ((m = text.match(/^(?:\d{1,2}[-/. ])?([a-z]{3,9})[-/. ,]*(\d{4}|\d{2})$/))) {
-    const name = m[1] ?? '';
+    day = m[3];
+  } else if ((m = text.match(/^(?:(\d{1,2})[-/. ])?([a-z]{3,9})[-/. ,]*(\d{4}|\d{2})$/))) {
+    day = m[1];
+    const name = m[2] ?? '';
     month = MONTHS.findIndex((x) => name.startsWith(x)) + 1;
-    year = Number(m[2]);
-  } else if ((m = text.match(/^(?:\d{1,2}[-/.])?(\d{1,2})[-/.](\d{4}|\d{2})$/))) {
-    month = Number(m[1]);
-    year = Number(m[2]);
+    year = Number(m[3]);
+  } else if ((m = text.match(/^(?:(\d{1,2})[-/.])?(\d{1,2})[-/.](\d{4}|\d{2})$/))) {
+    day = m[1];
+    month = Number(m[2]);
+    year = Number(m[3]);
   }
   if (year === undefined || month === undefined) return null;
   if (year < 100) year += 2000;
   if (month < 1 || month > 12 || year < 2000 || year > 2090) return null;
-  return `${year}-${String(month).padStart(2, '0')}`;
+  return { month: `${year}-${String(month).padStart(2, '0')}`, day: day === undefined ? null : Number(day) };
 }
 
-/** Last day of the "2027-05" month, at noon UTC so every time zone reads the same day. */
-export function expiryDateOf(month: string): Date {
-  const [y = 0, m = 0] = month.split('-').map(Number);
-  return new Date(Date.UTC(y, m, 0, 12));
+/** "05/2027", "May-27", "31/05/2027", "2027-05-31" → "2027-05". Null when it is not a date. */
+export const parseExpiryMonth = (raw: string): string | null => readExpiry(raw)?.month ?? null;
+
+/** "22/05/2027" → "2027-05-22", and "05/2027" → "2027-05-31", the last day of the month. */
+export function parseExpiryDate(raw: string): string | null {
+  const read = readExpiry(raw);
+  if (!read) return null;
+  const last = expiryDateOf(read.month).getUTCDate();
+  const day = read.day ?? last;
+  return day >= 1 && day <= last ? `${read.month}-${String(day).padStart(2, '0')}` : null;
+}
+
+/** "2027-05-22", or the last day of "2027-05", at noon UTC so every time zone reads the same day. */
+export function expiryDateOf(date: string): Date {
+  const [y = 0, m = 0, d] = date.split('-').map(Number);
+  return new Date(d === undefined ? Date.UTC(y, m, 0, 12) : Date.UTC(y, m - 1, d, 12));
 }
 
 /** Stored for goods that never expire, because MedicineBatch.expiryDate is required. */
@@ -185,7 +202,7 @@ export const categoryKey = (name: string | null | undefined): string => (name ??
 
 export interface OpeningStockInput {
   batchNumber?: string | null;
-  /** "2027-05", or null for goods without an expiry. */
+  /** "2027-05-22", or "2027-05" for the whole month; null for goods without an expiry. */
   expiry: string | null;
   /** Base units. */
   quantity: number;
@@ -405,6 +422,43 @@ export interface PharmacyOverview {
   billsWhileOff: number;
 }
 
+/** The unit of the line that holds the tax of a bill. */
+export const TAX_UNIT = 'TAX';
+
+export function requireTaxRate(value: unknown): number {
+  const rate = Number(value);
+  if (!(rate >= 0 && rate <= 100)) throw new Error('The tax must be between 0 and 100 percent.');
+  return Math.round(rate * 100) / 100;
+}
+
+/**
+ * Tax of a bill and what of it was given back. `net`: money of the items, after discount.
+ * `paid`: what the patient paid for the tax, which brings the bill to whole rupees.
+ */
+export interface BillTax {
+  net: number;
+  tax: number;
+  paid: number;
+  netBack: number;
+  taxBack: number;
+  paidBack: number;
+}
+
+/**
+ * Tax that goes back with `refund` of the items. Worked out from the running total, so all
+ * returns together give back exactly the tax of the bill.
+ */
+export function returnTax(bill: BillTax, refund: number): { tax: number; paid: number } {
+  if (bill.net <= 0) return { tax: 0, paid: 0 };
+  // Bills from before whole rupees are given back to the paisa.
+  const round = Number.isInteger(bill.paid) ? Math.round : roundMoney;
+  const share = (bill.netBack + refund) / bill.net;
+  return {
+    tax: Math.max(0, roundMoney(roundMoney(bill.tax * share) - bill.taxBack)),
+    paid: Math.max(0, roundMoney(round(bill.paid * share) - bill.paidBack)),
+  };
+}
+
 /** One line of a pharmacy bill, in single units. */
 export interface BillLine {
   id: string;
@@ -422,6 +476,7 @@ export interface BillLine {
 export interface BillDetail {
   soldBy: string | null;
   lines: BillLine[];
+  tax: BillTax;
   returns: Array<{ at: string; by: string | null; reason: string; amount: number; items: string[] }>;
 }
 
@@ -447,7 +502,9 @@ export function returnShare(
   line: { sold: number; returned: number; lineTotal: number; discount: number },
   quantity: number,
 ): { gross: number; net: number } {
-  const upTo = (amount: number, units: number): number => roundMoney((amount * units) / line.sold);
+  // Bills from before whole rupees are given back to the paisa.
+  const round = Number.isInteger(line.lineTotal) && Number.isInteger(line.discount) ? Math.round : roundMoney;
+  const upTo = (amount: number, units: number): number => round((amount * units) / line.sold);
   const part = (amount: number): number =>
     roundMoney(upTo(amount, line.returned + quantity) - upTo(amount, line.returned));
   return { gross: part(line.lineTotal), net: part(roundMoney(line.lineTotal - line.discount)) };
@@ -479,6 +536,8 @@ export interface ReportDay {
   profit: number;
   /** Service and lab money, less what was given back. */
   services: number;
+  /** Sales tax, less what was given back. In none of the other figures. */
+  tax: number;
   /** Cost of stock counted short, damaged or thrown away, less what was counted over. */
   losses: number;
 }
@@ -493,6 +552,21 @@ export interface SalesReport {
   returns: Array<{ at: string; invoiceNumber: string; patientName: string; items: string; reason: string; by: string | null; amount: number }>;
   adjustments: Array<{
     id: string; at: string; name: string; unit: string; batchNumber: string; quantity: number; value: number; reason: string; by: string | null;
+  }>;
+}
+
+/** The sales tax of a period, newest first. Lines of a return are below zero. */
+export interface TaxReport {
+  collected: number;
+  givenBack: number;
+  due: number;
+  /** Money of the items the tax was on, after discount and returns. */
+  net: number;
+  rows: Array<{
+    id: string; at: string; returned: boolean; invoiceNumber: string; patientName: string; net: number;
+    /** Percent, null when the bill does not say it. */
+    rate: number | null;
+    tax: number;
   }>;
 }
 
@@ -556,6 +630,8 @@ export interface SaleInput {
   patientId: string;
   prescriptionId?: string | null;
   discount: number;
+  /** The percent on the screen. Saving stops when the admin has changed it since. */
+  taxRate?: number;
   notes?: string | null;
   lines: SaleLineInput[];
   /** Must add up to the bill exactly. */
@@ -576,25 +652,38 @@ export type SaleResult = { ok: true; id: string; invoiceNumber: string } | { ok:
 
 /** Price of a pack of `size` when one base unit costs `perBase`. */
 export const packPrice = (perBase: number, size: number): number => roundMoney(perBase * size);
+/** Sale price of the unit with this size: the one set for the pack, or the one that follows from a single unit. */
+export function unitPriceOf(product: { salePrice: number; packs: PackUnit[] }, size: number): number {
+  const own = Number(product.packs.find((p) => p.size === size)?.price);
+  return own > 0 ? roundMoney(own) : packPrice(product.salePrice, size);
+}
 
-/** Bill totals: the same sums on the screen and when saving. */
+/** A bill has no paisa: every line of it is in whole rupees, and never free by rounding. */
+export function lineAmount(quantity: number, unitPrice: number): number {
+  const exact = roundMoney(quantity * unitPrice);
+  return exact > 0 ? Math.max(1, Math.round(exact)) : 0;
+}
+
+/** Bill totals: the same sums on the screen and when saving. The tax is exact, what is paid is in whole rupees. */
 export function saleTotals(
   lines: Array<{ quantity: number; unitPrice: number }>,
   discount: number,
-): { subtotal: number; total: number } {
-  const subtotal = roundMoney(lines.reduce((sum, l) => sum + roundMoney(l.quantity * l.unitPrice), 0));
-  return { subtotal, total: roundMoney(subtotal - discount) };
+  taxRate = 0,
+): { subtotal: number; tax: number; total: number } {
+  const subtotal = lines.reduce((sum, l) => sum + lineAmount(l.quantity, l.unitPrice), 0);
+  const tax = roundMoney((Math.max(0, subtotal - discount) * taxRate) / 100);
+  return { subtotal, tax, total: Math.round(roundMoney(subtotal - discount + tax)) };
 }
 
-/** Share an amount by weight, to the paisa: the parts always add up to the whole. */
+/** Share whole rupees by weight: the parts are whole too and always add up to the amount. */
 export function splitAmount(amount: number, weights: number[]): number[] {
   const all = weights.reduce((a, b) => a + b, 0);
   let weight = 0;
   let given = 0;
   return weights.map((w) => {
     weight += w;
-    const upTo = all > 0 ? roundMoney((amount * weight) / all) : 0;
-    const part = roundMoney(upTo - given);
+    const upTo = all > 0 ? Math.round((amount * weight) / all) : 0;
+    const part = upTo - given;
     given = upTo;
     return part;
   });
@@ -635,6 +724,9 @@ export interface PharmacyOps {
   'categories.assign': [{ name: string; add: string[]; remove: string[] }, { ok: true }];
   /** The medicines go to `moveTo`, or are left without a category. */
   'categories.remove': [{ name: string; moveTo: string | null }, { ok: true }];
+  /** Percent added to every new bill, 0 for none. */
+  'tax.get': [undefined, number];
+  'tax.save': [{ rate: number }, { ok: true }];
   'pos.products': [undefined, PosProduct[]];
   'pos.labOrders': [{ patientId: string }, PosServiceOrder[]];
   'pos.prescriptions': [{ date: string }, PrescriptionItem[]];
@@ -646,6 +738,7 @@ export interface PharmacyOps {
   'stock.list': [undefined, StockBatch[]];
   'stock.count': [StockCountInput, { changed: number }];
   'reports.sales': [{ from: string; to: string }, SalesReport];
+  'reports.tax': [{ from: string; to: string }, TaxReport];
   'suppliers.list': [undefined, Supplier[]];
   'suppliers.save': [{ id?: string; input: SupplierInput }, { id: string }];
   'suppliers.remove': [{ id: string }, { ok: true }];

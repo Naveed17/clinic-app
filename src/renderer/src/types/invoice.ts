@@ -30,6 +30,8 @@ export interface Invoice {
   patient: InvoicePerson;
   subtotal: number;
   discount: number;
+  /** Pharmacy bills only. */
+  tax?: number;
   total: number;
   amountPaid: number;
   notes: string | null;

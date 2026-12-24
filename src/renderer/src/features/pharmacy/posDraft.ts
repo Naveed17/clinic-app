@@ -1,38 +1,84 @@
 import { useEffect, useState } from 'react';
-import { packPrice, prescribedQuantity, type PosProduct, type PosServiceOrder, type PrescriptionItem } from '@shared/pharmacy';
+import type { UseFormReturn } from 'react-hook-form';
+import { z } from 'zod';
+import { prescribedQuantity, roundMoney, saleTotals, type PosProduct, type PosServiceOrder, type PrescriptionItem, unitPriceOf } from '@shared/pharmacy';
 import type { TokenPerson } from '@/types/token';
+import { money, num } from './pharmacyApi';
+import { isCount, setFields, useZodForm } from './zodForm';
 
-export interface CartLine {
-  key: string;
-  type: 'MEDICINE' | 'SERVICE';
+const cartLine = z.object({
+  key: z.string(),
+  type: z.enum(['MEDICINE', 'SERVICE']),
   /** Empty until a prescribed name is matched to a product. */
-  medicineId: string;
+  medicineId: z.string(),
   /** Service name, or the name the doctor wrote. */
-  name: string;
-  size: number;
-  quantity: string;
+  name: z.string(),
+  size: z.number(),
+  quantity: z.string(),
   /** Services only: medicines take the product's price. */
-  price: string;
-  labOrderId: string | null;
+  price: z.string(),
+  labOrderId: z.string().nullable(),
+  /** A lab order without a price: the counter enters it. */
+  askPrice: z.boolean().optional(),
   /** What the doctor wrote about the dose. */
-  note: string;
+  note: z.string(),
+});
+export type CartLine = z.infer<typeof cartLine>;
+
+const draftFields = z.object({
+  /** Becomes the bill's id, so saving the same draft twice makes one bill. */
+  id: z.string(),
+  patient: z.custom<TokenPerson | null>().refine(Boolean, 'Choose the patient.'),
+  prescriptionId: z.string().nullable(),
+  lines: z.array(cartLine),
+  discount: z.string(),
+  discountIn: z.enum(['rs', 'percent']),
+  notes: z.string(),
+  method: z.string(),
+  /** Second way of paying, when the bill is paid in two parts. */
+  secondMethod: z.string(),
+  secondAmount: z.string(),
+  received: z.string(),
+});
+export type Draft = z.infer<typeof draftFields>;
+
+/** The money of the open bill: the same sums for the screen and for the checks. */
+export function billOf(draft: Draft, products: Map<string, PosProduct>, taxRate: number) {
+  const priced = draft.lines.map((l) => ({
+    quantity: num(l.quantity) || 0,
+    unitPrice: l.type === 'SERVICE' ? num(l.price) || 0 : linePrice(l, products.get(l.medicineId)),
+  }));
+  const { subtotal } = saleTotals(priced, 0);
+  const typed = num(draft.discount) || 0;
+  const discount = draft.discountIn === 'percent' ? Math.round(roundMoney((subtotal * typed) / 100)) : roundMoney(typed);
+  const { tax, total } = saleTotals(priced, discount, taxRate);
+  const second = draft.secondMethod ? roundMoney(num(draft.secondAmount) || 0) : 0;
+  const first = roundMoney(total - second);
+  const cash = (draft.method === 'CASH' ? first : 0) + (draft.secondMethod === 'CASH' ? second : 0);
+  return { priced, subtotal, discount, tax, total, first, second, cash };
 }
 
-export interface Draft {
-  /** Becomes the bill's id, so saving the same draft twice makes one bill. */
-  id: string;
-  patient: TokenPerson | null;
-  prescriptionId: string | null;
-  lines: CartLine[];
-  discount: string;
-  discountIn: 'rs' | 'percent';
-  notes: string;
-  method: string;
-  /** Second way of paying, when the bill is paid in two parts. */
-  secondMethod: string;
-  secondAmount: string;
-  received: string;
-}
+const schemaOf = (products: Map<string, PosProduct>, taxRate: number) =>
+  draftFields.superRefine((d, ctx) => {
+    const issue = (path: Array<string | number>, message: string): void => ctx.addIssue({ code: 'custom', path, message });
+    if (d.lines.length === 0) issue(['lines'], 'Add at least one item.');
+    for (const [i, l] of d.lines.entries()) {
+      if (l.type === 'MEDICINE' && !products.has(l.medicineId)) issue(['lines', i, 'medicineId'], 'Choose a product, or remove the line.');
+      if (l.type === 'SERVICE' && !l.name.trim()) issue(['lines', i, 'name'], 'Write the name of the service.');
+      if (l.type === 'SERVICE' && !(num(l.price) > 0)) issue(['lines', i, 'price'], 'Enter the price.');
+      if (!isCount(num(l.quantity))) issue(['lines', i, 'quantity'], 'Enter the quantity.');
+    }
+    const { subtotal, discount, total, second, cash } = billOf(d, products, taxRate);
+    if (!(num(d.discount) >= 0)) issue(['discount'], 'Enter 0 or more.');
+    else if (!Number.isInteger(discount)) issue(['discount'], 'Enter whole rupees.');
+    else if (discount > subtotal) issue(['discount'], 'More than the bill.');
+    if (d.secondMethod && !(second > 0 && second < total)) issue(['secondAmount'], 'Enter a part of the bill.');
+    else if (!Number.isInteger(second)) issue(['secondAmount'], 'Enter whole rupees.');
+    const received = num(d.received);
+    if (cash > 0 && d.received.trim() && !(received >= cash)) {
+      issue(['received'], `${money(roundMoney(cash - (received || 0)))} is still to be paid.`);
+    }
+  });
 
 export const newDraft = (): Draft => ({
   id: crypto.randomUUID(),
@@ -70,6 +116,7 @@ export const serviceLine = (order?: PosServiceOrder): CartLine => ({
   quantity: '1',
   price: order && order.price > 0 ? String(order.price) : '',
   labOrderId: order?.id ?? null,
+  askPrice: Boolean(order) && !(Number(order?.price) > 0),
   note: '',
 });
 
@@ -100,25 +147,33 @@ export function draftFromPrescription(rx: PrescriptionItem, products: PosProduct
 }
 
 export const linePrice = (line: CartLine, product: PosProduct | undefined): number =>
-  product ? packPrice(product.salePrice, line.size) : 0;
+  product ? unitPriceOf(product, line.size) : 0;
 
 /**
  * The open bill, kept on this PC per user: leaving the screen, a restart or the module being
  * turned off does not lose it.
  */
-export function useDraft(userId: string): [Draft, (next: Draft | ((d: Draft) => Draft)) => void] {
+export function useDraft(
+  userId: string,
+  products: Map<string, PosProduct>,
+  taxRate: number,
+): [Draft, (next: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => void, UseFormReturn<Draft>] {
   const key = `clinic-pharmacy-draft-${userId}`;
-  const [draft, setDraft] = useState<Draft>(() => {
+  const [first] = useState<Draft>(() => {
     try {
       const saved = JSON.parse(window.localStorage.getItem(key) ?? 'null') as Draft | null;
-      return saved && Array.isArray(saved.lines) ? { ...newDraft(), ...saved } : newDraft();
+      return saved && Array.isArray(saved.lines) ? { ...newDraft(), ...saved, lines: saved.lines.map((l) => ({ ...l, askPrice: l.askPrice ?? Boolean(l.labOrderId && !l.price) })) }
+        : newDraft();
     } catch {
       return newDraft();
     }
   });
+  const form = useZodForm<Draft>(schemaOf(products, taxRate), first);
+  const draft = form.watch();
+  const text = draft.patient || draft.lines.length > 0 ? JSON.stringify(draft) : '';
   useEffect(() => {
-    if (draft.patient || draft.lines.length > 0) window.localStorage.setItem(key, JSON.stringify(draft));
+    if (text) window.localStorage.setItem(key, text);
     else window.localStorage.removeItem(key);
-  }, [draft, key]);
-  return [draft, setDraft];
+  }, [text, key]);
+  return [draft, (next) => setFields(form, typeof next === 'function' ? next(form.getValues()) : next), form];
 }

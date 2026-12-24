@@ -29,6 +29,8 @@ export function AppSpeedDial(): React.JSX.Element | null {
   // License gates
   const isAiActive = can('ai');
   const isChatActive = can('chat') && location.pathname !== '/chat';
+  // The save button of the bill is in this corner.
+  const showButton = location.pathname !== '/pharmacy/pos';
 
   // Listen for global shortcut or link event to open AI Assistant
   useEffect(() => {
@@ -119,7 +121,7 @@ export function AppSpeedDial(): React.JSX.Element | null {
       )}
 
       {/* Unified SpeedDial Floating Action */}
-      <Box sx={{ position: 'fixed', right: 24, bottom: 24, zIndex: 1400 }}>
+      <Box sx={{ position: 'fixed', right: 24, bottom: 24, zIndex: 1400, display: showButton ? 'block' : 'none' }}>
         <SpeedDial
           ariaLabel="Quick Assistants SpeedDial"
           icon={

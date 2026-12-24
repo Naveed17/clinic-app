@@ -14,6 +14,8 @@ export const PHARMACY_ROLES = {
   counter: ['pharmacist', 'receptionist'] as AppRole[],
   /** Products, stock, purchases and suppliers. */
   manage: ['pharmacist'] as AppRole[],
+  /** Rules of the clinic, such as the sales tax. */
+  settings: ['admin'] as AppRole[],
 };
 
 const OFF_MESSAGE = 'The Pharmacy module is not enabled for this clinic.';

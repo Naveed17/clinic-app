@@ -10,6 +10,7 @@ import {
   packSizes,
   ownBaseUnit,
   parsePacks,
+  roundMoney,
   productBaseUnit,
   writeUnits,
   type ImportResult,
@@ -78,7 +79,10 @@ export async function listProducts(): Promise<PharmacyProduct[]> {
 function cleanUnits(input: ProductInput, name: string): string {
   const baseUnit = cleanText(input.baseUnit) ?? baseUnitOf(input.type);
   const packs = input.packs
-    ? input.packs.map((p) => ({ unit: cleanText(p.unit) ?? '', size: requireInt(p.size, `${name}: size of 1 ${p.unit}`, 2) }))
+    ? input.packs.map((p) => {
+        const price = roundMoney(requireAmount(p.price, `${name}: price of 1 ${p.unit}`));
+        return { unit: cleanText(p.unit) ?? '', size: requireInt(p.size, `${name}: size of 1 ${p.unit}`, 2), ...(price > 0 ? { price } : {}) };
+      })
     : buildPacks(requireInt(input.perStrip, `${name}: strip size`, 1), requireInt(input.stripsPerBox, `${name}: box size`, 1));
   const units = [baseUnit, ...packs.map((p) => p.unit)].map((u) => u.toLowerCase());
   if (units.includes('') || new Set(units).size < units.length) throw new Error(`${name}: each unit needs its own name.`);
@@ -249,7 +253,10 @@ export async function importProducts(rows: ImportRow[], actor: ActorContext): Pr
         // The file knows strips and boxes only; other packs of the product stay.
         if (input.packs && (cells.perStrip !== undefined || cells.stripsPerBox !== undefined)) {
           const others = input.packs.filter((p) => p.unit !== 'Strip' && p.unit !== 'Box');
-          input.packs = [...others, ...buildPacks(input.perStrip, input.stripsPerBox)];
+          const before = input.packs;
+          const fromFile = buildPacks(input.perStrip, input.stripsPerBox);
+          // A pack that did not change keeps its own price.
+          input.packs = [...others, ...fromFile.map((n) => before.find((p) => p.unit === n.unit && p.size === n.size) ?? n)];
         }
         return { existing, product: await writeProduct(tx, existing, input) };
       });

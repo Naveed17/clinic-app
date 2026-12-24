@@ -1,15 +1,18 @@
 import { useMemo, useState } from 'react';
 import { Alert, Button, Chip, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { z } from 'zod';
 import { SubmitButton } from '@/components/DialogUI';
 import { TableRowsSkeleton } from '@/components/LoadingUI';
 import {
   SearchField, TableBody, TableCell, TableHead, TablePageShell, TablePager, TableRow, chipSx, tableSx,
 } from '@/components/TableUI';
 import { COUNT_REASONS, expiresSoon, formatStock, type StockBatch } from '@shared/pharmacy';
-import { formatExpiry, money, num, pharmacyCall, typeLabel, usePharmacyQuery } from './pharmacyApi';
+import { formatExpiry, money, num, pharmacyCall, usePharmacyQuery } from './pharmacyApi';
 import { NumberField } from './PharmacyFields';
+import { FormText } from './FormFields';
 import { EmptyRow, Figure, IconText, MedicineCell } from './PharmacyTable';
+import { useZodForm } from './zodForm';
 
 const PER_PAGE = 25;
 type Show = 'all' | 'soon' | 'expired';
@@ -20,6 +23,7 @@ const stateOf = (b: StockBatch): 'expired' | 'soon' | 'ok' =>
 /** What was typed for a batch, with the stock the screen showed at that moment. */
 type Counted = Record<string, { text: string; expected: number }>;
 const OTHER = 'Other';
+const emptyCount = { counted: {} as Counted, reason: COUNT_REASONS[0] as string, note: '' };
 
 export function StockPage(): React.JSX.Element {
   const qc = useQueryClient();
@@ -29,15 +33,27 @@ export function StockPage(): React.JSX.Element {
   const [page, setPage] = useState(0);
   /** Id of the open count, so saving twice counts once. Null: only looking. */
   const [countId, setCountId] = useState<string | null>(null);
-  const [counted, setCounted] = useState<Counted>({});
-  const [reason, setReason] = useState<string>(COUNT_REASONS[0]);
-  const [note, setNote] = useState('');
+  const schema = z.object({
+    counted: z.record(z.string(), z.object({ text: z.string(), expected: z.number() })),
+    reason: z.string(),
+    note: z.string(),
+  }).superRefine((v, ctx) => {
+    if (v.reason === OTHER && !v.note.trim()) ctx.addIssue({ code: 'custom', path: ['note'], message: 'Write the reason.' });
+    const lines = typedLines(v.counted);
+    for (const l of lines) {
+      if (!(Number.isInteger(l.counted) && l.counted >= 0)) {
+        ctx.addIssue({ code: 'custom', path: ['counted', l.batchId, 'text'], message: 'Enter a whole number.' });
+      }
+    }
+    if (lines.length === 0) ctx.addIssue({ code: 'custom', path: ['counted'], message: 'Enter the counted stock of at least one batch.' });
+  });
+  const form = useZodForm<z.infer<typeof schema>>(schema, emptyCount);
+  const { counted, reason, note } = form.watch();
+  const { errors } = form.formState;
 
   function openCount(open: boolean): void {
     setCountId(open ? crypto.randomUUID() : null);
-    setCounted({});
-    setReason(COUNT_REASONS[0]);
-    setNote('');
+    form.reset(emptyCount);
     mutation.reset();
   }
 
@@ -52,12 +68,19 @@ export function StockPage(): React.JSX.Element {
   }, [batches, search, show, countId]);
   const value = filtered.reduce((sum, b) => sum + Math.max(0, b.quantity) * b.unitCost, 0);
   // Sold from since it was typed: the count is dropped, and the row asks for it again.
-  const isStale = (b: StockBatch): boolean => (counted[b.batchId]?.expected ?? b.quantity) !== b.quantity;
-  const typed = batches.flatMap((b) => {
-    const text = counted[b.batchId]?.text.trim();
-    return text && !isStale(b) ? [{ batchId: b.batchId, expected: b.quantity, counted: num(text) }] : [];
-  });
-  const badCount = typed.some((l) => !(Number.isInteger(l.counted) && l.counted >= 0));
+  const isStale = (b: StockBatch, from = counted): boolean => (from[b.batchId]?.expected ?? b.quantity) !== b.quantity;
+  function typedLines(from: Counted): Array<{ batchId: string; expected: number; counted: number }> {
+    return batches.flatMap((b) => {
+      const text = from[b.batchId]?.text.trim();
+      return text && !isStale(b, from) ? [{ batchId: b.batchId, expected: b.quantity, counted: num(text) }] : [];
+    });
+  }
+  const typed = typedLines(counted);
+  const current = Math.min(page, Math.max(0, Math.ceil(filtered.length / PER_PAGE) - 1));
+  const shown = filtered.slice(current * PER_PAGE, (current + 1) * PER_PAGE);
+  /** A wrong one that is on another page of the list is named above it. */
+  const wrong = batches.find((b) => errors.counted?.[b.batchId] && !shown.includes(b));
+  const countError = wrong ? `${wrong.name}, batch ${wrong.batchNumber}: enter a whole number.` : (errors.counted?.message as string | undefined);
   const mutation = useMutation({
     mutationFn: () =>
       pharmacyCall('stock.count', {
@@ -70,7 +93,6 @@ export function StockPage(): React.JSX.Element {
     onSettled: () => qc.invalidateQueries({ queryKey: ['pharmacy'] }),
     meta: { toast: 'Stock saved', errorToast: false },
   });
-  const current = Math.min(page, Math.max(0, Math.ceil(filtered.length / PER_PAGE) - 1));
 
   return (
     <TablePageShell
@@ -105,19 +127,19 @@ export function StockPage(): React.JSX.Element {
           {error && <Alert severity="error" sx={{ m: 2 }}>{error.message}</Alert>}
           {countId && (
             <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ px: 2.5, py: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
-              <TextField select label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} sx={{ minWidth: 200 }}>
+              <FormText control={form.control} name="reason" select label="Reason" sx={{ minWidth: 200 }}>
                 {COUNT_REASONS.map((r) => <MenuItem key={r} value={r}>{r}</MenuItem>)}
-              </TextField>
-              <TextField label="Note" required={reason === OTHER} value={note} onChange={(e) => setNote(e.target.value)} sx={{ flex: 1, minWidth: 160 }} />
+              </FormText>
+              <FormText control={form.control} name="note" label="Note" required={reason === OTHER} sx={{ flex: 1, minWidth: 160 }} />
               <Typography variant="body2" color="text.secondary">{typed.length} entered</Typography>
               <Button onClick={() => openCount(false)} disabled={mutation.isPending}>Cancel</Button>
               <SubmitButton
                 loading={mutation.isPending}
-                disabled={typed.length === 0 || badCount || (reason === OTHER && !note.trim())}
-                onClick={() => mutation.mutate()}
+                onClick={() => void form.handleSubmit(() => mutation.mutate())()}
               >
                 Save stock
               </SubmitButton>
+              {countError && <Typography fontSize={13} color="error.main" width="100%">{countError}</Typography>}
               {mutation.error && <Alert severity="error" sx={{ width: '100%' }}>{mutation.error.message}</Alert>}
             </Stack>
           )}
@@ -151,11 +173,11 @@ export function StockPage(): React.JSX.Element {
             {batches.length === 0 ? 'No stock yet. Enter a purchase in Stock In, or add opening stock in Products.' : 'No batches found.'}
           </EmptyRow>
         ) : (
-          filtered.slice(current * PER_PAGE, (current + 1) * PER_PAGE).map((b) => {
+          shown.map((b) => {
             const state = stateOf(b);
             return (
               <TableRow key={b.batchId} sx={tableSx.row}>
-                <TableCell><MedicineCell name={b.name} sub={typeLabel(b.type)} /></TableCell>
+                <TableCell><MedicineCell name={b.name} sub={b.baseUnit} /></TableCell>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>{b.batchNumber}</TableCell>
                 <TableCell>
                   <IconText tone={state === 'expired' ? 'error' : state === 'soon' ? 'warning' : 'info'}>
@@ -173,9 +195,10 @@ export function StockPage(): React.JSX.Element {
                   <TableCell sx={{ width: 180 }}>
                     <NumberField
                       value={isStale(b) ? '' : (counted[b.batchId]?.text ?? '')}
-                      helperText={isStale(b) ? 'Stock changed, count again' : undefined}
+                      error={Boolean(errors.counted?.[b.batchId])}
+                      helperText={isStale(b) ? 'Stock changed, count again' : errors.counted?.[b.batchId]?.text?.message}
                       slotProps={{ htmlInput: { min: 0, step: 1, 'aria-label': `Counted ${b.name} ${b.batchNumber}` } }}
-                      onChange={(e) => setCounted({ ...counted, [b.batchId]: { text: e.target.value, expected: b.quantity } })}
+                      onChange={(e) => form.setValue('counted', { ...counted, [b.batchId]: { text: e.target.value, expected: b.quantity } })}
                     />
                   </TableCell>
                 )}

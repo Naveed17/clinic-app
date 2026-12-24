@@ -8,7 +8,7 @@ import { countStock } from './count.service';
 import { getPharmacyOverview } from './overview.service';
 import { addProductOpening, importProducts, listProducts, listStock, saveProduct } from './products.service';
 import { getPurchase, lastPurchase, listPurchases, returnPurchase, savePurchase } from './purchases.service';
-import { salesReport } from './reports.service';
+import { salesReport, taxReport } from './reports.service';
 import { listPosProducts, listPrescriptions, listUnbilledLabOrders, saveSale } from './sales.service';
 import {
   listSuppliers,
@@ -18,6 +18,7 @@ import {
   saveSupplier,
   supplierLedger,
 } from './suppliers.service';
+import { readTaxRate, saveTaxRate } from './tax.service';
 
 type Operation<K extends PharmacyOp> = {
   roles: AppRole[];
@@ -26,7 +27,7 @@ type Operation<K extends PharmacyOp> = {
   run: (input: PharmacyOpInput<K>, actor: ActorContext) => Promise<PharmacyOpOutput<K>>;
 };
 
-const { overview, counter, manage } = PHARMACY_ROLES;
+const { overview, counter, manage, settings } = PHARMACY_ROLES;
 
 /**
  * Every pharmacy operation with who may run it. IPC and the LAN API both go through this list,
@@ -43,6 +44,8 @@ export const PHARMACY_OPERATIONS: { [K in PharmacyOp]: Operation<K> } = {
   'categories.update': { roles: manage, writes: true, run: updateCategory },
   'categories.assign': { roles: manage, writes: true, run: assignCategory },
   'categories.remove': { roles: manage, writes: true, run: removeCategory },
+  'tax.get': { roles: [...settings, ...counter], run: () => readTaxRate() },
+  'tax.save': { roles: settings, writes: true, run: saveTaxRate },
   'pos.products': { roles: counter, run: () => listPosProducts() },
   'pos.labOrders': { roles: counter, run: (i) => listUnbilledLabOrders(i.patientId) },
   'pos.prescriptions': { roles: counter, run: (i) => listPrescriptions(i.date) },
@@ -53,6 +56,8 @@ export const PHARMACY_OPERATIONS: { [K in PharmacyOp]: Operation<K> } = {
   'stock.list': { roles: manage, run: () => listStock() },
   'stock.count': { roles: manage, writes: true, run: countStock },
   'reports.sales': { roles: manage, run: salesReport },
+  // The admin sees it too: the clinic pays this money on.
+  'reports.tax': { roles: overview, run: taxReport },
   'suppliers.list': { roles: manage, run: () => listSuppliers() },
   'suppliers.save': { roles: manage, writes: true, run: saveSupplier },
   'suppliers.remove': { roles: manage, writes: true, run: (i) => removeSupplier(i.id) },

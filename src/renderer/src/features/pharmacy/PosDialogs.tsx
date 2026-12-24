@@ -1,11 +1,8 @@
-import { useState } from 'react';
 import { Alert, Button, Dialog, DialogActions, DialogContent, Stack, Typography } from '@mui/material';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import {
   ConfirmDialog, FormDialogTitle, SubmitButton, dialogActionsSx, dialogCancelBtnSx, dialogContentSx, dialogPaperProps,
 } from '@/components/DialogUI';
-import { invoicesService } from '@/services/invoices.service';
-import { printInvoiceReceipt } from '@/utils/printInvoiceReceipt';
 import type { SaleShortage } from '@shared/pharmacy';
 import { money } from './pharmacyApi';
 
@@ -44,33 +41,26 @@ export interface SavedBill {
   change: number;
 }
 
-export function SavedDialog({ bill, onClose }: { bill: SavedBill; onClose: () => void }): React.JSX.Element {
-  const [printing, setPrinting] = useState(false);
-  const [error, setError] = useState('');
-  async function print(): Promise<void> {
-    setPrinting(true);
-    setError('');
-    try {
-      const invoice = await invoicesService.get(bill.id);
-      if (!invoice) throw new Error('The bill could not be opened.');
-      await printInvoiceReceipt(invoice);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Print failed');
-    } finally {
-      setPrinting(false);
-    }
-  }
+/** After a sale. The receipt is already on its way to the printer. */
+export function SavedDialog({
+  bill, printing, error, onPrint, onClose,
+}: { bill: SavedBill; printing: boolean; error?: string; onPrint: () => void; onClose: () => void }): React.JSX.Element {
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs" PaperProps={dialogPaperProps}>
-      <FormDialogTitle title="Bill saved" subtitle={bill.invoiceNumber} />
+      <FormDialogTitle title="Order confirmed" subtitle={bill.invoiceNumber} />
       <DialogContent sx={dialogContentSx}>
-        {error && <Alert severity="error" sx={{ mb: 2 }}>{error} The bill is saved: print it again here or from Bills & Returns.</Alert>}
+        {error && <Alert severity="error" sx={{ mb: 2 }}>The bill is saved but was not printed: {error}</Alert>}
         <Typography variant="h5" fontWeight={800}>{money(bill.total)} paid</Typography>
         {bill.change > 0 && <Typography variant="h6" color="warning.main">Give back {money(bill.change)}</Typography>}
+        {!error && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            {printing ? 'Printing the receipt…' : 'The receipt was sent to the printer.'}
+          </Typography>
+        )}
       </DialogContent>
       <DialogActions sx={dialogActionsSx}>
-        <Button onClick={onClose} sx={dialogCancelBtnSx}>New bill</Button>
-        <SubmitButton autoFocus loading={printing} startIcon={<PrintOutlinedIcon />} onClick={() => void print()}>Print receipt</SubmitButton>
+        <Button disabled={printing} startIcon={<PrintOutlinedIcon />} onClick={onPrint} sx={dialogCancelBtnSx}>Print again</Button>
+        <SubmitButton autoFocus onClick={onClose}>New bill</SubmitButton>
       </DialogActions>
     </Dialog>
   );

@@ -7,6 +7,7 @@ import {
 } from '@/components/TableUI';
 import { EmptyRow, NameCell } from './PharmacyTable';
 import type { PrescriptionItem } from '@shared/pharmacy';
+import { DateField } from './DateFields';
 import { todayYmd, usePharmacyQuery } from './pharmacyApi';
 
 type Show = 'PENDING' | 'DISPENSED' | 'all';
@@ -37,11 +38,7 @@ export function PrescriptionTable({
       toolbar={
         <>
           <SearchField value={search} onChange={setSearch} placeholder="Search patient, doctor or token" sx={{ flex: 1, maxWidth: 340 }} />
-          <TextField
-            size="small" type="date" label="Date" value={date}
-            onChange={(e) => setDate(e.target.value || todayYmd())}
-            slotProps={{ inputLabel: { shrink: true }, htmlInput: { max: todayYmd() } }}
-          />
+          <DateField size="small" label="Date" value={date} onChange={(d) => d && setDate(d)} disableFuture sx={{ width: 170 }} />
           <TextField select size="small" label="Show" value={show} sx={{ minWidth: 150 }} onChange={(e) => setShow(e.target.value as Show)}>
             <MenuItem value="PENDING">Waiting</MenuItem>
             <MenuItem value="DISPENSED">Given</MenuItem>

@@ -18,16 +18,19 @@ import { ConfirmDialog, SubmitButton, dialogPaperProps } from '@/components/Dial
 import { PatientAutocomplete } from '@/components/PatientAutocomplete';
 import { chipSx, softCardSx } from '@/components/TableUI';
 import { useAuth } from '@/features/auth/AuthContext';
+import { invoicesService } from '@/services/invoices.service';
+import { printInvoiceReceipt } from '@/utils/printInvoiceReceipt';
 import {
-  PAYMENT_METHODS, roundMoney, saleTotals, type PosProduct, type PrescriptionItem, type SaleShortage,
+  PAYMENT_METHODS, roundMoney, type PosProduct, type PrescriptionItem, type SaleShortage,
 } from '@shared/pharmacy';
 import { money, num, pharmacyCall, usePharmacyQuery } from './pharmacyApi';
+import { FormNumber, FormText } from './FormFields';
 import { NumberField } from './PharmacyFields';
 import { RowAction } from './PharmacyTable';
 import { PosCart, ProductSearch } from './PosCart';
 import { SavedDialog, ShortageDialog, type SavedBill } from './PosDialogs';
 import {
-  draftFromPrescription, linePrice, medicineLine, newDraft, serviceLine, useDraft, type CartLine, type Draft,
+  billOf, draftFromPrescription, medicineLine, newDraft, serviceLine, useDraft, type CartLine, type Draft,
 } from './posDraft';
 import { PrescriptionTable } from './PrescriptionTable';
 
@@ -45,10 +48,8 @@ const payPanelSx = {
   overflow: 'hidden',
   display: 'flex',
   flexDirection: 'column',
-  alignSelf: 'start',
-  maxHeight: '100%',
-  // There the save button is as low as the chat button, so it ends before it.
-  '@media (min-width: 1200px) and (max-height: 940px)': { '& .save': { pr: 9 } },
+  // As high as the list beside it.
+  minHeight: 0,
 } as const;
 const methodsSx = {
   display: 'grid',
@@ -64,31 +65,41 @@ const methodsSx = {
   },
 };
 
+/** Hidden for now: set to true to bring back the "Service / Lab" button. */
+const SHOW_SERVICE_BUTTON: boolean = false;
+
+/** Straight to the receipt printer, without a preview. */
+async function printBill(id: string): Promise<void> {
+  const invoice = await invoicesService.get(id);
+  if (!invoice) throw new Error('The bill could not be opened.');
+  await printInvoiceReceipt(invoice, { silent: true });
+}
+
 export function PosPage(): React.JSX.Element {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
-  const [draft, setDraft] = useDraft(user?.id ?? '');
   const { data: products = [], isSuccess, error: loadError } = usePharmacyQuery('pos.products', undefined);
+  const { data: taxRate = 0 } = usePharmacyQuery('tax.get', undefined);
+  const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const [draft, setDraft, form] = useDraft(user?.id ?? '', byId, taxRate);
+  const { control } = form;
+  const { errors } = form.formState;
   const { data: labOrders = [] } = usePharmacyQuery('pos.labOrders', { patientId: draft.patient?.id ?? '' }, Boolean(draft.patient));
-  const [tried, setTried] = useState(false);
-  const [error, setError] = useState('');
   const [short, setShort] = useState<SaleShortage[] | null>(null);
   const [saved, setSaved] = useState<SavedBill | null>(null);
   const [choosing, setChoosing] = useState(false);
   /** A prescription waiting for the answer to "replace the open bill?". */
   const [replacing, setReplacing] = useState<PrescriptionItem | null>(null);
-  const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
 
-  const patch = (change: Partial<Draft>): void => setDraft((d) => ({ ...d, ...change }));
+  const patch = (change: Partial<Draft>): void => setDraft(change);
   const patchLine = (key: string, change: Partial<CartLine>): void =>
-    setDraft((d) => ({ ...d, lines: d.lines.map((l) => (l.key === key ? { ...l, ...change } : l)) }));
+    setDraft((d) => ({ lines: d.lines.map((l) => (l.key === key ? { ...l, ...change } : l)) }));
 
   function start(next: Draft): void {
-    setDraft(next);
-    setTried(false);
-    setError('');
+    form.reset(next);
+    mutation.reset();
   }
   function openPrescription(rx: PrescriptionItem): void {
     setChoosing(false);
@@ -108,44 +119,19 @@ export function PosPage(): React.JSX.Element {
   function addProduct(p: PosProduct): void {
     setDraft((d) => {
       const same = d.lines.find((l) => l.medicineId === p.id && l.size === 1);
-      if (!same) return { ...d, lines: [...d.lines, medicineLine(p)] };
+      if (!same) return { lines: [...d.lines, medicineLine(p)] };
       const quantity = String((num(same.quantity) || 0) + 1);
-      return { ...d, lines: d.lines.map((l) => (l === same ? { ...l, quantity } : l)) };
+      return { lines: d.lines.map((l) => (l.key === same.key ? { ...l, quantity } : l)) };
     });
   }
 
   // ── Money ──
-  const priced = draft.lines.map((l) => ({
-    quantity: num(l.quantity) || 0,
-    unitPrice: l.type === 'SERVICE' ? num(l.price) || 0 : linePrice(l, byId.get(l.medicineId)),
-  }));
-  const { subtotal } = saleTotals(priced, 0);
-  const typedDiscount = num(draft.discount) || 0;
-  const discount = roundMoney(draft.discountIn === 'percent' ? (subtotal * typedDiscount) / 100 : typedDiscount);
-  const { total } = saleTotals(priced, discount);
-  const second = draft.secondMethod ? roundMoney(num(draft.secondAmount) || 0) : 0;
-  const first = roundMoney(total - second);
-  const cash = (draft.method === 'CASH' ? first : 0) + (draft.secondMethod === 'CASH' ? second : 0);
+  const { priced, subtotal, discount, tax, total, first, second, cash } = billOf(draft, byId, taxRate);
   const received = num(draft.received);
   const change = cash > 0 && received > cash ? roundMoney(received - cash) : 0;
 
-  const problem = ((): string => {
-    if (!draft.patient) return 'Choose the patient.';
-    if (draft.lines.length === 0) return 'Add at least one item.';
-    for (const l of draft.lines) {
-      if (l.type === 'MEDICINE' && !byId.has(l.medicineId)) return `Choose a product for "${l.name}", or remove the line.`;
-      if (l.type === 'SERVICE' && !l.name.trim()) return 'Write the name of the service.';
-      if (l.type === 'SERVICE' && !(num(l.price) > 0)) return `${l.name}: enter the price.`;
-      if (!(Number.isInteger(num(l.quantity)) && num(l.quantity) > 0)) return `${l.name}: enter the quantity.`;
-    }
-    if (!(num(draft.discount) >= 0) || discount > subtotal) return 'The discount is not valid.';
-    if (draft.secondMethod && !(second > 0 && second < total)) return 'Enter how much is paid the second way.';
-    if (cash > 0 && draft.received.trim() && !(received >= cash)) {
-      return `${money(roundMoney(cash - (received || 0)))} is still to be paid. The bill is saved only when it is fully paid.`;
-    }
-    return '';
-  })();
-
+  // Started by the sale itself and not by the dialog, so a bill is never printed twice.
+  const printing = useMutation({ mutationFn: printBill, meta: { silent: true } });
   const mutation = useMutation({
     mutationFn: (allowShort: boolean) =>
       pharmacyCall('pos.save', {
@@ -153,6 +139,7 @@ export function PosPage(): React.JSX.Element {
         patientId: draft.patient?.id ?? '',
         prescriptionId: draft.prescriptionId,
         discount,
+        taxRate,
         notes: draft.notes,
         allowShort,
         lines: draft.lines.map((l, i) =>
@@ -171,17 +158,29 @@ export function PosPage(): React.JSX.Element {
         return;
       }
       setShort(null);
+      printing.mutate(result.id);
       setSaved({ id: result.id, invoiceNumber: result.invoiceNumber, total, change });
       start(newDraft());
     },
-    onError: (err) => {
+    onError: () => {
       setShort(null);
-      setError(err.message);
     },
     // Also after an error: a changed price or a prescription billed elsewhere then shows up.
     onSettled: () =>
       Promise.all(['pharmacy', 'medicines', 'invoices', 'patient-ledger', 'tokens'].map((key) => qc.invalidateQueries({ queryKey: [key] }))),
     meta: { silent: true },
+  });
+
+  const confirm = (): void => void form.handleSubmit(() => mutation.mutate(false))();
+  const busy = mutation.isPending || choosing || Boolean(short ?? saved ?? replacing);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'F9' && !(e.ctrlKey && e.key === 'Enter')) return;
+      e.preventDefault();
+      if (!busy && !e.repeat) confirm();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   });
 
   const offered = labOrders.filter((o) => !draft.lines.some((l) => l.labOrderId === o.id));
@@ -201,6 +200,11 @@ export function PosPage(): React.JSX.Element {
           <Button variant="contained" startIcon={<AssignmentOutlinedIcon />} onClick={() => setChoosing(true)}>Doctor&apos;s prescriptions</Button>
         </Stack>
       </Stack>
+      {printing.error && !saved && (
+        <Alert severity="warning" action={<Button color="inherit" onClick={() => printing.mutate(printing.variables)}>Print again</Button>}>
+          The last bill is saved but was not printed: {printing.error.message}
+        </Alert>
+      )}
       {loadError && <Alert severity="error">{loadError.message}</Alert>}
 
       <Box
@@ -212,14 +216,16 @@ export function PosPage(): React.JSX.Element {
         <Paper elevation={0} sx={{ ...softCardSx, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <Stack direction="row" spacing={1.5} alignItems="center" sx={{ ...bandSx, borderBottom: '1px solid', borderBottomColor: 'divider' }}>
             <Box sx={{ flex: 1, minWidth: 0 }}>
-              <ProductSearch products={products} onPick={addProduct} label="Search medicine, company, type or category" />
+              <ProductSearch products={products} onPick={addProduct} label="Search medicine, company or category" />
             </Box>
-            <Button
-              variant="outlined" startIcon={<AddOutlinedIcon />} sx={{ whiteSpace: 'nowrap' }}
-              onClick={() => patch({ lines: [...draft.lines, serviceLine()] })}
-            >
-              Service / Lab
-            </Button>
+            {SHOW_SERVICE_BUTTON && (
+              <Button
+                variant="outlined" startIcon={<AddOutlinedIcon />} sx={{ whiteSpace: 'nowrap' }}
+                onClick={() => patch({ lines: [...draft.lines, serviceLine()] })}
+              >
+                Service / Lab
+              </Button>
+            )}
           </Stack>
           {offered.length > 0 && (
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ px: 2, pt: 1.5 }}>
@@ -241,9 +247,9 @@ export function PosPage(): React.JSX.Element {
             <PosCart
               lines={draft.lines}
               products={byId}
-              tried={tried}
+              errors={errors.lines}
               onChange={patchLine}
-              onRemove={(key) => setDraft((d) => ({ ...d, lines: d.lines.filter((l) => l.key !== key) }))}
+              onRemove={(key) => setDraft((d) => ({ lines: d.lines.filter((l) => l.key !== key) }))}
             />
           </Box>
           {draft.lines.length > 0 && (
@@ -257,19 +263,20 @@ export function PosPage(): React.JSX.Element {
         </Paper>
 
         <Paper elevation={0} sx={payPanelSx}>
-          <Box sx={{ overflowY: 'auto', minHeight: 0 }}>
+          <Box sx={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
             <Stack spacing={1.5} sx={{ p: 2 }}>
               <PatientAutocomplete
                 size="small"
                 label="Patient"
                 value={draft.patient}
-                error={tried && !draft.patient}
+                error={Boolean(errors.patient)}
+                helperText={errors.patient?.message}
                 // The prescription and lab orders belong to the patient they were written for.
                 onChange={(_, patient) =>
                   setDraft((d) =>
                     d.patient?.id === patient?.id
-                      ? { ...d, patient }
-                      : { ...d, patient, prescriptionId: null, lines: d.lines.filter((l) => !l.labOrderId) },
+                      ? { patient }
+                      : { patient, prescriptionId: null, lines: d.lines.filter((l) => !l.labOrderId) },
                   )
                 }
               />
@@ -285,7 +292,7 @@ export function PosPage(): React.JSX.Element {
                 <Stack direction="row" spacing={0.75}>
                   <NumberField
                     size="small"
-                    sx={{ width: 96, '& input': { textAlign: 'right' } }} placeholder="0" value={draft.discount} error={tried && discount > subtotal}
+                    sx={{ width: 96, '& input': { textAlign: 'right' } }} placeholder="0" value={draft.discount} error={Boolean(errors.discount)}
                     slotProps={{ htmlInput: { min: 0, step: 1, 'aria-label': 'Discount' } }}
                     onChange={(e) => patch({ discount: e.target.value })}
                   />
@@ -296,7 +303,9 @@ export function PosPage(): React.JSX.Element {
                   </TextField>
                 </Stack>
               </Stack>
+              {errors.discount && <Typography fontSize={12} color="error.main" textAlign="right">{errors.discount.message}</Typography>}
               {discount > 0 && draft.discountIn === 'percent' && <Row label="Discount in rupees" value={`− ${money(discount)}`} />}
+              {taxRate > 0 && <Row label={`Tax (${taxRate}%)`} value={money(tax)} />}
               <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ pt: 0.5 }}>
                 <Typography fontSize={15} fontWeight={700}>To pay</Typography>
                 <Typography fontSize={26} fontWeight={800} color="primary.main" sx={{ lineHeight: 1.2, fontVariantNumeric: 'tabular-nums' }}>{money(total)}</Typography>
@@ -326,20 +335,17 @@ export function PosPage(): React.JSX.Element {
               {draft.secondMethod && (
                 <>
                   <Row label={PAYMENT_METHODS.find((m) => m.value === draft.method)?.label ?? ''} value={money(Math.max(0, first))} />
-                  <Stack direction="row" spacing={1} alignItems="center">
-                    <TextField select size="small" fullWidth label="And by" value={draft.secondMethod} onChange={(e) => patch({ secondMethod: e.target.value })}>
+                  <Stack direction="row" spacing={1} alignItems="flex-start">
+                    <FormText control={control} name="secondMethod" select size="small" fullWidth label="And by">
                       {PAYMENT_METHODS.filter((m) => m.value !== draft.method).map((m) => <MenuItem key={m.value} value={m.value}>{m.label}</MenuItem>)}
-                    </TextField>
-                    <NumberField size="small" money label="Amount" sx={{ minWidth: 120 }} value={draft.secondAmount} onChange={(e) => patch({ secondAmount: e.target.value })} />
+                    </FormText>
+                    <FormNumber control={control} name="secondAmount" size="small" money label="Amount" sx={{ minWidth: 120 }} />
                     <RowAction label="Pay in one way" icon={<CloseOutlinedIcon />} onClick={() => patch({ secondMethod: '', secondAmount: '' })} />
                   </Stack>
                 </>
               )}
               {cash > 0 && (
-                <NumberField
-                  size="small"
-                  money label="Cash received (optional)" value={draft.received} onChange={(e) => patch({ received: e.target.value })}
-                />
+                <FormNumber control={control} name="received" size="small" money label="Cash received (optional)" />
               )}
               {change > 0 && (
                 <Stack direction="row" justifyContent="space-between" sx={{ px: 1.5, py: 1, borderRadius: 1, color: 'warning.main', bgcolor: (t) => alpha(t.palette.warning.main, 0.1) }}>
@@ -347,28 +353,28 @@ export function PosPage(): React.JSX.Element {
                   <Typography fontSize={15} fontWeight={800}>{money(change)}</Typography>
                 </Stack>
               )}
-              <TextField size="small" label="Notes" value={draft.notes} onChange={(e) => patch({ notes: e.target.value })} />
+              <FormText control={control} name="notes" size="small" label="Notes" />
             </Stack>
           </Box>
-          <Stack className="save" spacing={1.5} sx={{ ...bandSx, borderTop: '1px solid', borderTopColor: 'divider' }}>
-            {(error || (tried && problem)) && <Alert severity="error">{error || problem}</Alert>}
+          <Stack spacing={1.5} sx={{ ...bandSx, borderTop: '1px solid', borderTopColor: 'divider' }}>
+            {mutation.error && <Alert severity="error">{mutation.error.message}</Alert>}
             <SubmitButton
               size="large"
               loading={mutation.isPending}
-              onClick={() => {
-                setTried(true);
-                setError('');
-                if (!problem) mutation.mutate(false);
-              }}
+              title="Confirm order (F9 or Ctrl+Enter)"
+              onClick={confirm}
             >
-              Take {money(Math.max(0, total))} and save
+              Confirm order
+              <Box component="span" sx={{ ml: 1.25, px: 0.75, borderRadius: '6px', border: '1px solid currentColor', fontSize: 12, fontWeight: 600, lineHeight: 1.6, opacity: 0.8 }}>F9</Box>
             </SubmitButton>
           </Stack>
         </Paper>
       </Box>
 
       {short && <ShortageDialog short={short} loading={mutation.isPending} onConfirm={() => mutation.mutate(true)} onClose={() => setShort(null)} />}
-      {saved && <SavedDialog bill={saved} onClose={() => setSaved(null)} />}
+      {saved && <SavedDialog
+        bill={saved} printing={printing.isPending} error={printing.error?.message}
+        onPrint={() => printing.mutate(saved.id)} onClose={() => setSaved(null)} />}
       <Dialog open={choosing} onClose={() => setChoosing(false)} fullWidth maxWidth="lg" PaperProps={dialogPaperProps}>
         <DialogContent>
           <PrescriptionTable onBill={openPrescription} onOpenBill={(id) => navigate(`/pharmacy/bills/${id}`)} />

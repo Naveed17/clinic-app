@@ -4,6 +4,7 @@ import {
   Typography, type Theme,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
+import type { FieldErrors } from 'react-hook-form';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import MedicalServicesOutlinedIcon from '@mui/icons-material/MedicalServicesOutlined';
@@ -11,8 +12,8 @@ import RemoveIcon from '@mui/icons-material/Remove';
 import SearchIcon from '@mui/icons-material/Search';
 import ShoppingCartOutlinedIcon from '@mui/icons-material/ShoppingCartOutlined';
 import { tableSx } from '@/components/TableUI';
-import { formatStock, roundMoney, type PosProduct } from '@shared/pharmacy';
-import { formatExpiry, money, num, typeLabel, unitOptions } from './pharmacyApi';
+import { formatStock, lineAmount, type PosProduct } from '@shared/pharmacy';
+import { formatExpiry, money, num, unitOptions } from './pharmacyApi';
 import { NumberField } from './PharmacyFields';
 import { CardTable, Figure, MedicineCell, NameCell, RowAction } from './PharmacyTable';
 import { linePrice, type CartLine } from './posDraft';
@@ -43,7 +44,7 @@ export function ProductSearch({
         const words = inputValue.trim().toLowerCase().split(/\s+/);
         return options
           .filter((p) => {
-            const text = `${p.name} ${p.genericName ?? ''} ${p.company ?? ''} ${typeLabel(p.type)} ${p.category ?? ''}`.toLowerCase();
+            const text = `${p.name} ${p.genericName ?? ''} ${p.company ?? ''} ${p.baseUnit} ${p.category ?? ''}`.toLowerCase();
             return words.every((w) => text.includes(w));
           })
           .slice(0, 50);
@@ -55,7 +56,7 @@ export function ProductSearch({
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <MedicineCell
               wrap name={p.name} tone={p.stock > 0 ? 'primary' : 'error'}
-              sub={[typeLabel(p.type), p.category, p.genericName, p.company, p.rack && `Rack ${p.rack}`].filter(Boolean).join(' · ')}
+              sub={[p.baseUnit, p.category, p.genericName, p.company, p.rack && `Rack ${p.rack}`].filter(Boolean).join(' · ')}
             />
           </Box>
           <Box sx={{ textAlign: 'right' }}>
@@ -118,15 +119,17 @@ function Stepper({
 }
 
 export function PosCart({
-  lines, products, tried, onChange, onRemove,
+  lines, products, errors, onChange, onRemove,
 }: {
   lines: CartLine[];
   products: Map<string, PosProduct>;
-  tried: boolean;
+  /** By the place of the line, or one for the bill without lines. */
+  errors: FieldErrors<{ lines: CartLine[] }>['lines'];
   onChange: (key: string, patch: Partial<CartLine>) => void;
   onRemove: (key: string) => void;
 }): React.JSX.Element {
   const all = [...products.values()];
+  const faultOf = (index: number, field: 'name' | 'medicineId' | 'quantity' | 'price'): string | undefined => errors?.[index]?.[field]?.message;
   /** Base units of a product on the whole bill, since one medicine may be on two lines. */
   const wanted = (id: string): number =>
     lines.reduce((sum, l) => sum + (l.medicineId === id ? (num(l.quantity) || 0) * l.size : 0), 0);
@@ -161,13 +164,15 @@ export function PosCart({
                 </Avatar>
                 <Typography fontSize={14} fontWeight={600}>No items on this bill</Typography>
                 <Typography fontSize={13} color="text.secondary">Search a medicine above, or open the doctor&apos;s prescription.</Typography>
+                {errors?.message && <Typography fontSize={13} color="error.main">{errors.message}</Typography>}
               </Stack>
             </TableCell>
           </TableRow>
         )}
-        {lines.map((l) => {
+        {lines.map((l, i) => {
           const p = products.get(l.medicineId);
           const service = l.type === 'SERVICE';
+          const typesPrice = service && (!l.labOrderId || l.askPrice);
           const price = service ? num(l.price) || 0 : linePrice(l, p);
           const quantity = num(l.quantity);
           const short = p && wanted(p.id) > p.stock;
@@ -179,7 +184,7 @@ export function PosCart({
                 ) : service ? (
                   <TextField
                     size="small" fullWidth placeholder="Name of the service" value={l.name}
-                    error={tried && !l.name.trim()}
+                    error={Boolean(faultOf(i, 'name'))} helperText={faultOf(i, 'name')}
                     onChange={(e) => onChange(l.key, { name: e.target.value })}
                   />
                 ) : p ? (
@@ -192,7 +197,7 @@ export function PosCart({
                         </Box>
                         {p.nextExpiry && ` · Exp ${formatExpiry(p.nextExpiry)}`}
                         {p.rack && ` · Rack ${p.rack}`}
-                        {p.salePrice <= 0 && <Box sx={{ color: 'error.main' }}>No sale price is set</Box>}
+                        {price <= 0 && <Box sx={{ color: 'error.main' }}>No sale price is set</Box>}
                         {l.note && <Box sx={{ color: 'info.main' }}>Doctor: {l.note}</Box>}
                       </>
                     }
@@ -201,7 +206,7 @@ export function PosCart({
                   <Stack spacing={1}>
                     <Typography fontSize={13} color="error.main">&quot;{l.name}&quot; is not in Products. Choose one, or remove the line.</Typography>
                     <ProductSearch
-                      products={all} label="Give instead" error={tried}
+                      products={all} label="Give instead" error={Boolean(faultOf(i, 'medicineId'))}
                       onPick={(x) => onChange(l.key, { medicineId: x.id, name: x.name, size: 1 })}
                     />
                   </Stack>
@@ -222,19 +227,20 @@ export function PosCart({
               <TableCell sx={{ width: 136 }}>
                 <Stepper
                   label={`Quantity of ${l.name || 'the service'}`} value={l.quantity} disabled={Boolean(l.labOrderId)}
-                  error={tried && !(Number.isInteger(quantity) && quantity > 0)}
+                  error={Boolean(faultOf(i, 'quantity'))}
                   onChange={(q) => onChange(l.key, { quantity: q })}
                 />
+                {faultOf(i, 'quantity') && <Typography fontSize={11.5} color="error.main">{faultOf(i, 'quantity')}</Typography>}
               </TableCell>
-              <TableCell align="right" sx={{ width: service && !l.labOrderId ? 120 : undefined, whiteSpace: 'nowrap' }}>
-                {service && !l.labOrderId ? (
-                  <NumberField size="small" money value={l.price} error={tried && !(num(l.price) > 0)} onChange={(e) => onChange(l.key, { price: e.target.value })} />
+              <TableCell align="right" sx={{ width: typesPrice ? 120 : undefined, whiteSpace: 'nowrap' }}>
+                {typesPrice ? (
+                  <NumberField size="small" money value={l.price} error={Boolean(faultOf(i, 'price'))} helperText={faultOf(i, 'price')} onChange={(e) => onChange(l.key, { price: e.target.value })} />
                 ) : (
                   p || service ? money(price) : '—'
                 )}
               </TableCell>
               <TableCell align="right">
-                <Figure value={money(roundMoney((quantity || 0) * price))} />
+                <Figure value={money(lineAmount(quantity || 0, price))} />
               </TableCell>
               <TableCell align="right" sx={{ width: 48 }}>
                 <RowAction label="Remove line" danger icon={<DeleteOutlineIcon />} onClick={() => onRemove(l.key)} />

@@ -53,12 +53,14 @@ import LocalPhoneOutlinedIcon from '@mui/icons-material/LocalPhoneOutlined';
 import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
 import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
+import LocalPharmacyOutlinedIcon from '@mui/icons-material/LocalPharmacyOutlined';
 import CheckIcon from '@mui/icons-material/Check';
 import { RecycleBinTab } from './RecycleBinTab';
 import { useUpdate } from '@/context/updateProvider';
 import { useDatabaseMode } from '@/context/DatabaseModeProvider';
 import { useSync } from '@/context/SyncContext';
 import { useAuth } from '@/features/auth/AuthContext';
+import { TaxSettings } from '@/features/pharmacy/TaxSettings';
 import { useLicense, useRefreshLicenseModules } from '@/features/auth/LicenseModulesContext';
 import { PhoneInputField } from '@/components/PhoneInputField';
 import { showAppToast } from '@/components/AppToast';
@@ -173,7 +175,7 @@ export function SettingsPage(): React.JSX.Element {
     }
   }, [updateError]);
 
-  const [settingsTab, setSettingsTab] = useState<'general' | 'announcements' | 'ai' | 'whatsapp' | 'backup' | 'support' | 'recycle-bin'>('general');
+  const [settingsTab, setSettingsTab] = useState<'general' | 'announcements' | 'ai' | 'whatsapp' | 'pharmacy' | 'backup' | 'support' | 'recycle-bin'>('general');
   const [supportContact, setSupportContact] = useState<{ phone: string; email: string } | null>(null);
   const [supportLoading, setSupportLoading] = useState(false);
   const [waTesting, setWaTesting] = useState(false);
@@ -630,6 +632,7 @@ export function SettingsPage(): React.JSX.Element {
   useEffect(() => {
     if (settingsTab === 'ai' && !can('ai')) setSettingsTab('general');
     if (settingsTab === 'whatsapp' && !can('whatsapp')) setSettingsTab('general');
+    if (settingsTab === 'pharmacy' && !can('pharmacy')) setSettingsTab('general');
   }, [can, settingsTab]);
 
   const supportPhone = supportContact?.phone || '';
@@ -767,7 +770,7 @@ export function SettingsPage(): React.JSX.Element {
         <Stack spacing={0} sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
           <Tabs
             value={settingsTab}
-            onChange={(_, v: 'general' | 'announcements' | 'ai' | 'whatsapp' | 'backup' | 'support' | 'recycle-bin') => setSettingsTab(v)}
+            onChange={(_, v: 'general' | 'announcements' | 'ai' | 'whatsapp' | 'pharmacy' | 'backup' | 'support' | 'recycle-bin') => setSettingsTab(v)}
             sx={{
               mb: 3,
               minHeight: 44,
@@ -809,6 +812,14 @@ export function SettingsPage(): React.JSX.Element {
                 icon={<WhatsAppIcon sx={{ fontSize: 18 }} />}
                 iconPosition="start"
                 label="WhatsApp"
+              />
+            )}
+            {can('pharmacy') && (
+              <Tab
+                value="pharmacy"
+                icon={<LocalPharmacyOutlinedIcon sx={{ fontSize: 18 }} />}
+                iconPosition="start"
+                label="Pharmacy"
               />
             )}
             <Tab
@@ -1510,6 +1521,8 @@ export function SettingsPage(): React.JSX.Element {
               </Box>
             )}
 
+            {settingsTab === 'pharmacy' && can('pharmacy') && <TaxSettings />}
+
             {settingsTab === 'backup' && (
               <Box sx={{ width: '100%' }}>
                 <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
@@ -2027,7 +2040,7 @@ export function SettingsPage(): React.JSX.Element {
             )}
           </Box>
 
-          {settingsTab !== 'support' && settingsTab !== 'recycle-bin' && (
+          {settingsTab !== 'support' && settingsTab !== 'recycle-bin' && settingsTab !== 'pharmacy' && (
             <>
               <Divider sx={{ my: 3, flexShrink: 0 }} />
 

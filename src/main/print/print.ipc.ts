@@ -14,6 +14,8 @@ type PrintOptions = {
   printDialog?: boolean;
   /** pos80 = thermal receipt/token; A4 = prescription pad */
   paper?: PrintPaperId;
+  /** Fail when this PC has no real printer. Else Windows may print to a file and ask for its name. */
+  needPrinter?: boolean;
 };
 
 function resolvePageSize(
@@ -368,6 +370,7 @@ async function openHtmlPreview(
 async function silentPrintHtml(
   html: string,
   paper: PrintPaperId,
+  needPrinter = false,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const file = join(app.getPath('temp'), `careflow-print-${randomUUID()}.html`);
   let win: BrowserWindow | null = null;
@@ -385,6 +388,9 @@ async function silentPrintHtml(
         nodeIntegration: false,
       },
     });
+    if (needPrinter && !(await pickPrinter(win, paper))) {
+      return { ok: false, error: 'No printer is set up on this PC.' };
+    }
     const loadDone = waitForLoad(win);
     await win.loadURL(pathToFileURL(file).href);
     await loadDone;
@@ -731,7 +737,7 @@ export function registerPrintIpc(): void {
       return { ok: false as const, error: 'Empty HTML' };
     }
     if (options?.printDialog === false) {
-      return silentPrintHtml(html, options.paper ?? 'pos80');
+      return silentPrintHtml(html, options.paper ?? 'pos80', options.needPrinter);
     }
     return openHtmlPreview(html, options?.paper ?? 'pos80');
   });

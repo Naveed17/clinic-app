@@ -424,6 +424,14 @@ export function InvoiceDetailPage({ collectOnly = false }: { collectOnly?: boole
                 </Typography>
                 <Typography fontWeight={700}>{money(Number(invoice.discount))}</Typography>
               </Stack>
+              {(invoice.tax ?? 0) > 0 && (
+                <Stack direction="row" justifyContent="space-between">
+                  <Typography color="text.secondary" fontWeight={600}>
+                    Tax
+                  </Typography>
+                  <Typography fontWeight={700}>{money(invoice.tax ?? 0)}</Typography>
+                </Stack>
+              )}
               <Stack direction="row" justifyContent="space-between">
                 <Typography fontWeight={800}>Total</Typography>
                 <Typography fontWeight={900}>{money(total)}</Typography>
