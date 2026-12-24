@@ -470,7 +470,7 @@ export function AppRouter(): React.JSX.Element {
   }
 
   if (gate.state === 'none') {
-    return <LicensePage onActivated={() => {
+    return <LicensePage notice={gate.reason} onActivated={() => {
       setGate({ state: 'ok' });
       loadSetup();
     }} />;

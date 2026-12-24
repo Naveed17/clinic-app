@@ -23,7 +23,7 @@ import { installProcessCrashGuards, guardRendererCrashes } from './crash-guard';
 
 installProcessCrashGuards();
 import { environment } from './config/environment';
-import { disconnectPrisma, initializeDatabase, resetPrismaConnection, ensurePrismaConnected, getPrisma } from './database/client';
+import { disconnectPrisma, getActiveSchemaId, initializeDatabase, resetPrismaConnection, ensurePrismaConnected, getPrisma } from './database/client';
 import { startBackendServer, type BackendServer } from './backend/server';
 import { registerPatientIpc } from './patients/patient.ipc';
 import { registerAppointmentIpc } from './appointments/appointment.ipc';
@@ -45,6 +45,7 @@ import { registerTokenIpc } from './tokens/token.ipc';
 import { registerLabIpc } from './lab/lab.ipc';
 import { registerChatIpc } from './chat/chat.ipc';
 import { registerLicenseIpc, isLicenseActivated, getLicenseRuntimeMeta, getSavedKey, getLicenseCache } from './license/license.ipc';
+import { runPendingDemoCleanup } from './license/demo-cleanup';
 import { registerAuthIpc } from './auth/auth.ipc';
 import { registerSearchIpc } from './search/search.ipc';
 import { registerPharmacyIpc } from './pharmacy/pharmacy.ipc';
@@ -176,6 +177,8 @@ app.whenReady().then(async () => {
 
   app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window));
   try {
+    // Before any database opens: Windows cannot delete one that is in use.
+    await runPendingDemoCleanup(getActiveSchemaId());
     // Pull online/local flag from license API (or cache) BEFORE starting SQLite/LAN.
     const key = getSavedKey();
     const cache = key ? getLicenseCache(key) : null;

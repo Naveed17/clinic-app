@@ -18,7 +18,7 @@ function formatSuffix(raw: string): string {
   return parts.join('-');
 }
 
-export function LicensePage({ onActivated }: { onActivated: () => void }): React.JSX.Element {
+export function LicensePage({ notice, onActivated }: { notice?: string; onActivated: () => void }): React.JSX.Element {
   const [suffix, setSuffix] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -75,6 +75,7 @@ export function LicensePage({ onActivated }: { onActivated: () => void }): React
         </Stack>
 
         <Stack spacing={2.5}>
+          {notice && !error && <Alert severity="info">{notice}</Alert>}
           {error && <Alert severity="error">{error}</Alert>}
 
           <TextField

@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs';
 import os from 'node:os';
 import { saveSettings, getSettings, saveDatabaseModeSettings, type DatabaseMode, resolveOnlineApiOrigin, isUnusableOnlineOrigin } from '../config/settings';
-import { schemaIdForLicenseKey } from '../database/client';
+import { getActiveSchemaId, schemaIdForLicenseKey } from '../database/client';
+import { demoJustEnded, forgetDemoEnded, scheduleDemoCleanup } from './demo-cleanup';
 import { invalidateFileCache, readCachedJson, readCachedText } from '../config/file-cache';
 
 const API_BASE_URL = process.env.API_BASE_URL || 'https://clinic-license-six.vercel.app/api';
@@ -71,18 +72,27 @@ type LicenseCache = {
   clinicalApiUrl?: string | null;
   schemaId?: string | null;
   updatesEnabled?: boolean;
+  /** Trial key, as last confirmed by the license server. */
+  isDemo?: boolean;
   lastGate?: 'ok' | 'blocked';
   lastReason?: string;
 };
 
 export type LicenseGate =
   | { state: 'ok' }
-  | { state: 'none' }
+  | { state: 'none'; reason?: string }
   | { state: 'blocked'; reason: string };
 
 const DISABLED_FALLBACK =
   'This license has been disabled. Contact CareFlow customer support.';
 const EXPIRED_REASON = 'License has expired. Contact CareFlow customer support.';
+const DEMO_ENDED_REASON = 'Your CareFlow demo has ended. Enter your license key to continue.';
+const DEMO_OFFLINE_REASON =
+  'Your CareFlow demo has ended. Connect this PC to the internet, then enter your license key.';
+
+function expiredReason(key: string): string {
+  return getLicenseCache(key)?.isDemo ? DEMO_OFFLINE_REASON : EXPIRED_REASON;
+}
 
 function getHWID(): string {
   try { return machineIdSync(); } catch { return 'UNKNOWN_HWID'; }
@@ -134,6 +144,7 @@ function rememberGate(key: string, lastGate: 'ok' | 'blocked', lastReason?: stri
       databaseMode: existing?.databaseMode ?? 'local',
       clinicalApiUrl: existing?.clinicalApiUrl ?? null,
       schemaId: existing?.schemaId ?? null,
+      isDemo: existing?.isDemo,
       lastGate,
       lastReason: lastGate === 'ok' ? undefined : (lastReason || existing?.lastReason),
     };
@@ -161,6 +172,7 @@ function saveLicenseCache(
     schemaId?: string | null;
     updatesEnabled?: boolean;
     licenseType?: 'monthly' | 'annual' | 'lifetime';
+    isDemo?: boolean;
     lastGate?: 'ok' | 'blocked';
     lastReason?: string;
   },
@@ -178,6 +190,7 @@ function saveLicenseCache(
       schemaId: extra?.schemaId ?? existing?.schemaId ?? null,
       updatesEnabled:
         extra?.updatesEnabled !== undefined ? extra.updatesEnabled : existing?.updatesEnabled !== false,
+      isDemo: extra?.isDemo ?? existing?.isDemo,
       lastGate: extra?.lastGate ?? existing?.lastGate,
       lastReason: extra?.lastGate === 'ok' ? undefined : (extra?.lastReason ?? existing?.lastReason),
     };
@@ -251,6 +264,30 @@ function clearLocalLicense(): void {
   invalidateFileCache();
 }
 
+/**
+ * The server confirmed that this demo is over: note its database for deletion, drop the key and
+ * restart, which is when the files go (see demo-cleanup.ts). Never called on an offline guess or
+ * the PC clock. Returns false when nothing was changed.
+ */
+function endDemo(key: string): boolean {
+  const schemaId = getActiveSchemaId();
+  // A new key was entered while the answer was on its way.
+  if (getSavedKey() !== key || !schemaId) return false;
+  if (!scheduleDemoCleanup(schemaId)) return false;
+  clearLocalLicense();
+  const tellServer = fetch(`${API_BASE_URL}/license/demo-ended`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key }),
+    signal: AbortSignal.timeout(4000),
+  }).catch(() => {}); // The server also erases ended demos on its own every night.
+  void tellServer.finally(() => {
+    app.relaunch();
+    app.exit(0);
+  });
+  return true;
+}
+
 /** Backend deleted the key, or device was removed/unlinked from license. */
 function isLicenseMissingOnServer(
   data: { valid?: boolean; error?: string; code?: string; message?: string },
@@ -283,6 +320,7 @@ type LicenseApiExtras = {
   localDatabase?: boolean;
   updatesEnabled?: boolean;
   licenseType?: string;
+  isDemo?: boolean;
 };
 
 export function applyDatabaseModeFromApi(key: string, data: LicenseApiExtras & { expiresAt?: string | Date | null }): void {
@@ -303,6 +341,7 @@ export function applyDatabaseModeFromApi(key: string, data: LicenseApiExtras & {
     updatesEnabled:
       data.updatesEnabled !== undefined ? Boolean(data.updatesEnabled) : existing?.updatesEnabled !== false,
     licenseType: asLicenseType(data.licenseType),
+    isDemo: data.isDemo,
     lastGate: 'ok',
   });
 
@@ -393,7 +432,7 @@ export async function getLicenseModules(): Promise<Record<string, boolean> | nul
       const expired = /expir/i.test(String(data.error || ''));
       if (expired) {
         const nextExpiry = toIsoExpiry(data.expiresAt) ?? getLicenseCache(savedKey)?.expiresAt ?? null;
-        saveLicenseCache(savedKey, nextExpiry, { lastGate: 'blocked', lastReason: EXPIRED_REASON });
+        saveLicenseCache(savedKey, nextExpiry, { lastGate: 'blocked', lastReason: expiredReason(savedKey) });
         return null;
       }
       const cached = getCachedModules(savedKey);
@@ -402,7 +441,7 @@ export async function getLicenseModules(): Promise<Record<string, boolean> | nul
 
     applyDatabaseModeFromApi(savedKey, data);
     if (isLocallyExpired(savedKey)) {
-      rememberGate(savedKey, 'blocked', EXPIRED_REASON);
+      rememberGate(savedKey, 'blocked', expiredReason(savedKey));
       return null;
     }
     const normalized = normalizeModulesPayload(data.modules);
@@ -418,7 +457,7 @@ export async function getLicenseModules(): Promise<Record<string, boolean> | nul
 // ── Validate ──────────────────────────────────────────────────────────────────
 export async function getLicenseGate(): Promise<LicenseGate> {
   const savedKey = getSavedKey();
-  if (!savedKey) return { state: 'none' };
+  if (!savedKey) return { state: 'none', reason: demoJustEnded() ? DEMO_ENDED_REASON : undefined };
   try {
     const hwid = getHWID();
     const controller = new AbortController();
@@ -439,6 +478,12 @@ export async function getLicenseGate(): Promise<LicenseGate> {
       expiresAt?: string | null;
     } & LicenseApiExtras;
     if (!data.valid || response.status !== 200) {
+      // Ended, or its key was deleted for good. Only a key the server itself called a demo counts.
+      const demoOver =
+        response.status === 200 &&
+        (data.code === 'demo_ended' ||
+          (data.code === 'not_found' && getLicenseCache(savedKey)?.isDemo === true));
+      if (demoOver && endDemo(savedKey)) return { state: 'none', reason: DEMO_ENDED_REASON };
       if (isLicenseMissingOnServer(data, response.status)) {
         clearLocalLicense();
         return { state: 'none' };
@@ -449,15 +494,15 @@ export async function getLicenseGate(): Promise<LicenseGate> {
     }
     applyDatabaseModeFromApi(savedKey, data);
     if (isLocallyExpired(savedKey)) {
-      rememberGate(savedKey, 'blocked', EXPIRED_REASON);
-      return { state: 'blocked', reason: EXPIRED_REASON };
+      rememberGate(savedKey, 'blocked', expiredReason(savedKey));
+      return { state: 'blocked', reason: expiredReason(savedKey) };
     }
     void getLicenseModules().catch(() => {});
     return { state: 'ok' };
   } catch {
     const cache = getLicenseCache(savedKey);
     if (isLocallyExpired(savedKey)) {
-      return { state: 'blocked', reason: EXPIRED_REASON };
+      return { state: 'blocked', reason: expiredReason(savedKey) };
     }
     if (cache?.lastGate === 'blocked') {
       return { state: 'blocked', reason: cache.lastReason || DISABLED_FALLBACK };
@@ -544,6 +589,11 @@ export async function checkUpdatesAllowed(): Promise<{ allowed: boolean; reason?
 export function registerLicenseIpc(): void {
   ipcMain.handle('license:status', () => isLicenseActivated());
   ipcMain.handle('license:gate', () => getLicenseGate());
+  ipcMain.handle('license:demo', () => {
+    const key = getSavedKey();
+    const cache = key ? getLicenseCache(key) : null;
+    return { endsAt: cache?.isDemo ? cache.expiresAt : null };
+  });
   ipcMain.handle('license:support', () => getCareFlowSupport());
   ipcMain.handle('license:modules', () => getLicenseModules());
   ipcMain.handle('license:check-updates-allowed', () => checkUpdatesAllowed());
@@ -594,6 +644,7 @@ export function registerLicenseIpc(): void {
       if (data.ok) {
         writeFileSync(getLicenseFilePath(), formattedKey, 'utf-8');
         invalidateFileCache();
+        forgetDemoEnded();
         applyDatabaseModeFromApi(formattedKey, data);
         try { unlinkSync(getModulesCacheFilePath()); } catch { /* ignore */ }
 

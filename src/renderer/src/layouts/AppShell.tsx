@@ -3,6 +3,7 @@ import { Box } from '@mui/material';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
+import { DemoStrip } from './DemoStrip';
 import { AppSpeedDial } from './AppSpeedDial';
 
 export function AppShell(): React.JSX.Element {
@@ -12,6 +13,7 @@ export function AppShell(): React.JSX.Element {
     <Box sx={{ display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: 'background.default' }}>
       <Sidebar mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
       <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0, flexGrow: 1, overflow: 'hidden' }}>
+        <DemoStrip />
         <Box
           component="main"
           sx={{
