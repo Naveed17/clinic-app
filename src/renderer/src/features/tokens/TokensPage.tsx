@@ -1616,22 +1616,6 @@ export function TokensPage(): React.JSX.Element {
                   </Stack>
                 )}
               </Paper>
-
-              <Paper elevation={0} sx={{ p: 2, ...softCard }}>
-                <Typography fontWeight={800} fontSize={13} sx={{ mb: 1.25 }}>Queue snapshot</Typography>
-                <Stack spacing={1}>
-                  {[
-                    { label: 'Waiting ahead', value: Math.max(0, waiting - (currentToken ? 1 : 0)) },
-                    { label: 'Done today', value: done },
-                    { label: 'Skipped', value: skipped },
-                  ].map((row) => (
-                    <Stack key={row.label} direction="row" justifyContent="space-between" alignItems="center">
-                      <Typography variant="caption" color="text.secondary" fontWeight={600}>{row.label}</Typography>
-                      <Typography fontWeight={800} fontSize={14} color="primary.main">{row.value}</Typography>
-                    </Stack>
-                  ))}
-                </Stack>
-              </Paper>
             </Stack>
           )}
         </Box>
