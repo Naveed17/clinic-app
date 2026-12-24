@@ -58,6 +58,7 @@ import { ListCardsSkeleton, StatCardsSkeleton } from '@/components/LoadingUI';
 import { chipSx } from '@/components/TableUI';
 import {
   FormDialogTitle,
+  SubmitButton,
   dialogActionsSx,
   dialogCancelBtnSx,
   dialogContentSx,
@@ -439,13 +440,22 @@ function EditMedicalInfoDialog({
     setEmergencyPhone(patient?.emergencyContactPhone || '');
   }, [open, patient]);
 
+  const weightWrong = Boolean(weight.trim()) && !(Number(weight) > 0);
+
   const handleSave = async () => {
     if (!patient?.id) return;
     setSaving(true);
     try {
+      // An update writes every detail, so the ones not on this form go back as they are saved now.
+      const saved = ((await patientsService.get(patient.id)) as Patient | null) ?? patient;
       const payload: PatientInput = {
-        firstName: patient.firstName,
-        lastName: patient.lastName,
+        firstName: saved.firstName,
+        lastName: saved.lastName,
+        dateOfBirth: saved.dateOfBirth,
+        gender: saved.gender,
+        phone: saved.phone,
+        email: saved.email,
+        address: saved.address,
         bloodGroup: bloodGroup.trim() || null,
         allergies: allergies.trim() || null,
         chronicConditions: chronicConditions.trim() || null,
@@ -467,13 +477,14 @@ function EditMedicalInfoDialog({
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" PaperProps={dialogPaperProps}>
       <FormDialogTitle
+        icon={<MonitorHeartOutlinedIcon />}
         title="Update Patient Medical Info & Alerts"
         subtitle="Manage drug allergies, chronic conditions, and emergency contact"
       />
       <DialogContent sx={dialogContentSx}>
-        <Stack spacing={2.2} sx={{ pt: 1 }}>
+        <Stack spacing={2.5} sx={{ pt: 0.5 }}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-            <FormControl fullWidth size="small">
+            <FormControl fullWidth>
               <InputLabel>Blood Group</InputLabel>
               <Select
                 value={bloodGroup}
@@ -489,45 +500,41 @@ function EditMedicalInfoDialog({
 
             <TextField
               fullWidth
-              size="small"
               label="Weight (kg)"
               type="number"
               value={weight}
               onChange={(e) => setWeight(e.target.value)}
+              error={weightWrong}
+              helperText={weightWrong ? 'Enter a number above 0.' : undefined}
               placeholder="e.g. 68"
             />
           </Stack>
 
           <TextField
             fullWidth
-            size="small"
             label="Known Drug / Food Allergies"
             value={allergies}
             onChange={(e) => setAllergies(e.target.value)}
             placeholder="e.g. Penicillin, NSAIDs, Sulfa, Peanuts"
-            helperText="Highlight critical drug or environmental allergies (displays in amber/red)"
           />
 
           <TextField
             fullWidth
-            size="small"
             label="Chronic Conditions & Medical History"
             value={chronicConditions}
             onChange={(e) => setChronicConditions(e.target.value)}
             placeholder="e.g. Hypertension, Type 2 Diabetes, Asthma, CKD"
-            helperText="Ongoing systemic illnesses relevant to treatment decisions"
           />
 
-          <Divider sx={{ borderColor: 'divider' }} />
+          <Divider />
 
-          <Typography sx={{ fontSize: 12, fontWeight: 800, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-            Emergency Contact Information
+          <Typography fontSize={15} fontWeight={700}>
+            Emergency contact
           </Typography>
 
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
             <TextField
               fullWidth
-              size="small"
               label="Contact Person Name"
               value={emergencyName}
               onChange={(e) => setEmergencyName(e.target.value)}
@@ -535,7 +542,6 @@ function EditMedicalInfoDialog({
             />
             <TextField
               fullWidth
-              size="small"
               label="Contact Phone"
               value={emergencyPhone}
               onChange={(e) => setEmergencyPhone(e.target.value)}
@@ -548,15 +554,9 @@ function EditMedicalInfoDialog({
         <Button onClick={onClose} sx={dialogCancelBtnSx} disabled={saving}>
           Cancel
         </Button>
-        <Button
-          onClick={handleSave}
-          variant="contained"
-          color="primary"
-          loading={saving}
-          sx={dialogSubmitBtnSx}
-        >
+        <SubmitButton onClick={handleSave} loading={saving} disabled={!patient || weightWrong}>
           Save Medical Details
-        </Button>
+        </SubmitButton>
       </DialogActions>
     </Dialog>
   );
@@ -1083,11 +1083,10 @@ export function ConsultationPage(): React.JSX.Element {
   /* Fetch patient */
   useEffect(() => {
     if (!appointment?.patientId) return;
-    void window.clinic.patients
-      .list({ page: 1, pageSize: 50, search: appointment.patient.firstName || appointment.patientId })
-      .then((res: { data: Patient[] }) => {
-        const match = res.data.find((p) => p.id === appointment.patientId);
-        if (match) setPatient(match);
+    void patientsService
+      .get(appointment.patientId)
+      .then((found) => {
+        if (found) setPatient(found as Patient);
       })
       .catch(() => undefined);
   }, [appointment?.patientId, appointment?.patient.firstName]);
