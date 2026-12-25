@@ -4,11 +4,6 @@ import {
   Button,
   Chip,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
   Divider,
   IconButton,
   InputAdornment,
@@ -30,6 +25,7 @@ import EventNoteOutlinedIcon from '@mui/icons-material/EventNoteOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import MedicationOutlinedIcon from '@mui/icons-material/MedicationOutlined';
 import { showAppToast } from '@/components/AppToast';
+import { ConfirmDialog } from '@/components/DialogUI';
 
 export interface DeletedItem {
   id: string;
@@ -163,11 +159,11 @@ export function RecycleBinTab(): React.JSX.Element {
       case 'patient':
         return { bg: alpha(theme.palette.primary.main, 0.12), text: theme.palette.primary.main, label: 'Patient' };
       case 'appointment':
-        return { bg: alpha('#8b5cf6', 0.12), text: '#7c3aed', label: 'Appointment' };
+        return { bg: alpha(theme.palette.secondary.main, 0.12), text: theme.palette.secondary.main, label: 'Appointment' };
       case 'invoice':
-        return { bg: alpha('#10b981', 0.12), text: '#059669', label: 'Invoice' };
+        return { bg: alpha(theme.palette.success.main, 0.12), text: theme.palette.success.main, label: 'Invoice' };
       case 'medicine':
-        return { bg: alpha('#f59e0b', 0.12), text: '#d97706', label: 'Medicine' };
+        return { bg: alpha(theme.palette.warning.main, 0.12), text: theme.palette.warning.main, label: 'Medicine' };
       default:
         return { bg: alpha(theme.palette.grey[500], 0.12), text: theme.palette.text.secondary, label: type };
     }
@@ -180,8 +176,8 @@ export function RecycleBinTab(): React.JSX.Element {
         elevation={0}
         sx={{
           p: 2.5,
-          mb: 3,
-          borderRadius: 2,
+          mb: 2.5,
+          borderRadius: 1,
           border: '1px solid',
           borderColor: 'divider',
           bgcolor: alpha(theme.palette.primary.main, 0.04),
@@ -192,12 +188,11 @@ export function RecycleBinTab(): React.JSX.Element {
             <Stack direction="row" alignItems="center" spacing={1.5}>
               <Typography variant="h6" fontWeight={700} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <DeleteOutlineOutlinedIcon color="primary" />
-                Recycle Bin (Deleted Records)
+                Recycle bin
               </Typography>
-              <Chip label="7-Day Auto Purge Active" size="small" color="primary" variant="outlined" sx={{ fontWeight: 600 }} />
             </Stack>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              Deleted records are kept for <strong>7 days</strong> before being automatically purged permanently. You can restore them anytime with 1-click.
+              Deleted records stay here for 7 days, then they are removed for good.
             </Typography>
           </Box>
           <Tooltip title="Refresh list">
@@ -286,7 +281,7 @@ export function RecycleBinTab(): React.JSX.Element {
             py: 8,
             px: 3,
             textAlign: 'center',
-            borderRadius: 2,
+            borderRadius: 1,
             border: '1px dashed',
             borderColor: 'divider',
             bgcolor: alpha(theme.palette.background.default, 0.5),
@@ -299,7 +294,7 @@ export function RecycleBinTab(): React.JSX.Element {
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
             {searchQuery
               ? 'Try adjusting your search query or filter.'
-              : 'Koi bhi record delete nahi hua. Jab koi record delete hoga toh yahan show hoga.'}
+              : 'Deleted records show here.'}
           </Typography>
         </Paper>
       ) : (
@@ -324,7 +319,7 @@ export function RecycleBinTab(): React.JSX.Element {
                 elevation={0}
                 sx={{
                   p: 2,
-                  borderRadius: 2,
+                  borderRadius: 1,
                   border: '1px solid',
                   borderColor: 'divider',
                   transition: 'border-color 0.2s, box-shadow 0.2s',
@@ -385,10 +380,10 @@ export function RecycleBinTab(): React.JSX.Element {
                         <Chip
                           label={
                             daysLeft <= 0
-                              ? 'Purging soon'
+                              ? 'Removed soon'
                               : daysLeft === 1
-                              ? 'Auto-purges tomorrow'
-                              : `Auto-purges in ${daysLeft} days`
+                              ? 'Removed tomorrow'
+                              : `Removed in ${daysLeft} days`
                           }
                           size="small"
                           color={daysLeft <= 1 ? 'error' : 'default'}
@@ -432,38 +427,15 @@ export function RecycleBinTab(): React.JSX.Element {
       )}
 
       {/* Confirmation Dialog for Permanent Purge */}
-      <Dialog
+      <ConfirmDialog
         open={Boolean(confirmPurgeItem)}
+        title="Delete forever?"
+        message={`${confirmPurgeItem?.title ?? ''} cannot be restored after this.`}
+        confirmLabel="Delete forever"
+        loading={purging}
+        onConfirm={() => void handleConfirmPurge()}
         onClose={() => !purging && setConfirmPurgeItem(null)}
-        maxWidth="xs"
-        fullWidth
-      >
-        <DialogTitle sx={{ fontWeight: 700, color: 'error.main' }}>
-          Permanently Delete?
-        </DialogTitle>
-        <DialogContent dividers>
-          <DialogContentText sx={{ color: 'text.primary', mb: 1 }}>
-            Kya aap waqai <strong>{confirmPurgeItem?.title}</strong> ko permanently delete karna chahte hain?
-          </DialogContentText>
-          <DialogContentText variant="body2" color="text.secondary">
-            Yeh record database se bilkul khatam ho jayega aur dobara kabhi restore nahi ho sakega.
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setConfirmPurgeItem(null)} disabled={purging}>
-            Cancel
-          </Button>
-          <Button
-            onClick={() => void handleConfirmPurge()}
-            color="error"
-            variant="contained"
-            disabled={purging}
-            autoFocus
-          >
-            {purging ? 'Deleting...' : 'Delete Permanently'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      />
     </Box>
   );
 }

@@ -44,6 +44,8 @@ const STORAGE_KEY_LEGACY_ENABLED = 'careflow_waiting_audio_enabled';
 
 let audioCtx: AudioContext | null = null;
 let currentAudioElement: HTMLAudioElement | null = null;
+/** Goes up with every stop: a voice that was still being prepared then does not start. */
+let stops = 0;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -297,6 +299,8 @@ export async function speakAiVoice(text: string, lang = 'ur', rate = 1.0): Promi
     currentAudioElement = null;
   }
 
+  const started = stops;
+
   // Check if Electron IPC is available
   const electron = (
     window as unknown as {
@@ -314,6 +318,7 @@ export async function speakAiVoice(text: string, lang = 'ur', rate = 1.0): Promi
   if (electron?.ipcRenderer?.invoke) {
     try {
       const res = await electron.ipcRenderer.invoke('tts:synthesize', { text, lang });
+      if (started !== stops) return;
       if (res?.success && res.audioUrl) {
         await new Promise<void>((resolve, reject) => {
           const audio = new Audio(res.audioUrl);
@@ -338,6 +343,7 @@ export async function speakAiVoice(text: string, lang = 'ur', rate = 1.0): Promi
     }
   }
 
+  if (started !== stops) return;
   // Graceful fallback to system voice if offline or not in Electron
   await speakSystemVoice(text, lang, rate);
 }
@@ -370,15 +376,17 @@ export async function previewAnnouncement(
 ): Promise<void> {
   const current = getAnnouncementConfig();
   const config = { ...current, ...(overrideConfig ?? {}) };
+  const started = stops;
 
   if (config.chimeEnabled) {
     await playQueueChime();
   }
+  if (started !== stops) return;
 
   const sampleOptions: AnnounceTokenOptions = {
     tokenNumber: 5,
     patientName: config.language === 'ur' || config.language === 'bilingual' ? 'علی خان' : 'Ali Khan',
-    doctorName: config.language === 'ur' || config.language === 'bilingual' ? 'ڈاکٹر طارق' : 'Dr. Tariq',
+    doctorName: config.language === 'ur' || config.language === 'bilingual' ? 'طارق' : 'Dr. Tariq',
     roomName: 'Room 2',
   };
 
@@ -395,6 +403,7 @@ export async function previewAnnouncement(
  * Stop any current speech or audio.
  */
 export function stopAnnouncement(): void {
+  stops += 1;
   if (currentAudioElement) {
     try {
       currentAudioElement.pause();

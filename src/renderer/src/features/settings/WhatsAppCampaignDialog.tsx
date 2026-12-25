@@ -13,10 +13,10 @@ import {
   Select,
   Stack,
   TextField,
-  Typography,
 } from '@mui/material';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ConfirmDialog,
   FormDialogTitle,
   SubmitButton,
   dialogActionsSx,
@@ -28,6 +28,8 @@ import { doctorsService } from '@/services/doctors.service';
 import { patientsService } from '@/services/patients.service';
 import { toWhatsAppNumber } from '@shared/whatsappPhone';
 import { showAppToast } from '@/components/AppToast';
+import { DateField } from '@/features/pharmacy/DateFields';
+import { errorText } from '@/utils/errorText';
 import type { Doctor } from '@/types/doctor';
 import type { Patient } from '@/types/patient';
 
@@ -99,6 +101,12 @@ export function WhatsAppCampaignDialog({
   const [error, setError] = useState<string | null>(null);
   const autoTextRef = useRef('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const [ask, setAsk] = useState<'send' | 'close' | null>(null);
+  const close = (): void => {
+    if (sending) return;
+    if (!result && (imageBase64 || text !== autoTextRef.current)) setAsk('close');
+    else onClose();
+  };
 
   const doctorName = useMemo(() => {
     const d = doctors.find((x) => x.id === doctorId);
@@ -130,7 +138,7 @@ export function WhatsAppCampaignDialog({
         setPhones(unique);
       })
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : 'Failed to load campaign data.');
+        setError(err instanceof Error ? errorText(err.message) : 'Failed to load campaign data.');
       })
       .finally(() => setLoading(false));
   }, [open]);
@@ -212,17 +220,18 @@ export function WhatsAppCampaignDialog({
         message: res.failed ? `Campaign sent with ${res.failed} failed` : 'Campaign sent',
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Campaign failed.');
+      setError(err instanceof Error ? errorText(err.message) : 'Campaign failed.');
     } finally {
       setSending(false);
     }
   }
 
   return (
-    <Dialog open={open} onClose={sending ? undefined : onClose} fullWidth maxWidth="sm" PaperProps={dialogPaperProps}>
+    <Dialog open={open} onClose={close} fullWidth maxWidth="sm" PaperProps={dialogPaperProps}>
       <FormDialogTitle
+        icon={<CampaignOutlinedIcon />}
         title="WhatsApp campaign"
-        subtitle="Doctor visit message — all patients with a WhatsApp number."
+        subtitle={loading ? 'Loading patients…' : `Goes to ${phones.length} ${phones.length === 1 ? 'patient' : 'patients'} with a WhatsApp number`}
       />
       <DialogContent sx={dialogContentSx}>
         <Stack spacing={2} sx={{ mt: 0.5 }}>
@@ -249,16 +258,7 @@ export function WhatsAppCampaignDialog({
               ))}
             </Select>
           </FormControl>
-          <TextField
-            label="Visit date"
-            type="date"
-            size="small"
-            fullWidth
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            disabled={loading || sending}
-            slotProps={{ inputLabel: { shrink: true } }}
-          />
+          <DateField label="Visit date" size="small" value={date} onChange={setDate} />
           <TextField
             label="Message"
             size="small"
@@ -305,22 +305,32 @@ export function WhatsAppCampaignDialog({
               }}
             />
           )}
-          <Typography variant="body2" color="text.secondary">
-            Recipients: {loading ? '…' : phones.length} patients with WhatsApp numbers
-          </Typography>
         </Stack>
       </DialogContent>
       <DialogActions sx={dialogActionsSx}>
-        <Button onClick={onClose} disabled={sending} sx={dialogCancelBtnSx}>Close</Button>
+        <Button onClick={close} disabled={sending} sx={dialogCancelBtnSx}>Close</Button>
         <SubmitButton
           loading={sending}
           disabled={!enabled || loading || !text.trim() || phones.length === 0}
-          onClick={() => void handleSend()}
+          onClick={() => setAsk('send')}
           startIcon={<CampaignOutlinedIcon />}
         >
           Send campaign
         </SubmitButton>
       </DialogActions>
+      <ConfirmDialog
+        open={ask !== null}
+        title={ask === 'close' ? 'Close without sending?' : 'Send this campaign?'}
+        message={ask === 'close' ? 'The message you wrote is lost.' : `The message goes to ${phones.length} ${phones.length === 1 ? 'patient' : 'patients'} on WhatsApp. It cannot be taken back.`}
+        confirmLabel={ask === 'close' ? 'Close' : 'Send'}
+        cancelLabel="Keep editing"
+        onConfirm={() => {
+          if (ask === 'close') onClose();
+          else void handleSend();
+          setAsk(null);
+        }}
+        onClose={() => setAsk(null)}
+      />
     </Dialog>
   );
 }

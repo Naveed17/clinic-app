@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { useBlocker } from 'react-router-dom';
 import {
   Alert,
   Box,
@@ -20,7 +21,6 @@ import {
   LinearProgress,
   Snackbar,
   Dialog,
-  DialogTitle,
   DialogContent,
   DialogActions,
   CircularProgress,
@@ -54,6 +54,7 @@ import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined';
 import SyncOutlinedIcon from '@mui/icons-material/SyncOutlined';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import LocalPharmacyOutlinedIcon from '@mui/icons-material/LocalPharmacyOutlined';
+import ApartmentOutlinedIcon from '@mui/icons-material/ApartmentOutlined';
 import CheckIcon from '@mui/icons-material/Check';
 import { RecycleBinTab } from './RecycleBinTab';
 import { useUpdate } from '@/context/updateProvider';
@@ -62,14 +63,17 @@ import { useSync } from '@/context/SyncContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import { TaxSettings } from '@/features/pharmacy/TaxSettings';
 import { useLicense, useRefreshLicenseModules } from '@/features/auth/LicenseModulesContext';
+import { ConfirmDialog, FormDialogTitle, dialogActionsSx, dialogContentSx, dialogPaperProps } from '@/components/DialogUI';
 import { PhoneInputField } from '@/components/PhoneInputField';
 import { showAppToast } from '@/components/AppToast';
+import { SectionTitle, cardSx } from './SettingsCard';
 import { WhatsAppCampaignDialog } from '@/features/settings/WhatsAppCampaignDialog';
 import { fileToClinicLogoDataUrl } from '@/utils/avatarImage';
+import { errorText } from '@/utils/errorText';
 import { invalidateClinicLogoCache, notifyClinicBrandChanged, resolveClinicLogoSrc } from '@/utils/clinicBrandLogo';
 import { CAREFLOW_BRAND, supportWhatsAppHref } from '@shared/careflowSupport';
 import { copySupportPhone, openSupportEmail, openSupportWhatsApp } from '@/utils/careflowSupportActions';
-import { TokenAudioSettingsContent } from '@/features/waiting-room/TokenAudioSettingsDialog';
+import { TokenAudioSettingsContent } from '@/features/waiting-room/TokenAudioSettings';
 import { TOKEN_SLIP_SHADES, resolveTokenSlipShade } from '@shared/invoicePaper';
 
 type ServerMode = 'local' | 'lan-server' | 'lan-client';
@@ -105,6 +109,15 @@ interface Settings {
   tokenSlipContrast?: string;
 }
 
+/** What the Save button stores. The rest of the page saves as soon as it is changed. */
+const FORM_KEYS = ['clinicName', 'clinicAddress', 'clinicPhone', 'clinicLogo', 'serverMode', 'lanPort', 'clientApiUrl'] as const;
+const formOf = (s: Settings) => Object.fromEntries(FORM_KEYS.map((k) => [k, s[k] ?? ''])) as Pick<Settings, (typeof FORM_KEYS)[number]>;
+const sameForm = (a: Settings, b: Settings): boolean => FORM_KEYS.every((k) => (a[k] ?? '') === (b[k] ?? ''));
+
+const REPLACES = 'All clinic data on this PC is replaced by this backup. Anything added after it was made is lost.';
+
+type Question = { title: string; message: string; confirmLabel: string; cancelLabel?: string; run: () => void };
+
 export function SettingsPage(): React.JSX.Element {
   const theme = useTheme();
   const { user } = useAuth();
@@ -137,6 +150,10 @@ export function SettingsPage(): React.JSX.Element {
         : 'Downloading update...';
 
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [stored, setStored] = useState<Settings | null>(null);
+  const [saveError, setSaveError] = useState('');
+  const [question, setQuestion] = useState<Question | null>(null);
+  const [voiceUnsaved, setVoiceUnsaved] = useState(false);
   const [lanIp, setLanIp] = useState<string>('...');
   const [backupLoading, setBackupLoading] = useState(false);
   const [restoreLoading, setRestoreLoading] = useState(false);
@@ -272,12 +289,6 @@ export function SettingsPage(): React.JSX.Element {
   }
 
   async function handleCloudVaultRestore(item: CloudVaultItem) {
-    const dateFormatted = new Date(item.createdAt).toLocaleString();
-    const confirmed = window.confirm(
-      `Restore Cloud Vault backup from ${dateFormatted} (${(item.fileSize / (1024 * 1024)).toFixed(2)} MB)?\n\nWARNING: This will replace your local clinic database with this snapshot. The app will reload immediately after restore.`
-    );
-    if (!confirmed) return;
-
     setCloudVaultRestoringId(item.id);
     try {
       const res = await window.clinic?.backup.cloudRestore(item.id);
@@ -297,11 +308,6 @@ export function SettingsPage(): React.JSX.Element {
   }
 
   async function handleCloudVaultDelete(item: CloudVaultItem) {
-    const confirmed = window.confirm(
-      `Permanently delete this cloud snapshot (${new Date(item.createdAt).toLocaleString()}) from CareFlow Cloud Vault?`
-    );
-    if (!confirmed) return;
-
     setCloudVaultDeletingId(item.id);
     try {
       const res = await window.clinic?.backup.cloudDelete(item.id);
@@ -347,10 +353,6 @@ export function SettingsPage(): React.JSX.Element {
 
   async function handleConfirmDriveRestore() {
     if (!selectedDriveFile) return;
-    const confirmed = window.confirm(
-      'Restore this backup from Google Drive? This will replace your local database with this backup. App will reload after restore.'
-    );
-    if (!confirmed) return;
     setDriveRestoreLoading(true);
     setDriveProgress({ percent: 5, label: 'Connecting to Google Drive…' });
     try {
@@ -448,7 +450,8 @@ export function SettingsPage(): React.JSX.Element {
     setRestoreLoading(false);
     if (result?.canceled) return;
     if (result?.ok) {
-      showAppToast({ type: 'success', message: 'Restore successful. Please restart the app.' });
+      showAppToast({ type: 'success', message: 'Backup restored. Reloading…' });
+      setTimeout(() => window.location.reload(), 1200);
     } else {
       showAppToast({ type: 'error', message: result?.error ?? 'Restore failed.' });
     }
@@ -498,7 +501,9 @@ export function SettingsPage(): React.JSX.Element {
   useEffect(() => {
     if (!databaseModeReady) return;
     void window.clinic?.settings.get().then((s) => {
-      setSettings(s);
+      setStored(s);
+      // Coming online loads the settings again: what is being typed stays.
+      setSettings((now) => (now ? { ...s, ...formOf(now) } : s));
       setPrevMode(s.serverMode);
       if (s.serverMode === 'lan-client' && s.clientApiUrl) {
         void window.clinic?.settings.testConnection(s.clientApiUrl).then((ok) => setConnectionOk(ok ?? false));
@@ -566,21 +571,38 @@ export function SettingsPage(): React.JSX.Element {
     }
   }
 
+  // An answer to the last try to save goes once something is changed.
+  useEffect(() => setSaveError(''), [settings]);
+
+  const portWrong = settings?.serverMode !== 'lan-client' && !(Number.isInteger(settings?.lanPort) && settings!.lanPort >= 1 && settings!.lanPort <= 65535);
+  const urlWrong = settings?.serverMode === 'lan-client' && !/^https?:\/\/\S+$/i.test(settings.clientApiUrl.trim());
+  const unsaved = Boolean(settings && stored && !sameForm(settings, stored));
+  // Logging out goes to the login page: that must not be held up.
+  const leaving = useBlocker(({ currentLocation, nextLocation }) => (unsaved || voiceUnsaved) && nextLocation.pathname !== currentLocation.pathname && nextLocation.pathname !== '/login');
+
   async function handleSave() {
     if (!settings) return;
+    if (portWrong || urlWrong) {
+      setSaveError(portWrong ? 'Enter a server port from 1 to 65535.' : 'Enter the server URL, such as http://192.168.1.5:3333.');
+      return;
+    }
+    setSaveError('');
     setSaving(true);
     try {
       const prev = await window.clinic?.settings.get();
+      const form = { ...formOf(settings), clientApiUrl: settings.clientApiUrl.trim() };
       const needsRelaunch =
-        (prevMode !== null && prevMode !== settings.serverMode) ||
-        (prev?.lanPort !== settings.lanPort) ||
-        (settings.serverMode === 'lan-client' && prev?.clientApiUrl !== settings.clientApiUrl);
+        (prevMode !== null && prevMode !== form.serverMode) ||
+        (prev?.lanPort !== form.lanPort) ||
+        (form.serverMode === 'lan-client' && prev?.clientApiUrl !== form.clientApiUrl);
 
-      await window.clinic?.settings.save(settings);
+      await window.clinic?.settings.save(form);
+      setSettings((s) => s && ({ ...s, clientApiUrl: form.clientApiUrl }));
+      setStored({ ...settings, ...form });
       invalidateClinicLogoCache();
       notifyClinicBrandChanged();
       await refreshDatabaseMode();
-      setPrevMode(settings.serverMode);
+      setPrevMode(form.serverMode);
 
       if (needsRelaunch) {
         showAppToast({ type: 'success', message: 'Settings saved — restarting…' });
@@ -590,6 +612,8 @@ export function SettingsPage(): React.JSX.Element {
       } else {
         showAppToast({ type: 'success', message: 'Settings saved' });
       }
+    } catch (err) {
+      setSaveError(err instanceof Error ? errorText(err.message) : 'Could not save the settings.');
     } finally {
       setSaving(false);
     }
@@ -600,11 +624,10 @@ export function SettingsPage(): React.JSX.Element {
     setWaTesting(true);
     setWaTest(null);
     try {
-      await window.clinic.settings.save(settings);
       const result = await window.clinic.whatsapp.test();
       setWaTest(result);
     } catch (err) {
-      setWaTest({ ok: false, error: err instanceof Error ? err.message : 'Test failed.' });
+      setWaTest({ ok: false, error: err instanceof Error ? errorText(err.message) : 'Test failed.' });
     } finally {
       setWaTesting(false);
     }
@@ -615,11 +638,10 @@ export function SettingsPage(): React.JSX.Element {
     setAiTesting(true);
     setAiTest(null);
     try {
-      await window.clinic.settings.save(settings);
       const result = await window.clinic.ai.test();
       setAiTest(result);
     } catch (err) {
-      setAiTest({ ok: false, error: err instanceof Error ? err.message : 'Test failed.' });
+      setAiTest({ ok: false, error: err instanceof Error ? errorText(err.message) : 'Test failed.' });
     } finally {
       setAiTesting(false);
     }
@@ -744,7 +766,7 @@ export function SettingsPage(): React.JSX.Element {
     <Paper
       elevation={0}
       sx={{
-        p: 4,
+        p: { xs: 2, md: 3 },
         borderRadius: 1,
         border: '1px solid',
         borderColor: 'divider',
@@ -770,7 +792,13 @@ export function SettingsPage(): React.JSX.Element {
         <Stack spacing={0} sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
           <Tabs
             value={settingsTab}
-            onChange={(_, v: 'general' | 'announcements' | 'ai' | 'whatsapp' | 'pharmacy' | 'backup' | 'support' | 'recycle-bin') => setSettingsTab(v)}
+            variant="scrollable"
+            allowScrollButtonsMobile
+            onChange={(_, v: 'general' | 'announcements' | 'ai' | 'whatsapp' | 'pharmacy' | 'backup' | 'support' | 'recycle-bin') => {
+              // The voice form is only there while its tab is open; the General form stays.
+              if (!voiceUnsaved) setSettingsTab(v);
+              else setQuestion({ title: 'Leave without saving?', message: 'The changed voice settings are not saved yet.', confirmLabel: 'Leave', cancelLabel: 'Keep editing', run: () => setSettingsTab(v) });
+            }}
             sx={{
               mb: 3,
               minHeight: 44,
@@ -854,16 +882,12 @@ export function SettingsPage(): React.JSX.Element {
             }}
           >
             {settingsTab === 'general' && (
-              <Stack direction="row" spacing={4} alignItems="flex-start">
+              <Stack direction={{ xs: 'column', md: 'row' }} spacing={2.5} alignItems={{ xs: 'stretch', md: 'flex-start' }} sx={{ pb: 1 }}>
                 {/* Left Side: Clinic Info, Backup & App Update */}
-                <Box sx={{ width: 280, flexShrink: 0 }}>
-                  <Typography variant="subtitle2" fontWeight={600} sx={{ mb: 0.5 }}>Clinic Information</Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                    {isOnline
-                      ? 'Name, contact, and logo on prints. Also synced to the cloud so the mobile app shows the same clinic profile.'
-                      : 'Name, contact, and logo on prints, receipts, and the app sidebar.'}
-                  </Typography>
-                  <Stack spacing={1.5} sx={{ mb: 3 }}>
+                <Stack spacing={2.5} sx={{ width: { md: 340 }, flexShrink: 0 }}>
+                  <Paper elevation={0} sx={cardSx}>
+                  <SectionTitle icon={<ApartmentOutlinedIcon />} title="Clinic information" />
+                  <Stack spacing={2}>
                     <TextField
                       label="Clinic Name"
                       size="small"
@@ -931,7 +955,7 @@ export function SettingsPage(): React.JSX.Element {
                             ) : null}
                           </Stack>
                           <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                            Optional. If you skip this, the CareFlow logo stays everywhere.
+                            Printed on slips and bills.
                           </Typography>
                           {logoError ? (
                             <Typography variant="caption" color="error" display="block">{logoError}</Typography>
@@ -964,27 +988,22 @@ export function SettingsPage(): React.JSX.Element {
                       const currentShade = resolveTokenSlipShade(settings.tokenSlipContrast);
                       return (
                         <Box sx={{ pt: 1 }}>
-                          <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 0.5 }}>
-                            <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                          <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
+                            <Typography variant="caption" color="text.secondary" fontWeight={600}>
                               Token Slip Text Darkness
                             </Typography>
                             <Chip
-                              label={`${currentShade.step} (${currentShade.hex})`}
+                              label={currentShade.id === 'gray-900' ? 'Recommended' : currentShade.step}
                               size="small"
                               sx={{
                                 height: 20,
                                 fontSize: '0.68rem',
                                 fontWeight: 700,
-                                fontFamily: 'monospace',
                                 bgcolor: alpha(theme.palette.primary.main, 0.1),
                                 color: 'primary.main',
                               }}
                             />
                           </Stack>
-
-                          <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.25, fontSize: '0.74rem' }}>
-                            Select color darkness for patient details (Gray-400 to Gray-900).
-                          </Typography>
 
                           {/* Color Swatches from 400 to 900 */}
                           <Box
@@ -993,7 +1012,6 @@ export function SettingsPage(): React.JSX.Element {
                               gap: 0.75,
                               justifyContent: 'space-between',
                               alignItems: 'center',
-                              mb: 1.25,
                             }}
                           >
                             {TOKEN_SLIP_SHADES.map((shade) => {
@@ -1074,22 +1092,16 @@ export function SettingsPage(): React.JSX.Element {
                               );
                             })}
                           </Box>
-
-                          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75, fontSize: '0.72rem' }}>
-                            {currentShade.id === 'gray-900'
-                              ? '★ Gray-900: Pure black (Recommended for thermal printers).'
-                              : `${currentShade.label}: ${currentShade.description}. Thermal print par check kar lein.`}
-                          </Typography>
                         </Box>
                       );
                     })()}
                   </Stack>
 
-                  <Divider sx={{ my: 2 }} />
+                  </Paper>
 
                   {/* App Update Section */}
-                  <Typography variant="subtitle2" fontWeight={600} sx={{ mb: 0.5 }}>App Update</Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>Check if a newer version is available on GitHub.</Typography>
+                  <Paper elevation={0} sx={cardSx}>
+                  <SectionTitle icon={<SystemUpdateAltOutlinedIcon />} title="App update" />
 
                   <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
                     <Typography variant="body2" color="text.secondary">Current Version:</Typography>
@@ -1138,34 +1150,29 @@ export function SettingsPage(): React.JSX.Element {
                       </Box>
                     )}
                   </Box>
-                </Box>
-
-                <Divider orientation="vertical" flexItem />
+                  </Paper>
+                </Stack>
 
                 {/* Right Side: Network Settings */}
-                <Stack spacing={3} flex={1}>
+                <Stack spacing={2.5} flex={1} sx={{ minWidth: 0 }}>
+                  <Paper elevation={0} sx={cardSx}>
+                  <Stack spacing={2.5}>
                   <Box>
-                    <Typography variant="h6" fontWeight={700}>Network Settings</Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                      Configure how this machine connects to the clinic network.
-                    </Typography>
+                    <SectionTitle icon={<DnsOutlinedIcon />} title="Network" text="How this computer connects to the clinic." />
                     {settings?.serverMode === 'lan-client' && connectionOk === false && (
-                      <Alert severity="error" sx={{ mt: 1.5 }}>
-                        LAN server unreachable. App has fallen back to local mode. Please check the server URL and save again.
+                      <Alert severity="error">
+                        The server cannot be reached, so this computer is working on its own. Check the server URL and save again.
                       </Alert>
                     )}
                   </Box>
 
-                    <>
-                      <Divider />
-
                       <Box>
-                        <Typography variant="subtitle2" fontWeight={600} sx={{ mb: 1.5 }}>Machine Role</Typography>
+                        <Typography variant="caption" color="text.secondary" fontWeight={600} display="block" sx={{ mb: 1 }}>Machine role</Typography>
                         <ToggleButtonGroup
                           value={settings.serverMode}
                           exclusive
                           onChange={(_e, val) => val && setSettings((s) => s && ({ ...s, serverMode: val as ServerMode }))}
-                          sx={{ gap: 1, flexWrap: 'wrap', width: '100%' }}
+                          sx={{ gap: 1, width: '100%', flexDirection: { xs: 'column', sm: 'row' } }}
                         >
                           {([
                             { value: 'local', icon: <LaptopOutlinedIcon />, label: 'Standalone', desc: 'Only this machine, no sharing' },
@@ -1182,60 +1189,45 @@ export function SettingsPage(): React.JSX.Element {
                                 py: 2,
                                 px: 3,
                                 borderRadius: '12px !important',
-                                border: '1px solid !important',
-                                borderColor: settings.serverMode === value
-                                  ? `${theme.palette.primary.main} !important`
-                                  : 'divider !important',
-                                bgcolor: settings.serverMode === value
-                                  ? alpha(theme.palette.primary.main, 0.1)
-                                  : 'transparent',
+                                border: `1px solid ${theme.palette.divider} !important`,
+                                textTransform: 'none',
                                 '&:hover': { bgcolor: alpha(theme.palette.primary.main, 0.06) },
+                                '&&.Mui-selected, &&.Mui-selected:hover': {
+                                  color: 'primary.main',
+                                  borderColor: `${theme.palette.primary.main} !important`,
+                                  bgcolor: alpha(theme.palette.primary.main, 0.1),
+                                },
                               }}
                             >
                               {icon}
                               <Typography variant="caption" fontWeight={700}>{label}</Typography>
-                              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.65rem' }}>{desc}</Typography>
+                              <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem', lineHeight: 1.35 }}>{desc}</Typography>
                             </ToggleButton>
                           ))}
                         </ToggleButtonGroup>
                       </Box>
 
-                      <Divider />
-
                       {settings.serverMode !== 'lan-client' && (
                         <>
-                          <Alert severity="info" icon={<DnsOutlinedIcon />}>
-                            <Typography variant="body2" fontWeight={600}>
-                              {settings.serverMode === 'lan-server' ? 'LAN Server mode active.' : 'This machine hosts the database.'}
-                            </Typography>
-                            <Typography variant="body2" sx={{ mt: 0.5 }}>
-                              Other machines on the network will auto-discover this machine. They connect via:
-                            </Typography>
-                            <Chip
-                              label={`http://${lanIp}:${settings.lanPort}`}
-                              size="small"
-                              sx={{ mt: 1, fontFamily: 'monospace', fontWeight: 600 }}
-                            />
-                          </Alert>
+                          <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1}>
+                            <Typography variant="body2" color="text.secondary">Other computers connect to</Typography>
+                            <Chip label={`http://${lanIp}:${settings.lanPort || 3333}`} size="small" color="primary" variant="outlined" sx={{ fontWeight: 600, borderRadius: 1 }} />
+                          </Stack>
                           <TextField
                             label="Server Port"
                             type="number"
-                            value={settings.lanPort}
+                            value={settings.lanPort || ''}
                             onChange={(e) => setSettings((s) => s && ({ ...s, lanPort: Number(e.target.value) }))}
                             size="small"
                             sx={{ maxWidth: 180 }}
-                            helperText="Default: 3333"
+                            error={Boolean(saveError) && portWrong}
+                            helperText="Usually 3333"
                           />
                         </>
                       )}
 
                       {settings.serverMode === 'lan-client' && (
                         <Stack spacing={2}>
-                          <Alert severity="info" icon={<DevicesOutlinedIcon />}>
-                            <Typography variant="body2" fontWeight={600}>LAN Client mode</Typography>
-                            <Typography variant="body2" sx={{ mt: 0.5 }}>Scan for a server on your network, or enter the server URL manually.</Typography>
-                          </Alert>
-
                           <Stack direction="row" spacing={1} alignItems="center">
                             <Button
                               variant="outlined"
@@ -1256,14 +1248,14 @@ export function SettingsPage(): React.JSX.Element {
                               {discovered.map((s) => (
                                 <Chip
                                   key={s.ip}
-                                  label={`${s.name} — http://${s.ip}:${s.port}`}
+                                  label={`${s.name}: http://${s.ip}:${s.port}`}
                                   size="small"
                                   clickable
                                   onClick={() => {
                                     setSettings((prev) => prev && ({ ...prev, clientApiUrl: `http://${s.ip}:${s.port}` }));
                                     setTestResult(null);
                                   }}
-                                  sx={{ fontFamily: 'monospace', justifyContent: 'flex-start' }}
+                                  sx={{ justifyContent: 'flex-start' }}
                                 />
                               ))}
                             </Stack>
@@ -1275,6 +1267,7 @@ export function SettingsPage(): React.JSX.Element {
                               size="small"
                               fullWidth
                               placeholder="http://192.168.1.x:3333"
+                              error={Boolean(saveError) && urlWrong}
                               value={settings.clientApiUrl}
                               onChange={(e) => { setSettings((s) => s && ({ ...s, clientApiUrl: e.target.value })); setTestResult(null); }}
                             />
@@ -1298,19 +1291,11 @@ export function SettingsPage(): React.JSX.Element {
                         </Stack>
                       )}
 
-                      <Divider />
+                  </Stack>
+                  </Paper>
 
                       {/* Local Peer Sync Card */}
-                      <Paper
-                        elevation={0}
-                        sx={{
-                          p: 2.5,
-                          borderRadius: 3,
-                          border: '1px solid',
-                          borderColor: 'divider',
-                          bgcolor: (t) => alpha(t.palette.background.paper, 0.6),
-                        }}
-                      >
+                      <Paper elevation={0} sx={cardSx}>
                         <Stack spacing={2}>
                           <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
                             <Stack direction="row" alignItems="center" spacing={1.5}>
@@ -1318,7 +1303,8 @@ export function SettingsPage(): React.JSX.Element {
                                 sx={{
                                   width: 40,
                                   height: 40,
-                                  borderRadius: 2,
+                                  borderRadius: '50%',
+                                  flexShrink: 0,
                                   display: 'flex',
                                   alignItems: 'center',
                                   justifyContent: 'center',
@@ -1338,12 +1324,8 @@ export function SettingsPage(): React.JSX.Element {
                                 />
                               </Box>
                               <Box>
-                                <Typography variant="subtitle1" fontWeight={700}>
-                                  Local Two-Way Sync (Doctor &amp; Receptionist)
-                                </Typography>
-                                <Typography variant="caption" color="text.secondary">
-                                  Auto-syncs changes both ways over local Wi-Fi without internet. Doctor can work offline at home and merge morning clinic tokens seamlessly.
-                                </Typography>
+                                <Typography fontWeight={700}>Sync between computers</Typography>
+                                <Typography variant="body2" color="text.secondary">Over the clinic Wi-Fi, no internet needed.</Typography>
                               </Box>
                             </Stack>
 
@@ -1366,12 +1348,12 @@ export function SettingsPage(): React.JSX.Element {
                                 syncStatus.state === 'syncing' || syncingManual
                                   ? syncStatus.progress?.percent
                                     ? `Syncing ${syncStatus.progress.percent}%`
-                                    : 'Syncing in progress...'
+                                    : 'Syncing…'
                                   : syncStatus.state === 'synced'
-                                    ? 'Connected & Synced'
+                                    ? 'Synced'
                                     : syncStatus.state === 'error'
-                                      ? 'Sync Idle / Warning'
-                                      : 'Background Auto-Sync Active'
+                                      ? 'Not synced'
+                                      : 'Auto-sync on'
                               }
                               color={
                                 syncStatus.state === 'synced'
@@ -1394,7 +1376,7 @@ export function SettingsPage(): React.JSX.Element {
                               </Typography>
                             ) : (
                               <Typography variant="caption" color="text.secondary">
-                                Background sync is checking every 25 seconds.
+                                Checks every 25 seconds.
                               </Typography>
                             )}
                           </Stack>
@@ -1418,43 +1400,32 @@ export function SettingsPage(): React.JSX.Element {
                           )}
 
                           {syncStatus.peerUrl && (
-                            <Typography variant="caption" sx={{ color: 'text.secondary', fontFamily: 'monospace' }}>
-                              Peer device: {syncStatus.peerName ? `${syncStatus.peerName} — ` : ''}{syncStatus.peerUrl}
+                            <Typography variant="caption" color="text.secondary">
+                              Other computer: {syncStatus.peerName ? `${syncStatus.peerName}, ` : ''}{syncStatus.peerUrl}
                             </Typography>
                           )}
 
                           {syncStatus.message && syncStatus.state === 'error' && (
                             <Alert severity="info" sx={{ py: 0.5, fontSize: 13 }}>
-                              {syncStatus.message}. Connect both devices to the same Wi-Fi router for auto-synchronization.
+                              {syncStatus.message}. Connect both computers to the same Wi-Fi.
                             </Alert>
                           )}
                         </Stack>
                       </Paper>
-                    </>
                 </Stack>
               </Stack>
             )}
 
             {settingsTab === 'announcements' && (
-              <Box sx={{ width: '100%', pb: 4 }}>
-                <TokenAudioSettingsContent />
+              <Box sx={{ width: '100%', pb: 1 }}>
+                <TokenAudioSettingsContent onUnsaved={setVoiceUnsaved} />
               </Box>
             )}
 
             {settingsTab === 'ai' && can('ai') && (
-              <Box sx={{ maxWidth: 520 }}>
-                <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
-                  <AutoAwesomeOutlinedIcon sx={{ fontSize: 20, color: 'primary.main' }} />
-                  <Typography variant="h6" fontWeight={700}>AI Assist (add-on)</Typography>
-                </Stack>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
-                  Paid add-on. Prescription drafts and history summaries use CareFlow&apos;s hosted model.
-                  Clinics without this add-on do not see AI buttons.
-                </Typography>
+              <Paper elevation={0} sx={{ ...cardSx, maxWidth: 560 }}>
+                <SectionTitle icon={<AutoAwesomeOutlinedIcon />} title="AI Assist" text="Prescription drafts and history summaries. Included in this clinic's license." />
                 <Stack spacing={2}>
-                  <Alert severity="info" sx={{ py: 0.5 }}>
-                    This clinic&apos;s license includes the AI add-on. No API key is stored on this PC.
-                  </Alert>
                   <Stack direction="row" spacing={1} alignItems="center">
                     <Button
                       variant="outlined"
@@ -1470,23 +1441,13 @@ export function SettingsPage(): React.JSX.Element {
                     )}
                   </Stack>
                 </Stack>
-              </Box>
+              </Paper>
             )}
 
             {settingsTab === 'whatsapp' && can('whatsapp') && (
-              <Box>
-                <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
-                  <WhatsAppIcon sx={{ fontSize: 20, color: 'primary.main' }} />
-                  <Typography variant="h6" fontWeight={700}>WhatsApp Cloud API (add-on)</Typography>
-                </Stack>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
-                  Paid add-on for in-app send, documents, and campaigns from CareFlow&apos;s shared number.
-                  Without this add-on, WhatsApp still opens WhatsApp Web (wa.me) as usual.
-                </Typography>
-                <Stack spacing={2} sx={{ maxWidth: 520, mb: 3 }}>
-                  <Alert severity="info" sx={{ py: 0.5 }}>
-                    This clinic&apos;s license includes the WhatsApp Cloud API add-on. No Meta token is stored on this PC.
-                  </Alert>
+              <Stack spacing={2.5} sx={{ maxWidth: 560 }}>
+                <Paper elevation={0} sx={cardSx}>
+                <SectionTitle icon={<WhatsAppIcon />} title="WhatsApp" text="Messages and documents go from CareFlow's number. Included in this clinic's license." />
                   <Stack direction="row" spacing={1} alignItems="center">
                     <Button
                       variant="outlined"
@@ -1503,14 +1464,10 @@ export function SettingsPage(): React.JSX.Element {
                       </Alert>
                     )}
                   </Stack>
-                </Stack>
+                </Paper>
 
-                <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 0.5 }}>
-                  Campaign
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-                  Choose a doctor and visit date, then write text or add an image. The message is sent to every patient with a WhatsApp number.
-                </Typography>
+                <Paper elevation={0} sx={cardSx}>
+                <SectionTitle icon={<CampaignOutlinedIcon />} title="Campaign" text="One message to every patient with a WhatsApp number." />
                 <Button
                   variant="contained"
                   startIcon={<CampaignOutlinedIcon />}
@@ -1518,26 +1475,16 @@ export function SettingsPage(): React.JSX.Element {
                 >
                   New campaign
                 </Button>
-              </Box>
+                </Paper>
+              </Stack>
             )}
 
             {settingsTab === 'pharmacy' && can('pharmacy') && <TaxSettings />}
 
             {settingsTab === 'backup' && (
-              <Box sx={{ width: '100%' }}>
-                <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
-                  <BackupOutlinedIcon sx={{ fontSize: 20, color: 'primary.main' }} />
-                  <Typography variant="h6" fontWeight={700}>Backup & Restore</Typography>
-                </Stack>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
-                  Full backup (.zip) includes the database plus patient/lab documents so images and PDFs work after restore on another PC. Legacy .db-only backups are still supported.
-                </Typography>
-                  <Stack spacing={2}>
-                    <Alert severity="info">
-                      {isOnline
-                        ? 'All data is saved on this PC and shared with other PCs over the LAN. Online Database is an extra: it also copies data to the cloud for the mobile app and keeps off-site Cloud Vault backups.'
-                        : 'All data is saved on this PC and shared with other PCs over the LAN. Use ZIP or Google Drive backups. Turn on Online Database for the mobile app and Cloud Vault backups.'}
-                    </Alert>
+              <Stack spacing={2.5} sx={{ width: '100%', pb: 1 }}>
+                    <Paper elevation={0} sx={cardSx}>
+                    <SectionTitle icon={<BackupOutlinedIcon />} title="Backup & restore" text="One ZIP file with all clinic data and documents." />
                     <Stack direction="row" gap={1.5} flexWrap="wrap">
                       <Button
                         variant="outlined"
@@ -1552,40 +1499,19 @@ export function SettingsPage(): React.JSX.Element {
                         color="warning"
                         startIcon={<RestoreOutlinedIcon />}
                         loading={restoreLoading}
-                        onClick={() => void handleRestore()}
+                        onClick={() => setQuestion({ title: 'Restore a backup?', message: `You choose the file next. ${REPLACES}`, confirmLabel: 'Choose file', run: () => void handleRestore() })}
                       >
                         Restore Backup
                       </Button>
                     </Stack>
+                    </Paper>
 
                     {isOnline && (
-                      <>
-                    <Divider />
 
-                    {/* CAREFLOW CLOUD VAULT (CENTRAL SERVER BACKUP) */}
-                    <Paper
-                      variant="outlined"
-                      sx={{
-                        p: 2.5,
-                        borderRadius: 2,
-                        borderColor: 'primary.main',
-                        bgcolor: (theme) => alpha(theme.palette.primary.main, 0.02),
-                        boxShadow: '0 2px 12px rgba(0,0,0,0.03)',
-                      }}
-                    >
+                    <Paper elevation={0} sx={cardSx}>
                       <Stack spacing={2}>
                         <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
-                          <Stack direction="row" alignItems="center" spacing={1.2}>
-                            <CloudDoneOutlinedIcon sx={{ fontSize: 26, color: 'primary.main' }} />
-                            <div>
-                              <Typography variant="subtitle1" fontWeight={800} sx={{ lineHeight: 1.2 }}>
-                                CareFlow Cloud Vault (Central Server Backup)
-                              </Typography>
-                              <Typography variant="caption" color="text.secondary">
-                                Encrypted off-site storage powered by CareFlow Server &amp; Cloudflare R2
-                              </Typography>
-                            </div>
-                          </Stack>
+                          <SectionTitle icon={<CloudDoneOutlinedIcon />} title="Cloud Vault" text="Encrypted copies on the CareFlow server. The last 5 are kept." />
                           <Chip
                             icon={<SecurityOutlinedIcon sx={{ fontSize: '16px !important' }} />}
                             label={cloudVaultStatus?.licenseKey ? `License: ${cloudVaultStatus.licenseKey.slice(0, 10)}...` : 'Vault Active'}
@@ -1596,27 +1522,15 @@ export function SettingsPage(): React.JSX.Element {
                           />
                         </Stack>
 
-                        <Typography variant="body2" color="text.secondary">
-                          Securely vault snapshots of your complete clinic database (.db) and attachments to the central cloud.
-                          Even if your computer crashes or data is accidentally lost, restore with 1-click at any time.
-                        </Typography>
-
                         <Stack
                           direction={{ xs: 'column', sm: 'row' }}
                           spacing={2}
                           justifyContent="space-between"
                           alignItems={{ xs: 'flex-start', sm: 'center' }}
-                          sx={{
-                            p: 1.5,
-                            borderRadius: 1.5,
-                            bgcolor: (theme) => alpha(theme.palette.background.paper, 0.8),
-                            border: '1px solid',
-                            borderColor: 'divider',
-                          }}
                         >
                           <Stack spacing={0.5}>
-                            <Typography variant="caption" fontWeight={700} color="text.secondary">
-                              AUTOMATIC BACKUP SCHEDULE
+                            <Typography variant="caption" fontWeight={600} color="text.secondary">
+                              Automatic backup
                             </Typography>
                             <ToggleButtonGroup
                               exclusive
@@ -1646,9 +1560,9 @@ export function SettingsPage(): React.JSX.Element {
                               onClick={() => void handleCloudVaultBackupNow()}
                               sx={{ fontWeight: 700 }}
                             >
-                              Backup to Cloud Vault Now
+                              Back up now
                             </Button>
-                            <Tooltip title="Refresh snapshot list">
+                            <Tooltip title="Refresh">
                               <span>
                                 <IconButton
                                   size="small"
@@ -1664,7 +1578,7 @@ export function SettingsPage(): React.JSX.Element {
 
                         {cloudVaultStatus?.lastBackupAt && (
                           <Typography variant="caption" color="text.secondary">
-                            Last cloud vault snapshot: <strong>{new Date(cloudVaultStatus.lastBackupAt).toLocaleString()}</strong>
+                            Last backup: <strong>{new Date(cloudVaultStatus.lastBackupAt).toLocaleString()}</strong>
                           </Typography>
                         )}
 
@@ -1672,10 +1586,7 @@ export function SettingsPage(): React.JSX.Element {
                         <Box sx={{ mt: 1 }}>
                           <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
                             <Typography variant="body2" fontWeight={800}>
-                              Cloud Snapshots ({cloudVaultList.length} of max 5)
-                            </Typography>
-                            <Typography variant="caption" color="text.secondary">
-                              Oldest snapshots auto-pruned past 5
+                              Cloud backups ({cloudVaultList.length})
                             </Typography>
                           </Stack>
 
@@ -1683,7 +1594,7 @@ export function SettingsPage(): React.JSX.Element {
                             <LinearProgress sx={{ my: 2, borderRadius: 1 }} />
                           ) : cloudVaultList.length === 0 ? (
                             <Alert severity="info" variant="outlined" sx={{ borderRadius: 1.5 }}>
-                              No snapshots vaulted in cloud yet. Click &apos;Backup to Cloud Vault Now&apos; above to create your first cloud snapshot.
+                              No cloud backups yet.
                             </Alert>
                           ) : (
                             <Stack spacing={1}>
@@ -1718,7 +1629,7 @@ export function SettingsPage(): React.JSX.Element {
                                       </Typography>
                                       <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.25 }}>
                                         <Chip
-                                          label={item.backupType === 'auto' ? 'Daily Auto' : 'Manual'}
+                                          label={item.backupType === 'auto' ? 'Automatic' : 'Manual'}
                                           size="small"
                                           color={item.backupType === 'auto' ? 'success' : 'primary'}
                                           sx={{ height: 18, fontSize: '0.68rem', fontWeight: 700 }}
@@ -1742,7 +1653,12 @@ export function SettingsPage(): React.JSX.Element {
                                       color="warning"
                                       startIcon={<RestoreOutlinedIcon />}
                                       loading={cloudVaultRestoringId === item.id}
-                                      onClick={() => void handleCloudVaultRestore(item)}
+                                      onClick={() => setQuestion({
+                                        title: 'Restore this backup?',
+                                        message: `Backup of ${new Date(item.createdAt).toLocaleString()}. ${REPLACES}`,
+                                        confirmLabel: 'Restore',
+                                        run: () => void handleCloudVaultRestore(item),
+                                      })}
                                       sx={{ fontWeight: 700 }}
                                     >
                                       Restore
@@ -1753,7 +1669,12 @@ export function SettingsPage(): React.JSX.Element {
                                           size="small"
                                           color="error"
                                           disabled={cloudVaultDeletingId === item.id}
-                                          onClick={() => void handleCloudVaultDelete(item)}
+                                          onClick={() => setQuestion({
+                                            title: 'Delete this backup?',
+                                            message: `The cloud backup of ${new Date(item.createdAt).toLocaleString()} is deleted for good.`,
+                                            confirmLabel: 'Delete',
+                                            run: () => void handleCloudVaultDelete(item),
+                                          })}
                                         >
                                           <DeleteOutlineOutlinedIcon fontSize="small" />
                                         </IconButton>
@@ -1767,27 +1688,16 @@ export function SettingsPage(): React.JSX.Element {
                         </Box>
                       </Stack>
                     </Paper>
-
-                    <Divider />
-                      </>
                     )}
 
-                    <Stack direction="row" alignItems="center" spacing={1}>
-                      <CloudOutlinedIcon sx={{ fontSize: 22, color: 'primary.main' }} />
-                      <Typography variant="subtitle1" fontWeight={800}>
-                        Google Drive Backup (Cloud Auto-Sync)
-                      </Typography>
-                    </Stack>
-                    <Typography variant="body2" color="text.secondary">
-                      Connect your Google account with 0-configuration (like WhatsApp). CareFlow automatically creates a
-                      <strong>CareFlow Backups</strong> folder in your Google Drive and backs up your clinic data safely.
-                    </Typography>
+                    <Paper elevation={0} sx={cardSx}>
+                    <SectionTitle icon={<CloudOutlinedIcon />} title="Google Drive" text="Backups go to a CareFlow Backups folder in your own Drive." />
                     {drive?.connected ? (
                       <Stack spacing={1.5}>
                         <Alert severity="success">
                           Connected as <strong>{drive.email}</strong>
                         </Alert>
-                        <Typography variant="body2" fontWeight={700}>Backup Schedule</Typography>
+                        <Typography variant="caption" color="text.secondary" fontWeight={600}>Automatic backup</Typography>
                         <ToggleButtonGroup
                           exclusive
                           value={drive.schedule}
@@ -1840,10 +1750,10 @@ export function SettingsPage(): React.JSX.Element {
                           onClose={() => !driveRestoreLoading && setDriveRestoreOpen(false)}
                           maxWidth="sm"
                           fullWidth
-                          PaperProps={{ sx: { borderRadius: 1.5 } }}
+                          PaperProps={dialogPaperProps}
                         >
-                          <DialogTitle sx={{ fontWeight: 800 }}>Restore from Google Drive</DialogTitle>
-                          <DialogContent dividers>
+                          <FormDialogTitle icon={<CloudDownloadOutlinedIcon />} title="Restore from Google Drive" />
+                          <DialogContent sx={dialogContentSx}>
                             {driveRestoreLoading ? (
                               <Box sx={{ py: 3 }}>
                                 <Stack direction="row" justifyContent="space-between" sx={{ mb: 1 }}>
@@ -1860,12 +1770,9 @@ export function SettingsPage(): React.JSX.Element {
                                 </Typography>
                               </Box>
                             ) : driveFiles.length === 0 ? (
-                              <Alert severity="info">No backups found in your Google Drive &apos;CareFlow Backups&apos; folder yet.</Alert>
+                              <Alert severity="info">No backups in your Google Drive yet.</Alert>
                             ) : (
                               <Stack spacing={1.5}>
-                                <Typography variant="body2" color="text.secondary">
-                                  Select a backup to restore onto this PC. This will safely restore the complete database and patient documents:
-                                </Typography>
                                 <RadioGroup
                                   value={selectedDriveFile}
                                   onChange={(_e, val) => setSelectedDriveFile(val)}
@@ -1903,7 +1810,7 @@ export function SettingsPage(): React.JSX.Element {
                               </Stack>
                             )}
                           </DialogContent>
-                          <DialogActions sx={{ px: 3, py: 2 }}>
+                          <DialogActions sx={dialogActionsSx}>
                             <Button disabled={driveRestoreLoading} onClick={() => setDriveRestoreOpen(false)}>
                               Cancel
                             </Button>
@@ -1911,7 +1818,7 @@ export function SettingsPage(): React.JSX.Element {
                               variant="contained"
                               color="warning"
                               disabled={!selectedDriveFile || driveRestoreLoading || driveFilesLoading}
-                              onClick={() => void handleConfirmDriveRestore()}
+                              onClick={() => setQuestion({ title: 'Restore this backup?', message: REPLACES, confirmLabel: 'Restore', run: () => void handleConfirmDriveRestore() })}
                             >
                               {driveRestoreLoading ? 'Restoring…' : 'Restore Selected'}
                             </Button>
@@ -1922,30 +1829,23 @@ export function SettingsPage(): React.JSX.Element {
                       <Stack spacing={1.5} alignItems="flex-start">
                         <Button
                           variant="contained"
-                          size="large"
                           startIcon={<CloudOutlinedIcon />}
                           loading={driveConnecting}
                           onClick={() => void handleGoogleConnect()}
-                          sx={{ px: 3, py: 1, borderRadius: 2, fontWeight: 700 }}
+                          sx={{ fontWeight: 700 }}
                         >
                           Connect Google Drive
                         </Button>
                       </Stack>
                     )}
-                  </Stack>
-              </Box>
+                    </Paper>
+              </Stack>
             )}
 
             {settingsTab === 'support' && (
-              <Box sx={{ maxWidth: 520 }}>
-                <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
-                  <SupportAgentOutlinedIcon sx={{ fontSize: 20, color: 'primary.main' }} />
-                  <Typography variant="h6" fontWeight={700}>Customer Support</Typography>
-                </Stack>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
-                  Reach {CAREFLOW_BRAND} for license help, billing questions, or technical issues with this clinic.
-                </Typography>
-
+              <Stack spacing={2.5} sx={{ maxWidth: 560 }}>
+                <Paper elevation={0} sx={cardSx}>
+                <SectionTitle icon={<SupportAgentOutlinedIcon />} title="Customer support" text={`Ask ${CAREFLOW_BRAND} about the license, billing or a problem.`} />
                 {supportLoading ? (
                   <Stack spacing={1.5}>
                     <Skeleton variant="rounded" height={22} width="55%" />
@@ -1953,15 +1853,6 @@ export function SettingsPage(): React.JSX.Element {
                     <Skeleton variant="rounded" height={22} width="40%" />
                   </Stack>
                 ) : hasSupportContact ? (
-                  <Box
-                    sx={{
-                      px: 2.5,
-                      py: 2.25,
-                      borderRadius: 2.5,
-                      bgcolor: alpha(theme.palette.primary.main, 0.06),
-                      border: `1px solid ${alpha(theme.palette.primary.main, 0.16)}`,
-                    }}
-                  >
                     <Stack spacing={1.5}>
                       {supportPhone && (
                         <Stack direction="row" spacing={1.25} alignItems="center">
@@ -2009,21 +1900,16 @@ export function SettingsPage(): React.JSX.Element {
                         </Link>
                       )}
                     </Stack>
-                  </Box>
                 ) : (
                   <Alert severity="info">
                     Support contact details are unavailable right now. Check your internet connection and try again later.
                   </Alert>
                 )}
 
-                <Divider sx={{ my: 3 }} />
+                </Paper>
 
-                <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>
-                  Legal & Privacy
-                </Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-                  CareFlow protects your clinic data and patient records with local device storage and secure Google Drive backups.
-                </Typography>
+                <Paper elevation={0} sx={cardSx}>
+                <SectionTitle icon={<SecurityOutlinedIcon />} title="Privacy" text="Clinic data stays on this computer and in your own backups." />
                 <Button
                   variant="outlined"
                   size="small"
@@ -2032,7 +1918,8 @@ export function SettingsPage(): React.JSX.Element {
                 >
                   View Privacy Policy
                 </Button>
-              </Box>
+                </Paper>
+              </Stack>
             )}
 
             {settingsTab === 'recycle-bin' && (
@@ -2040,14 +1927,15 @@ export function SettingsPage(): React.JSX.Element {
             )}
           </Box>
 
-          {settingsTab !== 'support' && settingsTab !== 'recycle-bin' && settingsTab !== 'pharmacy' && (
+          {settingsTab === 'general' && (
             <>
-              <Divider sx={{ my: 3, flexShrink: 0 }} />
+              <Divider sx={{ my: 2, flexShrink: 0 }} />
 
               <Stack direction="row" alignItems="center" spacing={2} sx={{ flexShrink: 0 }}>
-                <Button variant="contained" loading={saving} onClick={() => void handleSave()}>
+                <Button variant="contained" loading={saving} disabled={!unsaved} onClick={() => void handleSave()}>
                   Save Settings
                 </Button>
+                {saveError && <Alert severity="error" sx={{ py: 0 }}>{saveError}</Alert>}
               </Stack>
             </>
           )}
@@ -2061,17 +1949,38 @@ export function SettingsPage(): React.JSX.Element {
         enabled={can('whatsapp')}
       />
 
+      <ConfirmDialog
+        open={Boolean(question)}
+        title={question?.title ?? ''}
+        message={question?.message ?? ''}
+        confirmLabel={question?.confirmLabel}
+        cancelLabel={question?.cancelLabel}
+        onConfirm={() => {
+          question?.run();
+          setQuestion(null);
+        }}
+        onClose={() => setQuestion(null)}
+      />
+      <ConfirmDialog
+        open={leaving.state === 'blocked'}
+        title="Leave without saving?"
+        message="The changed settings are not saved yet."
+        confirmLabel="Leave"
+        cancelLabel="Keep editing"
+        onConfirm={() => leaving.proceed?.()}
+        onClose={() => leaving.reset?.()}
+      />
+
       {/* Privacy Policy Dialog */}
       <Dialog
+        PaperProps={dialogPaperProps}
         open={privacyOpen}
         onClose={() => setPrivacyOpen(false)}
         maxWidth="md"
         fullWidth
       >
-        <DialogTitle sx={{ fontWeight: 700 }}>
-          Privacy Policy - CareFlow Clinic Management
-        </DialogTitle>
-        <DialogContent dividers>
+        <FormDialogTitle icon={<SecurityOutlinedIcon />} title="Privacy policy" />
+        <DialogContent sx={dialogContentSx}>
           <Stack spacing={2} sx={{ py: 1 }}>
             <Typography variant="body2" color="text.secondary">
               <strong>CareFlow Clinic Management System</strong> ("we", "our") is committed to safeguarding patient confidentiality and medical clinic data.
@@ -2099,7 +2008,7 @@ export function SettingsPage(): React.JSX.Element {
             </Typography>
           </Stack>
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={dialogActionsSx}>
           <Button onClick={() => setPrivacyOpen(false)} variant="contained">
             Close
           </Button>
