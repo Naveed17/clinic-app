@@ -23,6 +23,7 @@ import {
   Divider,
   FormControl,
   IconButton,
+  InputAdornment,
   InputLabel,
   MenuItem,
   Paper,
@@ -49,6 +50,8 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { useNavigate } from 'react-router-dom';
 import { ReturnDialog } from '@/features/pharmacy/BillReturns';
 import { pharmacyCall } from '@/features/pharmacy/pharmacyApi';
+import { AmountSummary } from '@/components/AmountSummary';
+import { errorText } from '@/utils/errorText';
 import { InvoiceItemsTable, ItemSearch } from '@/features/billing/InvoiceItems';
 import { invoicesService } from '@/services/invoices.service';
 import { patientsService } from '@/services/patients.service';
@@ -207,8 +210,10 @@ export function DeleteInvoiceDialog({
 /* ── Payment Dialog ── */
 export function PaymentDialog({ invoice, onClose }: { invoice: Invoice; onClose: () => void }): React.JSX.Element {
   const queryClient = useQueryClient();
-  const remaining = Number(invoice.total) - Number(invoice.amountPaid ?? 0);
-  const form = useForm({ defaultValues: { amount: remaining, method: 'CASH', reference: '' } });
+  const paid = Number(invoice.amountPaid ?? 0);
+  const remaining = Math.max(0, Math.round((Number(invoice.total) - paid) * 100) / 100);
+  const form = useForm({ mode: 'onChange', defaultValues: { amount: remaining, method: 'CASH', reference: '' } });
+  const amountError = form.formState.errors.amount?.message;
   const mutation = useMutation({
     mutationFn: (v: { amount: number; method: string; reference: string }) =>
       invoicesService.addPayment(invoice.id, v.amount, v.method, v.reference || undefined),
@@ -216,25 +221,33 @@ export function PaymentDialog({ invoice, onClose }: { invoice: Invoice; onClose:
       await queryClient.invalidateQueries({ queryKey: ['invoices'] });
       await queryClient.invalidateQueries({ queryKey: ['invoice', invoice.id] });
       await queryClient.invalidateQueries({ queryKey: ['invoice-payments', invoice.id] });
+      await queryClient.invalidateQueries({ queryKey: ['patient-ledger'] });
       onClose();
     },
     meta: { toast: 'Payment recorded', errorToast: 'Failed to record payment.' },
   });
   return (
-    <Dialog open fullWidth maxWidth="xs" onClose={onClose} PaperProps={dialogPaperProps}>
-      <FormDialogTitle title={`Record Payment — ${invoice.invoiceNumber}`} subtitle="Add a payment against this invoice." />
+    <Dialog open fullWidth maxWidth="xs" onClose={() => !mutation.isPending && onClose()} PaperProps={dialogPaperProps}>
+      <FormDialogTitle icon={<PaymentOutlinedIcon />} title={`Record Payment — ${invoice.invoiceNumber}`} subtitle="Add a payment against this invoice." />
       <Box component="form" onSubmit={form.handleSubmit((v) => mutation.mutate(v))} sx={dialogFormSx}>
         <DialogContent sx={dialogContentSx}>
-          <Stack spacing={2}>
-            {mutation.isError && <Alert severity="error">Failed to record payment.</Alert>}
-            <Typography variant="body2" color="text.secondary">
-              Total: <strong>{money(Number(invoice.total))}</strong> &nbsp;|&nbsp;
-              Paid: <strong>{money(Number(invoice.amountPaid ?? 0))}</strong> &nbsp;|&nbsp;
-              Remaining: <strong>{money(remaining)}</strong>
-            </Typography>
+          <Stack spacing={2.5} sx={{ pt: 0.5 }}>
+            {mutation.isError && <Alert severity="error">{errorText((mutation.error as Error)?.message || 'Failed to record payment.')}</Alert>}
+            <AmountSummary
+              rows={[['Total', Number(invoice.total)], ['Paid', paid]]}
+              total={['Remaining', remaining]}
+            />
             <TextField label="Amount" type="number" fullWidth
-              slotProps={{ htmlInput: { min: 0, step: 'any' } }}
-              {...form.register('amount', { valueAsNumber: true })} />
+              error={Boolean(amountError)}
+              helperText={amountError}
+              slotProps={{
+                htmlInput: { min: 0, step: 'any' },
+                input: { startAdornment: <InputAdornment position="start">Rs.</InputAdornment> },
+              }}
+              {...form.register('amount', {
+                valueAsNumber: true,
+                validate: (v) => !(v > 0) ? 'Enter an amount above 0.' : v > remaining ? `Only ${money(remaining)} is due.` : true,
+              })} />
             <TextField select label="Payment Method" fullWidth defaultValue="CASH"
               {...form.register('method')}>
               {PAYMENT_METHODS.map((m) => (
@@ -246,7 +259,7 @@ export function PaymentDialog({ invoice, onClose }: { invoice: Invoice; onClose:
         </DialogContent>
         <DialogActions sx={dialogActionsSx}>
           <Button onClick={onClose} disabled={mutation.isPending} sx={dialogCancelBtnSx}>Cancel</Button>
-          <SubmitButton type="submit" loading={mutation.isPending}>
+          <SubmitButton type="submit" loading={mutation.isPending} disabled={Boolean(amountError)}>
             Record Payment
           </SubmitButton>
         </DialogActions>
@@ -259,33 +272,44 @@ export function PaymentDialog({ invoice, onClose }: { invoice: Invoice; onClose:
 export function RefundDialog({ invoice, onClose }: { invoice: Invoice; onClose: () => void }): React.JSX.Element {
   const queryClient = useQueryClient();
   const maxRefund = Math.max(0, Number(invoice.amountPaid ?? 0));
-  const form = useForm({ defaultValues: { amount: 0, method: 'CASH', reason: '' } });
+  const form = useForm<{ amount: number | ''; method: string; reason: string }>({
+    mode: 'onChange',
+    defaultValues: { amount: '', method: 'CASH', reason: '' },
+  });
+  const amountError = form.formState.errors.amount?.message;
   const mutation = useMutation({
-    mutationFn: (v: { amount: number; method: string; reason: string }) =>
-      invoicesService.refund(invoice.id, v.amount, v.method, v.reason || undefined),
+    mutationFn: (v: { amount: number | ''; method: string; reason: string }) =>
+      invoicesService.refund(invoice.id, Number(v.amount), v.method, v.reason || undefined),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['invoices'] });
       await queryClient.invalidateQueries({ queryKey: ['invoice', invoice.id] });
       await queryClient.invalidateQueries({ queryKey: ['invoice-payments', invoice.id] });
+      await queryClient.invalidateQueries({ queryKey: ['patient-ledger'] });
       onClose();
     },
     meta: { toast: 'Refund recorded', errorToast: 'Failed to record refund.' },
   });
   return (
-    <Dialog open fullWidth maxWidth="xs" onClose={onClose} PaperProps={dialogPaperProps}>
-      <FormDialogTitle title={`Refund — ${invoice.invoiceNumber}`} subtitle="Return money already collected on this invoice." />
+    <Dialog open fullWidth maxWidth="xs" onClose={() => !mutation.isPending && onClose()} PaperProps={dialogPaperProps}>
+      <FormDialogTitle icon={<UndoOutlinedIcon />} title={`Refund — ${invoice.invoiceNumber}`} subtitle="Return money already collected on this invoice." />
       <Box component="form" onSubmit={form.handleSubmit((v) => mutation.mutate(v))} sx={dialogFormSx}>
         <DialogContent sx={dialogContentSx}>
-          <Stack spacing={2}>
+          <Stack spacing={2.5} sx={{ pt: 0.5 }}>
             {mutation.isError && (
-              <Alert severity="error">{(mutation.error as Error)?.message || 'Failed to record refund.'}</Alert>
+              <Alert severity="error">{errorText((mutation.error as Error)?.message || 'Failed to record refund.')}</Alert>
             )}
-            <Typography variant="body2" color="text.secondary">
-              Paid: <strong>{money(maxRefund)}</strong> — enter any amount up to this (partial refunds allowed).
-            </Typography>
-            <TextField label="Refund amount" type="number" fullWidth
-              slotProps={{ htmlInput: { min: 0.01, max: maxRefund, step: 'any' } }}
-              {...form.register('amount', { valueAsNumber: true, min: 0.01, max: maxRefund })} />
+            <AmountSummary rows={[['Total', Number(invoice.total)]]} total={['Can be refunded', maxRefund]} />
+            <TextField label="Refund amount" type="number" fullWidth autoFocus
+              error={Boolean(amountError)}
+              helperText={amountError}
+              slotProps={{
+                htmlInput: { min: 0, step: 'any' },
+                input: { startAdornment: <InputAdornment position="start">Rs.</InputAdornment> },
+              }}
+              {...form.register('amount', {
+                valueAsNumber: true,
+                validate: (v) => !(Number(v) > 0) ? 'Enter an amount above 0.' : Number(v) > maxRefund ? `Only ${money(maxRefund)} can be refunded.` : true,
+              })} />
             <TextField select label="Refund method" fullWidth defaultValue="CASH"
               {...form.register('method')}>
               {PAYMENT_METHODS.map((m) => (
@@ -297,7 +321,7 @@ export function RefundDialog({ invoice, onClose }: { invoice: Invoice; onClose: 
         </DialogContent>
         <DialogActions sx={dialogActionsSx}>
           <Button onClick={onClose} disabled={mutation.isPending} sx={dialogCancelBtnSx}>Cancel</Button>
-          <SubmitButton type="submit" loading={mutation.isPending}>
+          <SubmitButton type="submit" loading={mutation.isPending} disabled={!form.formState.isValid}>
             Record Refund
           </SubmitButton>
         </DialogActions>

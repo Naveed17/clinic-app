@@ -64,6 +64,7 @@ import { printTokenSlip } from '@/utils/printTokenSlip';
 import { POS_PAPER, POS_RECEIPT, resolveTokenSlipShade } from '@shared/invoicePaper';
 import { labResultPreview } from '@/features/lab/labReportPayload';
 import { DoctorAvatar } from '@/components/DoctorAvatar';
+import { AmountSummary } from '@/components/AmountSummary';
 import { TokenFeeFields } from '@/features/tokens/TokenFeeFields';
 import { tokenFeeStatus, tokenNetFee } from '@shared/tokenFee';
 
@@ -309,29 +310,6 @@ export function IssueTokenDialog({ open, onClose, date, defaultPatientId, defaul
   );
 }
 
-/** The fee amounts a refund or payment is based on. */
-function FeeSummary({ rows, total }: { rows: [string, number][]; total: [string, number] }): React.JSX.Element {
-  return (
-    <Stack
-      spacing={0.75}
-      sx={{ px: 2, py: 1.5, borderRadius: 1, border: '1px solid', borderColor: 'divider', bgcolor: (t) => alpha(t.palette.primary.main, 0.05) }}
-    >
-      {rows.map(([label, value]) => (
-        <Stack key={label} direction="row" justifyContent="space-between">
-          <Typography fontSize={13.5} color="text.secondary">{label}</Typography>
-          <Typography fontSize={13.5} fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>{rupees(value)}</Typography>
-        </Stack>
-      ))}
-      <Stack direction="row" alignItems="baseline" justifyContent="space-between">
-        <Typography fontSize={13.5} fontWeight={700}>{total[0]}</Typography>
-        <Typography fontSize={20} fontWeight={800} color="primary.main" sx={{ lineHeight: 1.2, fontVariantNumeric: 'tabular-nums' }}>
-          {rupees(total[1])}
-        </Typography>
-      </Stack>
-    </Stack>
-  );
-}
-
 function FeeRefundDialog({ token, onClose }: { token: Token; onClose: () => void }): React.JSX.Element {
   const qc = useQueryClient();
   const { paid: remaining, due } = tokenFeeStatus(token);
@@ -360,7 +338,7 @@ function FeeRefundDialog({ token, onClose }: { token: Token; onClose: () => void
           {mutation.isError && (
             <Alert severity="error">{(mutation.error as Error)?.message || 'Failed to refund fee.'}</Alert>
           )}
-          <FeeSummary
+          <AmountSummary
             rows={[
               ...(discount > 0 ? [['Discount', discount] as [string, number]] : []),
               ...(due > 0 ? [['Unpaid', due] as [string, number]] : []),
@@ -437,7 +415,7 @@ function CollectFeeDialog({ token, onClose }: { token: Token; onClose: () => voi
           {mutation.isError && (
             <Alert severity="error">{(mutation.error as Error)?.message || 'Could not record the payment.'}</Alert>
           )}
-          <FeeSummary rows={paid > 0 ? [['Already received', paid]] : []} total={['Unpaid', due]} />
+          <AmountSummary rows={paid > 0 ? [['Already received', paid]] : []} total={['Unpaid', due]} />
           <TextField
             label="Amount received"
             type="number"

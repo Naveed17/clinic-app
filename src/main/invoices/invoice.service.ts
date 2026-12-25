@@ -170,6 +170,8 @@ export async function addPayment(invoiceId: string, amount: number, method: stri
     await assertNotPharmacyBill(tx, invoiceId);
     const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include });
     if (invoice.status === 'VOID') throw new Error('Cannot record payment on a voided invoice.');
+    const due = Math.max(0, roundMoney(Number(invoice.total) - Number(invoice.amountPaid)));
+    if (pay > due) throw new Error(`Only Rs. ${due} is still due on this invoice.`);
     await tx.payment.create({
       data: {
         invoiceId,

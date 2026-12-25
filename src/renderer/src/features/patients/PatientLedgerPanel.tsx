@@ -7,7 +7,6 @@ import {
   Dialog,
   DialogActions,
   DialogContent,
-  DialogTitle,
   InputAdornment,
   TextField,
   Chip,
@@ -23,7 +22,11 @@ import {
 } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined';
+import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
+import { AmountSummary } from '@/components/AmountSummary';
+import { FormDialogTitle, SubmitButton, dialogActionsSx, dialogCancelBtnSx, dialogContentSx, dialogPaperProps } from '@/components/DialogUI';
 import { patientsService } from '@/services/patients.service';
+import { errorText } from '@/utils/errorText';
 import type { LedgerEntry, LedgerEntryType } from '@/types/ledger';
 
 const money = (v: number) => `Rs. ${new Intl.NumberFormat('en-PK', { maximumFractionDigits: 2 }).format(v)}`;
@@ -60,17 +63,20 @@ export function PatientLedgerPanel({
   const qc = useQueryClient();
   const [collecting, setCollecting] = useState<LedgerEntry | null>(null);
   const [amount, setAmount] = useState('');
+  const received = parseFloat(amount);
+  const feeDue = collecting?.tokenDue ?? 0;
+  const amountError = !(received > 0) ? 'Enter an amount above 0.' : received > feeDue ? `Only ${money(feeDue)} is due.` : undefined;
   const collect = useMutation({
     mutationFn: async () => {
       if (!collecting?.tokenId) throw new Error('Token missing.');
-      const value = parseFloat(amount);
-      return window.clinic.tokens.collectFee(collecting.tokenId, Number.isFinite(value) ? value : undefined);
+      return window.clinic.tokens.collectFee(collecting.tokenId, received);
     },
     onSuccess: async () => {
       setCollecting(null);
       await qc.invalidateQueries({ queryKey: ['patient-ledger'] });
       await qc.invalidateQueries({ queryKey: ['tokens'] });
     },
+    meta: { toast: 'Consultation fee received', errorToast: 'Could not record the payment.' },
   });
   const ledger = useQuery({
     queryKey: ['patient-ledger', patientId],
@@ -242,41 +248,51 @@ export function PatientLedgerPanel({
         </TableContainer>
       )}
 
-      <Dialog open={Boolean(collecting)} onClose={() => !collect.isPending && setCollecting(null)} fullWidth maxWidth="xs">
-        <DialogTitle sx={{ fontWeight: 800 }}>Collect consultation fee</DialogTitle>
-        <DialogContent>
-          <Stack spacing={2} sx={{ mt: 0.5 }}>
-            <Typography variant="body2" color="text.secondary">
-              {collecting?.reference ? `${collecting.reference} · ` : ''}Due: {collecting ? money(collecting.tokenDue) : ''}
-            </Typography>
-            <TextField
-              label="Amount received"
-              type="number"
-              value={amount}
-              onChange={(ev) => setAmount(ev.target.value)}
-              autoFocus
-              fullWidth
-              inputProps={{ min: 0, max: collecting?.tokenDue, step: 'any' }}
-              InputProps={{ startAdornment: <InputAdornment position="start">Rs.</InputAdornment> }}
-            />
-            {collect.isError && (
-              <Alert severity="error">{collect.error instanceof Error ? collect.error.message : 'Could not record the payment.'}</Alert>
-            )}
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setCollecting(null)} disabled={collect.isPending}>
-            Cancel
-          </Button>
-          <Button
-            variant="contained"
-            onClick={() => collect.mutate()}
-            disabled={collect.isPending || !(parseFloat(amount) > 0)}
-          >
-            {collect.isPending ? 'Saving…' : 'Record payment'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      {collecting && (
+        <Dialog
+          open
+          onClose={() => !collect.isPending && setCollecting(null)}
+          fullWidth
+          maxWidth="xs"
+          PaperProps={dialogPaperProps}
+        >
+          <FormDialogTitle
+            icon={<PaymentsOutlinedIcon />}
+            title="Collect consultation fee"
+            subtitle={collecting.reference || undefined}
+          />
+          <DialogContent sx={dialogContentSx}>
+            <Stack spacing={2.5} sx={{ pt: 0.5 }}>
+              {collect.isError && (
+                <Alert severity="error">{errorText((collect.error as Error)?.message || 'Could not record the payment.')}</Alert>
+              )}
+              <AmountSummary rows={[]} total={['Due', feeDue]} />
+              <TextField
+                label="Amount received"
+                type="number"
+                value={amount}
+                onChange={(ev) => setAmount(ev.target.value)}
+                autoFocus
+                fullWidth
+                error={Boolean(amountError)}
+                helperText={amountError}
+                slotProps={{
+                  htmlInput: { min: 0, max: feeDue, step: 'any' },
+                  input: { startAdornment: <InputAdornment position="start">Rs.</InputAdornment> },
+                }}
+              />
+            </Stack>
+          </DialogContent>
+          <DialogActions sx={dialogActionsSx}>
+            <Button onClick={() => setCollecting(null)} disabled={collect.isPending} sx={dialogCancelBtnSx}>
+              Cancel
+            </Button>
+            <SubmitButton onClick={() => collect.mutate()} loading={collect.isPending} disabled={Boolean(amountError)}>
+              Record payment
+            </SubmitButton>
+          </DialogActions>
+        </Dialog>
+      )}
     </Stack>
   );
 }
