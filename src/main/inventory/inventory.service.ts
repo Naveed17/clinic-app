@@ -1,5 +1,5 @@
 import { getPrisma } from '../database/client';
-import { assertSimpleMedicines, isPharmacyOn } from '../pharmacy/pharmacy-access';
+import { assertSimpleMedicines } from '../pharmacy/pharmacy-access';
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_MEDICINE_TYPE } from '../../shared/medicineTypes';
 import { medicinesMatchCatalog, normalizeMedicineMg } from '../../shared/medicineCatalog';
@@ -136,8 +136,8 @@ export async function searchCatalogMedicines(query: string) {
     },
     include: catalogInclude,
     orderBy: { name: 'asc' },
-    // A pharmacy catalog runs into thousands and the pickers filter it themselves: send all of it.
-    take: q ? 50 : isPharmacyOn() ? undefined : 200,
+    // The medicines page and the pickers filter the list themselves: send all of it.
+    take: q ? 50 : undefined,
   });
 
   const withMg = await attachMg(medicines);

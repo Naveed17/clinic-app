@@ -41,7 +41,8 @@ import {
 } from '@/components/TableUI';
 import { medicinesService } from '@/services/medicines.service';
 import type { Medicine } from '@/types/medicine';
-import { MedicineCatalogFormFields, medicineCatalogLabel } from '@/components/MedicineCatalogFormFields';
+import { MedicineCatalogFormFields, medicineCatalogLabel, medicineFieldErrors } from '@/components/MedicineCatalogFormFields';
+import { errorText } from '@/utils/errorText';
 import { medicineTypeUsesMg } from '@shared/medicineTypes';
 import { findCatalogDuplicate } from '@shared/medicineCatalog';
 
@@ -239,6 +240,8 @@ function MedicineFormDialog({
   const mgNum = medicineTypeUsesMg(type) && mg.trim() ? parseInt(mg, 10) : null;
   const duplicate = findCatalogDuplicate(medicines, name, mgNum, medicine?.id);
 
+  const fieldErrors = medicineFieldErrors(type, mg, price);
+
   const mutation = useMutation({
     mutationFn: () =>
       isEdit && medicine
@@ -248,7 +251,7 @@ function MedicineFormDialog({
       await qc.invalidateQueries({ queryKey: ['medicines'] });
       onClose();
     },
-    onError: (err) => setError(err instanceof Error ? err.message : 'Could not save medicine.'),
+    onError: (err) => setError(errorText((err as Error)?.message || 'Could not save medicine.')),
     meta: {
       toast: isEdit ? 'Medicine updated' : 'Medicine added',
       errorToast: 'Could not save medicine.',
@@ -256,8 +259,9 @@ function MedicineFormDialog({
   });
 
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="xs" PaperProps={dialogPaperProps}>
+    <Dialog open onClose={() => !mutation.isPending && onClose()} fullWidth maxWidth="xs" PaperProps={dialogPaperProps}>
       <FormDialogTitle
+        icon={<MedicationOutlinedIcon />}
         title={isEdit ? 'Edit Medicine' : 'Add New Medicine'}
         subtitle={isEdit ? 'Update name, strength, type, or sale price.' : 'Search existing medicines or add a new one to the catalog.'}
       />
@@ -282,7 +286,7 @@ function MedicineFormDialog({
         <Button onClick={onClose} disabled={mutation.isPending} sx={dialogCancelBtnSx}>Cancel</Button>
         <SubmitButton
           startIcon={isEdit ? <EditOutlinedIcon /> : <AddOutlinedIcon />}
-          disabled={!name.trim() || Boolean(duplicate)}
+          disabled={!name.trim() || Boolean(duplicate || fieldErrors.mg || fieldErrors.price)}
           loading={mutation.isPending}
           onClick={() => mutation.mutate()}
         >

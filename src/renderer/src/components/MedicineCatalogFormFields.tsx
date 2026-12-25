@@ -1,5 +1,4 @@
 import {
-  Alert,
   Autocomplete,
   Box,
   InputAdornment,
@@ -30,6 +29,16 @@ interface Props {
   onSelectExisting?: (medicine: Medicine) => void;
 }
 
+/** What is wrong with the strength or price. Both may be left empty. */
+export function medicineFieldErrors(type: string, mg: string, price: string): { mg?: string; price?: string } {
+  const strength = mg.trim();
+  return {
+    // Stored as a whole number: 62.5 would be saved as 62.
+    mg: medicineTypeUsesMg(type) && strength && !/^0*[1-9]\d*$/.test(strength) ? 'Enter a whole number above 0.' : undefined,
+    price: Number(price) < 0 ? 'Cannot be less than 0.' : undefined,
+  };
+}
+
 export function MedicineCatalogFormFields({
   name,
   type,
@@ -44,6 +53,7 @@ export function MedicineCatalogFormFields({
   onSelectExisting,
 }: Props): React.JSX.Element {
   const showMg = medicineTypeUsesMg(type);
+  const errors = medicineFieldErrors(type, mg, price);
   const mgNum = showMg && mg.trim() ? parseInt(mg, 10) : null;
 
   const filteredMedicines = useMemo(() => {
@@ -69,13 +79,7 @@ export function MedicineCatalogFormFields({
   }
 
   return (
-    <Stack spacing={2}>
-      {existingMatch && (
-        <Alert severity="warning">
-          <strong>{formatMedicineDisplayName(existingMatch.name, existingMatch.mg)}</strong> already exists
-          ({existingMatch.type}, {money(existingMatch.price)}).
-        </Alert>
-      )}
+    <Stack spacing={2.5}>
       <Autocomplete
         freeSolo
         options={filteredMedicines}
@@ -103,13 +107,15 @@ export function MedicineCatalogFormFields({
           <TextField
             {...params}
             label="Medicine name"
-            size="small"
             autoFocus
-            helperText="Type to search — existing medicines will appear as you type"
+            error={Boolean(existingMatch)}
+            helperText={existingMatch
+              ? `${formatMedicineDisplayName(existingMatch.name, existingMatch.mg)} already exists (${existingMatch.type}, ${money(existingMatch.price)}).`
+              : undefined}
           />
         )}
       />
-      <TextField select label="Type" size="small" fullWidth value={type} onChange={(e) => {
+      <TextField select label="Type" fullWidth value={type} onChange={(e) => {
         const next = e.target.value;
         onTypeChange(next);
         if (!medicineTypeUsesMg(next)) onMgChange('');
@@ -121,7 +127,6 @@ export function MedicineCatalogFormFields({
       {showMg && (
         <TextField
           label="Strength (mg)"
-          size="small"
           type="number"
           fullWidth
           value={mg}
@@ -129,16 +134,18 @@ export function MedicineCatalogFormFields({
           placeholder="e.g. 500"
           InputProps={{ endAdornment: <InputAdornment position="end">mg</InputAdornment> }}
           slotProps={{ htmlInput: { min: 1, step: 1 } }}
-          helperText="Optional — use when same medicine has different strengths (100mg vs 500mg)"
+          error={Boolean(errors.mg)}
+          helperText={errors.mg}
         />
       )}
       <TextField
         label="Price"
-        size="small"
         type="number"
         fullWidth
         value={price}
         onChange={(e) => onPriceChange(e.target.value)}
+        error={Boolean(errors.price)}
+        helperText={errors.price}
         InputProps={{ startAdornment: <InputAdornment position="start">Rs.</InputAdornment> }}
         slotProps={{ htmlInput: { min: 0, step: 'any' } }}
       />

@@ -1,4 +1,5 @@
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
+import MedicationOutlinedIcon from '@mui/icons-material/MedicationOutlined';
 import {
   Alert,
   Box,
@@ -16,7 +17,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { Medicine } from '@/types/medicine';
-import { MedicineCatalogFormFields } from '@/components/MedicineCatalogFormFields';
+import { MedicineCatalogFormFields, medicineFieldErrors } from '@/components/MedicineCatalogFormFields';
+import { errorText } from '@/utils/errorText';
 import { findCatalogDuplicate } from '@shared/medicineCatalog';
 import { medicineTypeUsesMg } from '@shared/medicineTypes';
 
@@ -42,6 +44,7 @@ export function MedicinePickerDialog({ open, onClose, onAdded }: Props) {
 
   const mgNum = medicineTypeUsesMg(type) && mg.trim() ? parseInt(mg, 10) : null;
   const existingMatch = findCatalogDuplicate(medicines, name, mgNum);
+  const fieldErrors = medicineFieldErrors(type, mg, price);
 
   const mutation = useMutation({
     mutationFn: () => window.clinic.medicines.create(name.trim(), parseFloat(price) || 0, type, mgNum),
@@ -51,7 +54,7 @@ export function MedicinePickerDialog({ open, onClose, onAdded }: Props) {
       onAdded(med);
       onClose();
     },
-    onError: (err) => setError(err instanceof Error ? err.message : 'Could not save medicine.'),
+    onError: (err) => setError(errorText((err as Error)?.message || 'Could not save medicine.')),
     meta: { toast: 'Medicine added', errorToast: 'Could not save medicine.' },
   });
 
@@ -62,7 +65,7 @@ export function MedicinePickerDialog({ open, onClose, onAdded }: Props) {
 
   return (
     <Dialog open={open} onClose={handleClose} fullWidth maxWidth="xs" PaperProps={dialogPaperProps}>
-      <FormDialogTitle title="Add New Medicine" subtitle="Search existing medicines or add a new one." />
+      <FormDialogTitle icon={<MedicationOutlinedIcon />} title="Add New Medicine" subtitle="Search existing medicines or add a new one." />
       <DialogContent sx={dialogContentSx}>
         <Box sx={{ mt: 0.5 }}>
           {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
@@ -83,7 +86,7 @@ export function MedicinePickerDialog({ open, onClose, onAdded }: Props) {
         <Button onClick={handleClose} disabled={mutation.isPending} sx={dialogCancelBtnSx}>Cancel</Button>
         <SubmitButton
           startIcon={<AddOutlinedIcon />}
-          disabled={!name.trim() || Boolean(existingMatch)}
+          disabled={!name.trim() || Boolean(existingMatch || fieldErrors.mg || fieldErrors.price)}
           loading={mutation.isPending}
           onClick={() => mutation.mutate()}
         >
