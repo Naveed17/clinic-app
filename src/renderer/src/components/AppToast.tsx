@@ -2,6 +2,7 @@ import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import ErrorRoundedIcon from '@mui/icons-material/ErrorRounded';
 import { Box, Fade, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
+import { errorText } from '@/utils/errorText';
 
 export type AppToastType = 'success' | 'error';
 
@@ -17,9 +18,9 @@ let pushToast: ((input: ShowInput) => void) | null = null;
 let toastSeq = 0;
 
 export function showAppToast(input: ShowInput): void {
-  const message = input.message.trim();
+  const message = errorText(input.message.trim());
   if (!message) return;
-  pushToast?.(input);
+  pushToast?.({ ...input, message });
 }
 
 export function AppToastHost(): React.JSX.Element {

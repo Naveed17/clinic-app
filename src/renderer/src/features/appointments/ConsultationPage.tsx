@@ -53,6 +53,9 @@ import { alpha, useTheme } from '@mui/material/styles';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { AdapterDateFns } from '@mui/x-date-pickers/AdapterDateFns';
+import { DatePicker, LocalizationProvider, TimePicker } from '@mui/x-date-pickers';
+import { doctorOfflineReason } from '@/utils/appointmentSlot';
 import { LiveClock } from '@/components/LiveClock';
 import { ListCardsSkeleton, StatCardsSkeleton } from '@/components/LoadingUI';
 import { chipSx } from '@/components/TableUI';
@@ -63,7 +66,6 @@ import {
   dialogCancelBtnSx,
   dialogContentSx,
   dialogPaperProps,
-  dialogSubmitBtnSx,
 } from '@/components/DialogUI';
 import { showAppToast } from '@/components/AppToast';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -583,7 +585,9 @@ function EditConsultationNotesDialog({
     if (!open) return;
     setReason(appointment?.reason || '');
     setNotes(appointment?.notes || '');
-  }, [open, appointment]);
+    // Only when it opens: the page refreshes the visit in the background, which must not undo typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, appointment?.id]);
 
   const handleSave = async () => {
     if (!appointment?.id) return;
@@ -596,13 +600,14 @@ function EditConsultationNotesDialog({
         endsAt: appointment.endsAt,
         reason: reason.trim() || null,
         notes: notes.trim() || null,
+        recurrenceRule: appointment.recurrenceRule ?? null,
       };
       await appointmentsService.update(appointment.id, payload);
       showAppToast({ type: 'success', message: 'Consultation notes & complaint updated ✓' });
       onSaved();
       onClose();
-    } catch {
-      showAppToast({ type: 'error', message: 'Could not save notes' });
+    } catch (err) {
+      showAppToast({ type: 'error', message: (err as Error)?.message || 'Could not save notes' });
     } finally {
       setSaving(false);
     }
@@ -611,14 +616,14 @@ function EditConsultationNotesDialog({
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" PaperProps={dialogPaperProps}>
       <FormDialogTitle
+        icon={<NoteAltOutlinedIcon />}
         title="Consultation Reason & Clinical Notes"
         subtitle="Update chief complaint and clinical examination observations"
       />
       <DialogContent sx={dialogContentSx}>
-        <Stack spacing={2.2} sx={{ pt: 1 }}>
+        <Stack spacing={2.5} sx={{ pt: 0.5 }}>
           <TextField
             fullWidth
-            size="small"
             label="Chief Complaint / Reason for Visit"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
@@ -628,8 +633,8 @@ function EditConsultationNotesDialog({
           <TextField
             fullWidth
             multiline
-            rows={4}
-            size="small"
+            minRows={5}
+            maxRows={12}
             label="Doctor's Clinical Notes & Examination Findings"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
@@ -641,21 +646,17 @@ function EditConsultationNotesDialog({
         <Button onClick={onClose} sx={dialogCancelBtnSx} disabled={saving}>
           Cancel
         </Button>
-        <Button
-          onClick={handleSave}
-          variant="contained"
-          color="primary"
-          loading={saving}
-          sx={dialogSubmitBtnSx}
-        >
+        <SubmitButton onClick={handleSave} loading={saving} disabled={!appointment}>
           Save Clinical Notes
-        </Button>
+        </SubmitButton>
       </DialogActions>
     </Dialog>
   );
 }
 
 /* ─── Quick Follow-Up Booking Dialog ────────────────────────────────────────── */
+
+const DEFAULT_FOLLOW_UP_NOTES = 'Follow-up review of treatment response & symptoms';
 
 function FollowUpDialog({
   open,
@@ -676,17 +677,51 @@ function FollowUpDialog({
 
   const [date, setDate] = useState(() => getDefaultDate(7));
   const [time, setTime] = useState('10:00');
-  const [notes, setNotes] = useState('Follow-up review of treatment response & symptoms');
+  const [notes, setNotes] = useState(DEFAULT_FOLLOW_UP_NOTES);
   const [saving, setSaving] = useState(false);
+  // Half typed values stay in the picker; date and time are empty until they are whole.
+  const [typingDate, setTypingDate] = useState<Date | null>(null);
+  const [typingTime, setTypingTime] = useState<Date | null>(null);
+  const chooseDate = (ymd: string, typing: Date | null = null) => {
+    setDate(ymd);
+    setTypingDate(typing);
+  };
 
   useEffect(() => {
     if (!open) return;
-    setDate(getDefaultDate(7));
+    chooseDate(getDefaultDate(7));
+    setTypingTime(null);
+    setNotes(DEFAULT_FOLLOW_UP_NOTES);
     if (appointment?.startsAt) {
       const t = new Date(appointment.startsAt).toTimeString().slice(0, 5);
       if (t) setTime(t);
     }
-  }, [open, appointment]);
+    // Only when it opens: the page refreshes the visit in the background, which must not undo changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, appointment?.id]);
+
+  const { data: schedule = [] } = useQuery({
+    queryKey: ['schedule', appointment?.providerId],
+    queryFn: () => window.clinic.schedule.get(appointment!.providerId),
+    enabled: open && Boolean(appointment?.providerId),
+  });
+  const startsAtDate = new Date(`${date}T${time}:00`);
+  const day = schedule.find((s) => s.isActive && s.dayOfWeek === startsAtDate.getDay());
+  const end = new Date(startsAtDate.getTime() + 15 * 60_000);
+  const dateError = !date || Number.isNaN(new Date(`${date}T12:00:00`).getTime())
+    ? 'Enter a date.'
+    : date < getDefaultDate(0)
+      ? 'This date has passed.'
+      : doctorOfflineReason(schedule, date) ? 'The doctor is off on this day.' : undefined;
+  const timeError = !time
+    ? 'Enter a time.'
+    : dateError
+      ? undefined
+      : startsAtDate < new Date()
+        ? 'This time has passed.'
+        : day && (time < day.startTime || end > new Date(`${date}T${day.endTime}:00`))
+          ? `Doctor hours: ${day.startTime}–${day.endTime}.`
+          : undefined;
 
   const handleBook = async () => {
     if (!appointment) return;
@@ -694,35 +729,44 @@ function FollowUpDialog({
     try {
       const startsAt = new Date(`${date}T${time}:00`).toISOString();
       const endsAt = new Date(new Date(startsAt).getTime() + 15 * 60_000).toISOString();
-      await appointmentsService.create({
+      const booked = (await appointmentsService.create({
         patientId: appointment.patientId,
         providerId: appointment.providerId,
         startsAt,
         endsAt,
         reason: 'Follow-up Consultation',
         notes: notes.trim() || null,
+      })) as Appointment;
+      // A busy time is moved to the next free one, so tell the time that was saved.
+      const at = new Date(booked.startsAt);
+      const when = at.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+      showAppToast({
+        type: 'success',
+        message: at.getTime() === startsAtDate.getTime()
+          ? `Follow-up booked for ${when} ✓`
+          : `That time was taken. Follow-up booked for ${when} ✓`,
       });
-      showAppToast({ type: 'success', message: `Follow-up appointment booked for ${date} ✓` });
       onSaved();
       onClose();
-    } catch {
-      showAppToast({ type: 'error', message: 'Could not schedule follow-up appointment' });
+    } catch (err) {
+      showAppToast({ type: 'error', message: (err as Error)?.message || 'Could not schedule follow-up appointment' });
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="xs" PaperProps={dialogPaperProps}>
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" PaperProps={dialogPaperProps}>
       <FormDialogTitle
+        icon={<EventAvailableOutlinedIcon />}
         title="Schedule Follow-up Visit"
         subtitle={`Schedule return consultation for ${personName(appointment?.patient.firstName, appointment?.patient.lastName)}`}
       />
       <DialogContent sx={dialogContentSx}>
-        <Stack spacing={2} sx={{ pt: 1 }}>
+        <Stack spacing={2.5} sx={{ pt: 0.5 }}>
           <Box>
-            <Typography sx={{ fontSize: 11, fontWeight: 800, color: 'text.secondary', textTransform: 'uppercase', mb: 1 }}>
-              Quick Preset Dates
+            <Typography fontSize={15} fontWeight={700} sx={{ mb: 1.25 }}>
+              Quick dates
             </Typography>
             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
               {[
@@ -734,43 +778,46 @@ function FollowUpDialog({
                 <Chip
                   key={p.label}
                   label={p.label}
-                  size="small"
-                  onClick={() => setDate(getDefaultDate(p.days))}
+                  onClick={() => chooseDate(getDefaultDate(p.days))}
                   clickable
                   sx={{
                     fontWeight: 700,
                     bgcolor: date === getDefaultDate(p.days) ? 'primary.main' : 'action.hover',
                     color: date === getDefaultDate(p.days) ? 'primary.contrastText' : 'inherit',
+                    '&:hover': { bgcolor: date === getDefaultDate(p.days) ? 'primary.dark' : 'action.selected' },
                   }}
                 />
               ))}
             </Stack>
           </Box>
 
-          <Stack direction="row" spacing={1.5}>
-            <TextField
-              fullWidth
-              size="small"
-              type="date"
-              label="Follow-up Date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              InputLabelProps={{ shrink: true }}
-            />
-            <TextField
-              size="small"
-              type="time"
-              label="Time"
-              value={time}
-              onChange={(e) => setTime(e.target.value)}
-              InputLabelProps={{ shrink: true }}
-              sx={{ width: 140 }}
-            />
-          </Stack>
+          <LocalizationProvider dateAdapter={AdapterDateFns}>
+            <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
+              <DatePicker
+                label="Follow-up Date"
+                disablePast
+                value={typingDate ?? (date ? new Date(`${date}T12:00:00`) : null)}
+                onChange={(v) => {
+                  const whole = v && !Number.isNaN(v.getTime()) && v.getFullYear() >= 2000;
+                  chooseDate(whole ? v.toLocaleDateString('en-CA') : '', whole ? null : v);
+                }}
+                slotProps={{ textField: { fullWidth: true, error: Boolean(dateError), helperText: dateError } }}
+              />
+              <TimePicker
+                label="Time"
+                value={typingTime ?? (time ? new Date(`1970-01-01T${time}:00`) : null)}
+                onChange={(v) => {
+                  const whole = v && !Number.isNaN(v.getTime());
+                  setTime(whole ? v.toTimeString().slice(0, 5) : '');
+                  setTypingTime(whole ? null : v);
+                }}
+                slotProps={{ textField: { fullWidth: true, error: Boolean(timeError), helperText: timeError } }}
+              />
+            </Box>
+          </LocalizationProvider>
 
           <TextField
             fullWidth
-            size="small"
             label="Follow-up Clinical Notes"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
@@ -782,15 +829,9 @@ function FollowUpDialog({
         <Button onClick={onClose} sx={dialogCancelBtnSx} disabled={saving}>
           Cancel
         </Button>
-        <Button
-          onClick={handleBook}
-          variant="contained"
-          color="primary"
-          loading={saving}
-          sx={dialogSubmitBtnSx}
-        >
+        <SubmitButton onClick={handleBook} loading={saving} disabled={!appointment || Boolean(dateError || timeError)}>
           Confirm Follow-Up
-        </Button>
+        </SubmitButton>
       </DialogActions>
     </Dialog>
   );

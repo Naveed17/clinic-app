@@ -576,11 +576,21 @@ export async function ensureSameDayAppointment(input: AppointmentInput) {
 }
 
 export async function updateAppointment(id: string, input: AppointmentInput) {
-  await assertProviderActive(input.providerId);
   const startsAt = parseDate(input.startsAt, 'startsAt');
   const endsAt = parseDate(input.endsAt, 'endsAt');
-  await assertDoctorAvailable(input.providerId, startsAt, endsAt);
-  await assertSlotFree(input.providerId, startsAt, endsAt, id);
+  const current = await getPrisma().appointment.findUnique({
+    where: { id },
+    select: { providerId: true, startsAt: true, endsAt: true },
+  });
+  // Walk-ins may be overbooked or after hours. Their notes must still save, so only a new time is checked.
+  const sameSlot = current?.providerId === input.providerId
+    && current.startsAt.getTime() === startsAt.getTime()
+    && current.endsAt.getTime() === endsAt.getTime();
+  if (!sameSlot) {
+    await assertProviderActive(input.providerId);
+    await assertDoctorAvailable(input.providerId, startsAt, endsAt);
+    await assertSlotFree(input.providerId, startsAt, endsAt, id);
+  }
   await getPrisma().appointment.update({ where: { id }, data: toData(input) });
   if (input.feeType) {
     await getPrisma().$executeRawUnsafe('UPDATE "Appointment" SET "feeType" = ? WHERE id = ?', String(input.feeType), id);

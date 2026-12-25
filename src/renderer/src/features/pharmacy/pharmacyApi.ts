@@ -1,3 +1,4 @@
+import { errorText } from '@/utils/errorText';
 import { useMemo } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import {
@@ -22,7 +23,7 @@ export async function pharmacyCall<K extends PharmacyOp>(
   } catch (err) {
     // Electron puts its own words before the message of a failed call.
     const text = err instanceof Error ? err.message : String(err);
-    throw new Error(text.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, ''));
+    throw new Error(errorText(text));
   }
 }
 
