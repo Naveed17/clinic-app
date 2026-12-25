@@ -24,6 +24,7 @@ import { alpha } from '@mui/material/styles';
 import { useState } from 'react';
 import { MedicineAutocomplete } from '@/components/MedicineAutocomplete';
 import {
+  ConfirmDialog,
   dialogActionsSx,
   dialogCancelBtnSx,
   dialogContentSx,
@@ -32,6 +33,7 @@ import {
 } from '@/components/DialogUI';
 import { useLicense } from '@/features/auth/LicenseModulesContext';
 import type { PrescriptionMedicine } from '@/types/token';
+import { errorText } from '@/utils/errorText';
 
 const DOSAGE_PRESETS = ['1-0-1', '1-1-1', '1-0-0', '0-0-1', '1 Tab BD', '1 Tab OD', '1 Tab TDS', 'SOS'];
 const DURATION_PRESETS = ['3 Days', '5 Days', '7 Days', '10 Days', '14 Days', '1 Month'];
@@ -80,6 +82,8 @@ const inputSx = {
     boxSizing: 'border-box',
     fontSize: 13,
   },
+  // The theme sets the size of a search field with !important.
+  '&& .MuiOutlinedInput-root .MuiAutocomplete-input': { fontSize: '13px !important' },
 };
 
 export function PrescriptionMedicinesDialog({
@@ -100,17 +104,33 @@ export function PrescriptionMedicinesDialog({
   const [aiHtmlResult, setAiHtmlResult] = useState<string | null>(null);
   const [aiSuccessMessage, setAiSuccessMessage] = useState<string | null>(null);
 
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [showErrors, setShowErrors] = useState(false);
+
+  const filled = (m: PrescriptionMedicine) => [m.name, m.dosage, m.duration, m.instructions].some((v) => v.trim());
+  const changed = JSON.stringify(medicines.filter(filled)) !== JSON.stringify(initialMedicines);
+  const requestClose = () => (changed ? setConfirmClose(true) : onClose());
+
+  /** An AI draft is about the medicines as they were: after a change it no longer counts. */
+  const dropDraft = () => {
+    setAiHtmlResult(null);
+    setAiSuccessMessage(null);
+  };
+
   const updateMed = (index: number, field: keyof PrescriptionMedicine, value: string) => {
+    dropDraft();
     setMedicines((prev) =>
       prev.map((m, i) => (i === index ? { ...m, [field]: value } : m)),
     );
   };
 
   const addRow = () => {
+    dropDraft();
     setMedicines((prev) => [...prev, emptyMed()]);
   };
 
   const removeRow = (index: number) => {
+    dropDraft();
     setMedicines((prev) => {
       const filtered = prev.filter((_, i) => i !== index);
       return filtered.length > 0 ? filtered : [emptyMed()];
@@ -144,22 +164,26 @@ export function PrescriptionMedicinesDialog({
       }
 
       setAiHtmlResult(result.html);
-      setAiSuccessMessage('AI prescription draft generated successfully! Click "Apply to Prescription" to insert it.');
+      setAiSuccessMessage('AI draft is ready. Apply it, then check it on the pad.');
     } catch (err: unknown) {
-      setAiError(err instanceof Error ? err.message : 'AI request failed');
+      setAiError(errorText(err instanceof Error ? err.message : 'AI request failed'));
     } finally {
       setAiLoading(false);
     }
   };
 
   const handleApply = () => {
+    if (medicines.some((m) => filled(m) && !m.name.trim())) {
+      setShowErrors(true);
+      return;
+    }
     const validMedicines = medicines.filter((m) => m.name.trim());
     onApply(validMedicines, aiHtmlResult ?? undefined);
     onClose();
   };
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth PaperProps={dialogPaperProps}>
+    <Dialog open={open} onClose={requestClose} maxWidth="md" fullWidth PaperProps={dialogPaperProps}>
       {/* Header */}
       <Box
         sx={{
@@ -177,10 +201,10 @@ export function PrescriptionMedicinesDialog({
         <Stack direction="row" spacing={1.5} alignItems="center">
           <Box
             sx={{
-              width: 38,
-              height: 38,
-              borderRadius: 1.5,
-              bgcolor: (theme) => alpha(theme.palette.primary.main, 0.1),
+              width: 44,
+              height: 44,
+              borderRadius: '50%',
+              bgcolor: (theme) => alpha(theme.palette.primary.main, 0.14),
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -188,16 +212,11 @@ export function PrescriptionMedicinesDialog({
           >
             <MedicationOutlinedIcon sx={{ color: 'primary.main', fontSize: 22 }} />
           </Box>
-          <Box>
-            <Typography variant="subtitle1" fontWeight={700} color="text.primary">
-              Prescribe Medications
-            </Typography>
-            <Typography variant="caption" color="text.secondary">
-              Select medicine, enter dosage and duration. Fill all fields to enable AI Auto-Draft.
-            </Typography>
-          </Box>
+          <Typography variant="h6" fontWeight={800}>
+            Prescribe Medications
+          </Typography>
         </Stack>
-        <IconButton size="small" onClick={onClose} sx={{ color: 'text.secondary' }}>
+        <IconButton size="small" aria-label="Close" onClick={requestClose} sx={{ color: 'text.secondary' }}>
           <CloseOutlinedIcon fontSize="small" />
         </IconButton>
       </Box>
@@ -218,7 +237,8 @@ export function PrescriptionMedicinesDialog({
           <Paper
             elevation={0}
             sx={{
-              p: 2,
+              px: 2,
+              py: 1.25,
               bgcolor: (theme) =>
                 allFieldsFilled
                   ? alpha(theme.palette.success.main, 0.08)
@@ -238,7 +258,7 @@ export function PrescriptionMedicinesDialog({
             }}
           >
             <Box sx={{ flex: 1, minWidth: 240 }}>
-              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }}>
+              <Stack direction="row" spacing={1} alignItems="center">
                 <AutoAwesomeOutlinedIcon
                   sx={{
                     fontSize: 18,
@@ -268,11 +288,6 @@ export function PrescriptionMedicinesDialog({
                   />
                 )}
               </Stack>
-              <Typography fontSize={12} color="text.secondary">
-                {allFieldsFilled
-                  ? 'All required fields are filled. Click "AI Auto-Draft" to generate advice and clinical schedule.'
-                  : 'Please fill in Medicine Name, Dosage, and Duration for all items to enable AI assistance.'}
-              </Typography>
             </Box>
 
             <Tooltip
@@ -320,7 +335,7 @@ export function PrescriptionMedicinesDialog({
       )}
 
       {/* Scrollable Medicines Content */}
-      <DialogContent sx={{ ...dialogContentSx, bgcolor: 'background.default', pt: '16px !important', pb: 2.5 }}>
+      <DialogContent sx={{ ...dialogContentSx, bgcolor: 'background.default', pt: '20px !important', pb: 2.5 }}>
         <Stack spacing={2}>
           {/* Table Header */}
           <Box
@@ -351,7 +366,7 @@ export function PrescriptionMedicinesDialog({
           {/* Medicine Rows */}
           <Stack spacing={1.75}>
             {medicines.map((m, index) => {
-              const isRowComplete = m.name.trim() && m.dosage.trim() && m.duration.trim();
+              const noName = showErrors && filled(m) && !m.name.trim();
               return (
                 <Paper
                   key={index}
@@ -395,7 +410,7 @@ export function PrescriptionMedicinesDialog({
                       display: 'grid',
                       gridTemplateColumns: { xs: '1fr', md: '2.5fr 1.3fr 1.3fr 1.9fr 40px' },
                       gap: 1.25,
-                      alignItems: 'center',
+                      alignItems: 'start',
                     }}
                   >
                     {/* Medicine Autocomplete */}
@@ -409,8 +424,13 @@ export function PrescriptionMedicinesDialog({
                         size="small"
                         label=""
                         placeholder="Search medicine..."
-                        sx={inputSx}
+                        sx={noName ? { ...inputSx, '& .MuiOutlinedInput-notchedOutline': { borderColor: 'error.main' } } : inputSx}
                       />
+                      {noName && (
+                        <Typography fontSize={12} color="error" sx={{ mt: 0.5 }}>
+                          Enter the medicine name
+                        </Typography>
+                      )}
                     </Box>
 
                     {/* Dosage */}
@@ -515,7 +535,7 @@ export function PrescriptionMedicinesDialog({
                           clickable
                           onClick={() => updateMed(index, 'duration', preset)}
                           variant={m.duration === preset ? 'filled' : 'outlined'}
-                          color={m.duration === preset ? 'info' : 'default'}
+                          color={m.duration === preset ? 'primary' : 'default'}
                           sx={{
                             fontSize: 10.5,
                             height: 22,
@@ -539,7 +559,7 @@ export function PrescriptionMedicinesDialog({
                           clickable
                           onClick={() => updateMed(index, 'instructions', preset)}
                           variant={m.instructions === preset ? 'filled' : 'outlined'}
-                          color={m.instructions === preset ? 'secondary' : 'default'}
+                          color={m.instructions === preset ? 'primary' : 'default'}
                           sx={{
                             fontSize: 10.5,
                             height: 22,
@@ -575,13 +595,13 @@ export function PrescriptionMedicinesDialog({
               },
             }}
           >
-            + Add Another Medicine
+            Add Another Medicine
           </Button>
         </Stack>
       </DialogContent>
 
       <DialogActions sx={dialogActionsSx}>
-        <Button onClick={onClose} sx={dialogCancelBtnSx}>
+        <Button onClick={requestClose} sx={dialogCancelBtnSx}>
           Cancel
         </Button>
         <Button
@@ -599,6 +619,15 @@ export function PrescriptionMedicinesDialog({
           Apply to Prescription
         </Button>
       </DialogActions>
+      <ConfirmDialog
+        open={confirmClose}
+        title="Close without applying?"
+        message="The medicines you changed will not go on the prescription."
+        confirmLabel="Close"
+        cancelLabel="Keep editing"
+        onClose={() => setConfirmClose(false)}
+        onConfirm={onClose}
+      />
     </Dialog>
   );
 }

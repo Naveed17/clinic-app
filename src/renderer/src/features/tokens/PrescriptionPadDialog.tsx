@@ -12,6 +12,7 @@ import RedoIcon from '@mui/icons-material/Redo';
 import LocalPhoneOutlinedIcon from '@mui/icons-material/LocalPhoneOutlined';
 import PlaceOutlinedIcon from '@mui/icons-material/PlaceOutlined';
 import {
+  Alert,
   Box,
   Button,
   CircularProgress,
@@ -22,13 +23,18 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
 import { useEffect, useMemo, useState } from 'react';
+import { showAppToast } from '@/components/AppToast';
+import { ConfirmDialog } from '@/components/DialogUI';
+import { errorText } from '@/utils/errorText';
 import { useAuth } from '@/features/auth/AuthContext';
 import { useLicense } from '@/features/auth/LicenseModulesContext';
 import type { Token, PrescriptionMedicine } from '@/types/token';
 import type { Patient } from '@/types/patient';
 import MedicationOutlinedIcon from '@mui/icons-material/MedicationOutlined';
 import { PrescriptionMedicinesDialog } from './PrescriptionMedicinesDialog';
+import { medicinesToPadHtml } from './prescriptionRx';
 import {
   PAD_BLUE,
   PAD_INK,
@@ -121,118 +127,6 @@ function plainTextToHtml(text: string): string {
     .join('');
 }
 
-function convertWordsToDigits(text: string): string {
-  return text
-    .replace(/\bthree\s+times\s+daily\b/gi, '3 times daily')
-    .replace(/\btwo\s+times\s+daily\b/gi, '2 times daily')
-    .replace(/\btwice\s+daily\b/gi, '2 times daily')
-    .replace(/\bfour\s+times\s+daily\b/gi, '4 times daily')
-    .replace(/\bone\s+time\s+daily\b/gi, '1 time daily')
-    .replace(/\bonce\s+daily\b/gi, '1 time daily')
-    .replace(/\bthree\s+tablets?\b/gi, '3 tablets')
-    .replace(/\btwo\s+tablets?\b/gi, '2 tablets')
-    .replace(/\bone\s+tablet\b/gi, '1 tablet')
-    .replace(/\bthree\s+days\b/gi, '3 days')
-    .replace(/\btwo\s+days\b/gi, '2 days')
-    .replace(/\bone\s+day\b/gi, '1 day')
-    .replace(/\bfive\s+days\b/gi, '5 days')
-    .replace(/\bseven\s+days\b/gi, '7 days')
-    .replace(/\bten\s+days\b/gi, '10 days')
-    .replace(/\bfourteen\s+days\b/gi, '14 days');
-}
-
-function humanizeDosageText(m: PrescriptionMedicine): string {
-  const d = m.dosage.trim().toLowerCase();
-  let doseStr = m.dosage.trim();
-  if (d === '1-0-1' || d === '1+0+1' || d === 'bd') {
-    doseStr = '1 tablet 2 times daily (morning & night)';
-  } else if (d === '1-1-1' || d === '1+1+1' || d === 'tds') {
-    doseStr = '1 tablet 3 times daily (morning, afternoon & night)';
-  } else if (d === '1-0-0' || d === '1+0+0' || d === 'od') {
-    doseStr = '1 tablet 1 time daily in the morning';
-  } else if (d === '0-0-1' || d === '0+0+1') {
-    doseStr = '1 tablet 1 time daily at bedtime';
-  } else if (d === '1 tab bd') {
-    doseStr = '1 tablet 2 times daily';
-  } else if (d === '1 tab od') {
-    doseStr = '1 tablet 1 time daily in the morning';
-  } else if (d === '1 tab tds') {
-    doseStr = '1 tablet 3 times daily';
-  } else if (d === 'sos') {
-    doseStr = 'as needed for pain or fever';
-  }
-
-  const instructions = m.instructions.trim();
-  const duration = m.duration.trim();
-
-  let text = doseStr;
-  if (instructions) {
-    text += ` ${instructions.toLowerCase().startsWith('after') || instructions.toLowerCase().startsWith('before') || instructions.toLowerCase().startsWith('with') ? instructions : `after meals`}`;
-  }
-  if (duration) {
-    text += ` for ${duration.toLowerCase().startsWith('for') ? duration.slice(3).trim() : duration}`;
-  }
-  if (d === 'sos' && !text.includes('needed')) {
-    text += ' as needed';
-  }
-
-  return convertWordsToDigits(text);
-}
-
-function formatMedicinesToRxHtml(meds: PrescriptionMedicine[], sourceHtml: string): string {
-  const activeMeds = meds.filter((m) => m.name.trim());
-  if (activeMeds.length === 0) return sourceHtml;
-
-  // Extract AI-generated bullets from sourceHtml if present
-  const adviceIndex = sourceHtml.search(/<p>\s*<strong>\s*(?:General\s+)?Advice/i);
-  const medsPart = adviceIndex !== -1 ? sourceHtml.slice(0, adviceIndex) : sourceHtml;
-  const aiBullets = medsPart.match(/<li[\s\S]*?<\/li>/gi) || [];
-
-  const matchedItems: string[] = [];
-
-  for (const med of activeMeds) {
-    const medCore = med.name
-      .toLowerCase()
-      .replace(/^(?:tab|cap|syr|inj|tablet|capsule|syrup)\.?\s*/i, '')
-      .trim()
-      .split(/[\s(]/)[0];
-
-    // Find matching AI bullet with rich clinical details
-    const foundAiBullet = aiBullets.find((b) => {
-      const plain = b.replace(/<[^>]*>/g, '').toLowerCase();
-      return medCore.length >= 2 && plain.includes(medCore);
-    });
-
-    if (foundAiBullet) {
-      matchedItems.push(convertWordsToDigits(foundAiBullet));
-    } else {
-      const details = humanizeDosageText(med);
-      matchedItems.push(`<li><strong>${escapeHtml(med.name)}</strong> — ${escapeHtml(details)}.</li>`);
-    }
-  }
-
-  const rxHeader = '<p><strong>Prescribed Medications:</strong></p>';
-  const rxList = `<ul>${matchedItems.join('')}</ul>`;
-
-  let adviceSection = '';
-  const adviceRegex = /(<p>\s*<strong>\s*(?:General\s+)?Advice:?\s*<\/strong>\s*<\/p>[\s\S]*)/i;
-  const match = sourceHtml.match(adviceRegex);
-  if (match && match[1]) {
-    adviceSection = match[1].trim();
-  } else {
-    const match2 = sourceHtml.match(/(<strong>\s*(?:General\s+)?Advice:?\s*<\/strong>[\s\S]*)/i);
-    if (match2 && match2[1]) {
-      adviceSection = `<p>${match2[1].trim()}`;
-    }
-  }
-
-  if (!adviceSection) {
-    adviceSection = '<p><strong>General Advice:</strong></p><ul><li>Take medications as advised by your doctor.</li><li>Follow up if symptoms persist or worsen.</li></ul>';
-  }
-
-  return `${rxHeader}${rxList}${adviceSection}`;
-}
-
 const underlineFieldSx = {
   '& .MuiInputBase-root': {
     color: `${PAD_INK} !important`,
@@ -270,7 +164,7 @@ export function PrescriptionPadDialog({ token, onClose, onSaved }: PrescriptionP
   const [patientAddress, setPatientAddress] = useState('');
   const [patientAge, setPatientAge] = useState('');
   const [patientDob, setPatientDob] = useState('');
-  const [patientSex, setPatientSex] = useState('');
+  const [patientSex, setPatientSex] = useState(token.patient.gender ?? '');
   const [diagnosis, setDiagnosis] = useState('');
   const [qualification, setQualification] = useState('');
   const [specialization, setSpecialization] = useState('');
@@ -280,7 +174,10 @@ export function PrescriptionPadDialog({ token, onClose, onSaved }: PrescriptionP
   const [aiHint, setAiHint] = useState(false);
   const [pdfOpen, setPdfOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [savedHint, setSavedHint] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
+  /** Saved for the PDF: the caller is told once the PDF is closed, as it takes the pad away. */
+  const [tellSaved, setTellSaved] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
   const [bodyTextForPdf, setBodyTextForPdf] = useState('');
   const [medicines, setMedicines] = useState<PrescriptionMedicine[]>(() => {
     return Array.isArray(token.prescription?.medicines) ? token.prescription.medicines : [];
@@ -296,6 +193,7 @@ export function PrescriptionPadDialog({ token, onClose, onSaved }: PrescriptionP
     extensions: [StarterKit],
     content: initialHtml,
     immediatelyRender: false,
+    onUpdate: () => setUnsaved(true),
   });
 
   useEffect(() => {
@@ -369,14 +267,33 @@ export function PrescriptionPadDialog({ token, onClose, onSaved }: PrescriptionP
     setPatientAge(calcAge(value || null));
   }
 
-  async function handleSave(): Promise<boolean> {
+  function edit(set: (value: string) => void): (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void {
+    return (e) => {
+      setUnsaved(true);
+      set(e.target.value);
+    };
+  }
+
+  function close(): void {
+    if (tellSaved && onSaved) onSaved();
+    else onClose();
+  }
+
+  function requestClose(): void {
+    if (saving) return;
+    if (unsaved) setConfirmClose(true);
+    else close();
+  }
+
+  async function handleSave(forPdf = false): Promise<boolean> {
     if (!editor) return false;
     setSaving(true);
     setError(null);
     try {
       // Keep TipTap HTML so lists/bold survive save + print
       const html = editor.getHTML();
-      const meta = `[Pad|sex:${patientSex}|age:${patientAge}|dob:${patientDob}|addr:${patientAddress.replace(/\|/g, ' ')}|dx:${diagnosis.replace(/\|/g, ' ')}]`;
+      // "|" and "]" are the marks of this line itself.
+      const meta = `[Pad|sex:${patientSex}|age:${patientAge.replace(/\|/g, ' ')}|dob:${patientDob}|addr:${patientAddress.replace(/\|/g, ' ')}|dx:${diagnosis.replace(/\|/g, ' ').replace(/\[/g, '(').replace(/\]/g, ')')}]`;
       const thumbName = `Rx · ${patientName || 'Patient'} · ${dateStr}`;
       let thumbnail: string | null = null;
       try {
@@ -403,12 +320,13 @@ export function PrescriptionPadDialog({ token, onClose, onSaved }: PrescriptionP
         thumbName,
         thumbnail,
       });
-      setSavedHint(true);
-      setTimeout(() => setSavedHint(false), 2000);
-      onSaved?.();
+      setUnsaved(false);
+      showAppToast({ type: 'success', message: 'Prescription saved' });
+      if (forPdf) setTellSaved(true);
+      else onSaved?.();
       return true;
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to save prescription');
+      setError(errorText(err instanceof Error ? err.message : 'Failed to save prescription'));
       return false;
     } finally {
       setSaving(false);
@@ -467,16 +385,14 @@ export function PrescriptionPadDialog({ token, onClose, onSaved }: PrescriptionP
   async function handleSaveAndPdf(): Promise<void> {
     if (!editor) return;
     setBodyTextForPdf(editor.getHTML());
-    const ok = await handleSave();
+    const ok = await handleSave(true);
     if (ok) setPdfOpen(true);
   }
 
   function handleApplyMedicines(newMeds: PrescriptionMedicine[], aiHtml?: string): void {
     setMedicines(newMeds);
-    if (!editor) return;
-    const currentHtml = editor.getHTML();
-    const nextHtml = formatMedicinesToRxHtml(newMeds, aiHtml || currentHtml);
-    editor.commands.setContent(nextHtml);
+    setUnsaved(true);
+    editor?.commands.setContent(medicinesToPadHtml(editor.getHTML(), medicines, newMeds, aiHtml));
   }
 
   const labelSx = { fontWeight: 700, color: `${PAD_BLUE} !important`, fontSize: 13, flexShrink: 0, minWidth: 108 };
@@ -485,7 +401,7 @@ export function PrescriptionPadDialog({ token, onClose, onSaved }: PrescriptionP
     <>
       <Dialog
         open
-        onClose={onClose}
+        onClose={requestClose}
         maxWidth="md"
         fullWidth
         PaperProps={{
@@ -493,41 +409,39 @@ export function PrescriptionPadDialog({ token, onClose, onSaved }: PrescriptionP
             borderRadius: 1,
             overflow: 'hidden',
             maxHeight: '94vh',
-            bgcolor: '#eef3f8',
+            bgcolor: 'background.default',
             display: 'flex',
             flexDirection: 'column',
+            // The popup itself takes the focus when it opens: no ring around it.
+            '&&:focus, &&:focus-visible': { outline: 'none' },
           },
         }}
       >
         <Box
           sx={{
-            px: 2,
-            py: 1.25,
+            px: 2.5,
+            py: 1.5,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            bgcolor: '#fff',
-            borderBottom: '1px solid #e2e8f0',
+            bgcolor: 'background.paper',
+            borderBottom: '1px solid',
+            borderColor: 'divider',
             flexShrink: 0,
           }}
         >
-          <Typography fontWeight={700} fontSize={15} color={PAD_INK}>
-            Prescription Pad
-          </Typography>
+          <Stack direction="row" spacing={1.5} alignItems="center">
+            <Box sx={{ width: 40, height: 40, borderRadius: '50%', display: 'grid', placeItems: 'center', color: 'primary.main', bgcolor: (theme) => alpha(theme.palette.primary.main, 0.12) }}>
+              <MedicationOutlinedIcon fontSize="small" />
+            </Box>
+            <Typography fontWeight={800} fontSize={16}>
+              Prescription Pad
+            </Typography>
+          </Stack>
           <Stack direction="row" spacing={1} alignItems="center">
-            {savedHint && (
-              <Typography variant="caption" color="success.main" fontWeight={600}>
-                Saved
-              </Typography>
-            )}
             {aiHint && (
               <Typography variant="caption" color="info.main" fontWeight={600}>
                 AI draft — verify before saving
-              </Typography>
-            )}
-            {error && (
-              <Typography variant="caption" color="error" sx={{ maxWidth: 220 }} noWrap title={error}>
-                {error}
               </Typography>
             )}
             <Button
@@ -547,15 +461,18 @@ export function PrescriptionPadDialog({ token, onClose, onSaved }: PrescriptionP
               loading={saving}
               disabled={!editor}
               onClick={() => void handleSaveAndPdf()}
-              sx={{ bgcolor: PAD_BLUE, '&:hover': { bgcolor: '#1e4668' } }}
             >
               Save PDF
             </Button>
-            <IconButton size="small" onClick={onClose}>
+            <IconButton size="small" aria-label="Close" disabled={saving} onClick={requestClose}>
               <CloseOutlinedIcon fontSize="small" />
             </IconButton>
           </Stack>
         </Box>
+
+        {error && (
+          <Alert severity="error" onClose={() => setError(null)} sx={{ mx: 2.5, mt: 2, flexShrink: 0 }}>{error}</Alert>
+        )}
 
         <Box sx={{ overflow: 'auto', p: { xs: 1.5, sm: 2.5 }, flex: '1 1 auto', minHeight: 0 }}>
           <Box
@@ -566,6 +483,8 @@ export function PrescriptionPadDialog({ token, onClose, onSaved }: PrescriptionP
               minHeight: 1120,
               bgcolor: '#ffffff',
               color: PAD_INK,
+              // Paper stays white in the dark theme, so its own controls stay light too.
+              colorScheme: 'light',
               boxShadow: '0 12px 40px rgba(30,58,95,0.12)',
               position: 'relative',
               display: 'flex',
@@ -606,7 +525,7 @@ export function PrescriptionPadDialog({ token, onClose, onSaved }: PrescriptionP
                   variant="standard"
                   fullWidth
                   value={patientName}
-                  onChange={(e) => setPatientName(e.target.value)}
+                  onChange={edit(setPatientName)}
                   sx={underlineFieldSx}
                 />
               </Stack>
@@ -616,7 +535,7 @@ export function PrescriptionPadDialog({ token, onClose, onSaved }: PrescriptionP
                   variant="standard"
                   fullWidth
                   value={patientAddress}
-                  onChange={(e) => setPatientAddress(e.target.value)}
+                  onChange={edit(setPatientAddress)}
                   sx={underlineFieldSx}
                 />
               </Stack>
@@ -626,7 +545,7 @@ export function PrescriptionPadDialog({ token, onClose, onSaved }: PrescriptionP
                   <TextField
                     variant="standard"
                     value={patientAge}
-                    onChange={(e) => setPatientAge(e.target.value)}
+                    onChange={edit(setPatientAge)}
                     sx={{ ...underlineFieldSx, flex: 1 }}
                   />
                 </Stack>
@@ -645,7 +564,7 @@ export function PrescriptionPadDialog({ token, onClose, onSaved }: PrescriptionP
                     type="date"
                     variant="standard"
                     value={patientDob}
-                    onChange={(e) => onDobChange(e.target.value)}
+                    onChange={edit(onDobChange)}
                     sx={{ ...underlineFieldSx, flex: 1 }}
                   />
                 </Stack>
@@ -656,7 +575,7 @@ export function PrescriptionPadDialog({ token, onClose, onSaved }: PrescriptionP
                   variant="standard"
                   fullWidth
                   value={diagnosis}
-                  onChange={(e) => setDiagnosis(e.target.value)}
+                  onChange={edit(setDiagnosis)}
                   sx={underlineFieldSx}
                 />
               </Stack>
@@ -845,9 +764,22 @@ export function PrescriptionPadDialog({ token, onClose, onSaved }: PrescriptionP
         />
       )}
 
+      <ConfirmDialog
+        open={confirmClose}
+        title="Close without saving?"
+        message="What you wrote on this prescription will be lost."
+        confirmLabel="Close"
+        cancelLabel="Keep editing"
+        onClose={() => setConfirmClose(false)}
+        onConfirm={close}
+      />
+
       {pdfOpen && (
         <PrescriptionPadPdfPreview
-          onClose={() => setPdfOpen(false)}
+          onClose={() => {
+            setPdfOpen(false);
+            if (onSaved) onSaved();
+          }}
           clinic={clinic}
           doctorName={displayDoctor}
           qualification={qualification}

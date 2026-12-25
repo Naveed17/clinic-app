@@ -643,6 +643,8 @@ export function PrescriptionPadPdfPreview({
           display: 'flex',
           flexDirection: 'column',
           maxHeight: '90vh',
+          // The popup itself takes the focus when it opens: no ring around it.
+          '&&:focus, &&:focus-visible': { outline: 'none' },
         },
       }}
     >
