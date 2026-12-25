@@ -14,9 +14,6 @@ import { alpha } from '@mui/material/styles';
 import { useEffect, useState } from 'react';
 import { labTableExtensions } from './labTiptapTable';
 
-const INK = '#0f172a';
-const BLUE = '#1a6fa8';
-
 interface LabTiptapEditorProps {
   content: string;
   revision: number;
@@ -32,10 +29,10 @@ export function LabTiptapEditor({
 }: LabTiptapEditorProps): React.JSX.Element {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
-  const blueColor = isDark ? '#38bdf8' : BLUE;
-  const inkColor = isDark ? '#f1f5f9' : INK;
+  const accent = theme.palette.primary.main;
+  const inkColor = theme.palette.text.primary;
   const borderColor = theme.palette.divider;
-  const toolbarBg = isDark ? alpha(theme.palette.background.default, 0.7) : '#f8fafc';
+  const toolbarBg = alpha(accent, 0.03);
   const contentBg = theme.palette.background.paper;
 
   const editor = useEditor({
@@ -145,8 +142,8 @@ export function LabTiptapEditor({
                 disabled={!editor}
                 onClick={tool.run}
                 sx={{
-                  color: tool.active ? blueColor : isDark ? '#94a3b8' : '#64748b',
-                  '&:hover': { bgcolor: alpha(blueColor, 0.1) },
+                  color: tool.active ? 'primary.main' : 'text.secondary',
+                  '&:hover': { bgcolor: alpha(accent, 0.1) },
                 }}
               >
                 {tool.icon}
@@ -169,15 +166,15 @@ export function LabTiptapEditor({
             fontSize: 14,
             lineHeight: 1.65,
             color: `${inkColor} !important`,
-            caretColor: blueColor,
+            caretColor: accent,
             '& p': { m: 0, mb: 1 },
-            '& h2': { fontSize: 20, fontWeight: 800, color: `${blueColor} !important`, mt: 0, mb: 0.75 },
+            '& h2': { fontSize: 20, fontWeight: 800, color: `${accent} !important`, mt: 0, mb: 0.75 },
             '& h3': {
               fontSize: 13.5,
               fontWeight: 800,
               letterSpacing: 0.4,
               textTransform: 'uppercase',
-              color: `${blueColor} !important`,
+              color: `${accent} !important`,
               mt: 2,
               mb: 0.75,
             },
@@ -190,20 +187,22 @@ export function LabTiptapEditor({
               fontSize: 13,
             },
             '& th, & td': {
-              border: `1px solid ${isDark ? alpha('#ffffff', 0.15) : '#cbd5e1'}`,
+              border: `1px solid ${borderColor}`,
               padding: '6px 8px',
               verticalAlign: 'top',
-              color: isDark ? '#e2e8f0' : undefined,
+              color: 'text.primary',
             },
             '& th': {
-              background: isDark ? alpha(blueColor, 0.15) : '#e8f1f8',
-              color: isDark ? '#7dd3fc' : BLUE,
+              background: alpha(accent, isDark ? 0.15 : 0.08),
+              color: accent,
               fontWeight: 800,
               textAlign: 'left',
               fontSize: 11.5,
               letterSpacing: 0.3,
               textTransform: 'uppercase',
             },
+            // The saved light red is too bright behind white text in the dark theme.
+            '& td[data-bg]': { backgroundColor: `${alpha(theme.palette.error.main, 0.14)} !important` },
             '& th p, & td p': { mb: 0 },
           },
         }}

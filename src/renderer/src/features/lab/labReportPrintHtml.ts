@@ -2,6 +2,7 @@ import type { LabOrder } from '@/types/lab';
 import {
   calcAge,
   extractImpressionHtml,
+  isNotesPrompt,
   htmlToPlainText,
   isAbnormal,
   parseLabResult,
@@ -146,7 +147,7 @@ export function buildLabReportHtml(opts: {
   const rawImpression = payload
     ? htmlToPlainText(payload.impressionHtml || extractImpressionHtml(payload.html))
     : htmlToPlainText(order.result || '');
-  const placeholder = /type (pathologist )?notes|use ai assistant/i.test(rawImpression);
+  const placeholder = isNotesPrompt(rawImpression);
   const comment = !rawImpression || placeholder ? defaultComment(testName) : rawImpression;
   const age = calcAge(order.patientDob);
   const reportedAt = payload?.reportedAt || order.updatedAt || order.orderedAt;

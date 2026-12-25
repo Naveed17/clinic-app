@@ -1,3 +1,4 @@
+import BiotechOutlinedIcon from '@mui/icons-material/BiotechOutlined';
 import {
   Button,
   Dialog,
@@ -51,6 +52,7 @@ export function OrderLabDialog({
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['lab-orders'] }),
         qc.invalidateQueries({ queryKey: ['lab-orders-token'] }),
+        qc.invalidateQueries({ queryKey: ['lab-orders-patient'] }),
       ]);
       setTest(null);
       setNotes('');
@@ -68,22 +70,24 @@ export function OrderLabDialog({
 
   return (
     <Dialog open={open} onClose={handleClose} fullWidth maxWidth="xs" PaperProps={dialogPaperProps}>
-      <FormDialogTitle title="Order lab test" subtitle={`${patientName} — sent to the laboratory queue.`} />
+      <FormDialogTitle icon={<BiotechOutlinedIcon />} title="Order lab test" subtitle={`${patientName} — sent to the laboratory queue.`} />
       <DialogContent sx={dialogContentSx}>
-        <Stack spacing={2} sx={{ mt: 1 }}>
+        <Stack spacing={2.5} sx={{ pt: 0.5 }}>
           <LabTestAutocomplete value={test} onChange={setTest} disabled={mutation.isPending} />
           <TextField
             fullWidth
             label="Notes (optional)"
             multiline
-            rows={2}
+            minRows={2}
+            maxRows={6}
             value={notes}
+            disabled={mutation.isPending}
             onChange={(e) => setNotes(e.target.value)}
           />
         </Stack>
       </DialogContent>
       <DialogActions sx={dialogActionsSx}>
-        <Button onClick={handleClose} sx={dialogCancelBtnSx}>
+        <Button onClick={handleClose} disabled={mutation.isPending} sx={dialogCancelBtnSx}>
           Cancel
         </Button>
         <SubmitButton

@@ -26,7 +26,6 @@ import type { LabOrder, LabOrderStatus } from '@/types/lab';
 import { tableSx, chipSx, actionBtnSx, TablePageShell, SearchField, TablePager, TableHead, TableBody, TableRow, TableCell } from '@/components/TableUI';
 import { TableRowsSkeleton } from '@/components/LoadingUI';
 import { LabReportPrint } from './LabReportPrint';
-import { LabPricesDialog } from './LabPricesDialog';
 import { LabReportBuilderDialog } from './LabReportBuilderDialog';
 import { NewLabOrderDialog } from './NewLabOrderDialog';
 import { labReportNumber } from './labReportNumber';
@@ -48,7 +47,6 @@ export function LabPage(): React.JSX.Element {
   const isDoctor = user?.role === 'doctor';
   const isAdmin = user?.role === 'admin';
   const isLabTech = user?.role === 'lab_technician';
-  const [pricesOpen, setPricesOpen] = useState(false);
 
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 300);
@@ -104,14 +102,9 @@ export function LabPage(): React.JSX.Element {
         title="Lab Orders"
         subtitle="Manage lab test orders and results."
         action={
-          <Stack direction="row" gap={1}>
-            {(isAdmin || isLabTech || user?.role === 'receptionist') && (
-              <Button onClick={() => setPricesOpen(true)} variant="outlined" sx={{ borderRadius: 2, fontWeight: 600 }}>Prices & income</Button>
-            )}
-            {isLabTech && (
-              <Button onClick={() => setDialogOpen(true)} startIcon={<AddOutlinedIcon />} variant="contained" sx={{ borderRadius: 2, fontWeight: 600 }}>New order</Button>
-            )}
-          </Stack>
+          isLabTech && (
+            <Button onClick={() => setDialogOpen(true)} startIcon={<AddOutlinedIcon />} variant="contained" sx={{ borderRadius: 2, fontWeight: 600 }}>New order</Button>
+          )
         }
         toolbar={
           <>
@@ -255,7 +248,6 @@ export function LabPage(): React.JSX.Element {
       )}
 
       {printOrder && <LabReportPrint order={printOrder} onClose={() => setPrintOrder(null)} />}
-      {pricesOpen && <LabPricesDialog canEdit={isAdmin || isLabTech} onClose={() => setPricesOpen(false)} />}
     </>
   );
 }

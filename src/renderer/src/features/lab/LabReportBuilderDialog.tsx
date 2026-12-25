@@ -9,6 +9,7 @@ import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import ScienceOutlinedIcon from '@mui/icons-material/ScienceOutlined';
 import {
+  Alert,
   Box,
   Button,
   Chip,
@@ -39,9 +40,11 @@ import {
   customRow,
   emptyPayload,
   evaluateFlag,
-  extractImpressionHtml,
   isAbnormal,
+  isNotesPrompt,
+  htmlToPlainText,
   labResultPreview,
+  notesFromCanvas,
   parseLabResult,
   replaceImpressionSection,
   rowsForAi,
@@ -52,9 +55,8 @@ import {
   type LabResultRow,
 } from './labReportPayload';
 
-const BLUE = '#1a6fa8';
-const ABNORMAL_BG = '#fee2e2';
-const ABNORMAL_BORDER = '#fca5a5';
+/** Shared by the heading and the rows, so they line up. */
+const VALUE_COLUMNS = 'minmax(110px, 1.4fr) 100px minmax(80px, 1fr) 62px 36px';
 
 interface LabReportBuilderDialogProps {
   order: LabOrder;
@@ -72,16 +74,13 @@ export function LabReportBuilderDialog({
   const { can } = useLicense();
   const qc = useQueryClient();
   const theme = useTheme();
-  const isDark = theme.palette.mode === 'dark';
-  const blueColor = isDark ? '#38bdf8' : BLUE;
-  const abnormalBg = isDark ? alpha('#ef4444', 0.16) : ABNORMAL_BG;
-  const abnormalBorder = isDark ? alpha('#ef4444', 0.45) : ABNORMAL_BORDER;
+  const accent = theme.palette.primary.main;
+  const abnormalBg = alpha(theme.palette.error.main, 0.1);
+  const abnormalBorder = alpha(theme.palette.error.main, 0.35);
   const panelBg = theme.palette.background.paper;
-  const subHeaderBg = isDark ? alpha(theme.palette.background.default, 0.6) : '#f8fafc';
+  const subHeaderBg = alpha(accent, 0.05);
   const borderColor = theme.palette.divider;
-  const dialogBg = isDark ? theme.palette.background.default : '#eef3f8';
-  const inputBg = isDark ? alpha('#ffffff', 0.05) : '#ffffff';
-  const inputBorder = isDark ? alpha('#ffffff', 0.15) : '#cbd5e1';
+  const dialogBg = theme.palette.background.default;
   const [clinic, setClinic] = useState<LabReportClinic>({
     clinicName: '',
     clinicAddress: '',
@@ -106,8 +105,12 @@ export function LabReportBuilderDialog({
   const [printOrder, setPrintOrder] = useState<LabOrder | null>(null);
   const [deleteReportId, setDeleteReportId] = useState<string | null>(null);
 
+  const [unsaved, setUnsaved] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+
   const handleEditor = useCallback((instance: Editor | null) => {
     setEditor(instance);
+    instance?.on('update', () => setUnsaved(true));
   }, []);
 
   useEffect(() => {
@@ -165,7 +168,18 @@ export function LabReportBuilderDialog({
   const abnormalCount = payload.rows.filter((row) => isAbnormal(row.flag)).length;
   const filledCount = payload.rows.filter((row) => row.value.trim()).length;
 
+  // Saving also completes the order, so there must be something in it.
+  const notes = htmlToPlainText(notesFromCanvas(editor?.getHTML() ?? draftHtml));
+  const isEmpty = filledCount === 0 && labReports.length === 0 && (!notes || isNotesPrompt(notes));
+
+  function requestClose(): void {
+    if (saveMutation.isPending) return;
+    if (unsaved) setConfirmClose(true);
+    else onClose();
+  }
+
   function updateRow(id: string, patch: Partial<LabResultRow>): void {
+    setUnsaved(true);
     setPayload((prev) => ({
       ...prev,
       rows: withEvaluatedFlags(prev.rows.map((row) => (row.id === id ? { ...row, ...patch } : row))),
@@ -173,18 +187,19 @@ export function LabReportBuilderDialog({
   }
 
   function applyDraft(html: string): void {
+    setUnsaved(true);
     setDraftHtml(html);
     setPayload((prev) => ({
       ...prev,
       html,
-      impressionHtml: extractImpressionHtml(html),
+      impressionHtml: notesFromCanvas(html),
       reportedAt: new Date().toISOString(),
     }));
     setDraftRevision((n) => n + 1);
   }
 
   function handleGenerateDraft(): void {
-    const impression = editor ? extractImpressionHtml(editor.getHTML()) : payload.impressionHtml;
+    const impression = editor ? notesFromCanvas(editor.getHTML()) : payload.impressionHtml;
     const next: LabReportPayload = {
       ...payload,
       rows: withEvaluatedFlags(payload.rows),
@@ -258,7 +273,7 @@ export function LabReportBuilderDialog({
       ...payload,
       rows: withEvaluatedFlags(payload.rows),
       html,
-      impressionHtml: extractImpressionHtml(html),
+      impressionHtml: notesFromCanvas(html),
       reportedAt: new Date().toISOString(),
     };
   }
@@ -281,7 +296,9 @@ export function LabReportBuilderDialog({
     if (!readOnly) {
       try {
         await saveMutation.mutateAsync(serializeLabResult(next));
+        setUnsaved(false);
         void qc.invalidateQueries({ queryKey: ['lab-orders'] });
+        void qc.invalidateQueries({ queryKey: ['lab-order', order.id] });
       } catch {
         /* still allow print of the in-memory draft */
       }
@@ -294,18 +311,20 @@ export function LabReportBuilderDialog({
     <>
       <Dialog
         open
-        onClose={onClose}
+        onClose={requestClose}
         maxWidth={false}
         PaperProps={{
           sx: {
             width: '96vw',
             height: '92vh',
             maxHeight: '92vh',
-            borderRadius: 2,
+            borderRadius: 1,
             overflow: 'hidden',
             display: 'flex',
             flexDirection: 'column',
             bgcolor: dialogBg,
+            // The popup itself takes the focus when it opens: no ring around it.
+            '&&:focus, &&:focus-visible': { outline: 'none' },
           },
         }}
       >
@@ -322,7 +341,9 @@ export function LabReportBuilderDialog({
             flexShrink: 0,
           }}
         >
-          <ScienceOutlinedIcon sx={{ color: blueColor }} />
+          <Box sx={{ width: 40, height: 40, borderRadius: '50%', display: 'grid', placeItems: 'center', flexShrink: 0, color: 'primary.main', bgcolor: alpha(accent, 0.12) }}>
+            <ScienceOutlinedIcon fontSize="small" />
+          </Box>
           <Box sx={{ minWidth: 0, flex: 1 }}>
             <Typography fontWeight={800} fontSize={15} noWrap>
               Test Report Builder — {order.test}
@@ -339,11 +360,6 @@ export function LabReportBuilderDialog({
             {can('ai') && aiHint && (
               <Typography variant="caption" color="info.main" fontWeight={700}>
                 AI draft — verify before signing
-              </Typography>
-            )}
-            {error && (
-              <Typography variant="caption" color="error" sx={{ maxWidth: 280 }} noWrap title={error}>
-                {error}
               </Typography>
             )}
             <Button
@@ -378,6 +394,7 @@ export function LabReportBuilderDialog({
                 variant="outlined"
                 startIcon={<SaveOutlinedIcon />}
                 loading={saveMutation.isPending}
+                disabled={isEmpty}
                 onClick={() => void handleSave()}
               >
                 Save & complete
@@ -388,21 +405,21 @@ export function LabReportBuilderDialog({
               variant="contained"
               startIcon={<PrintOutlinedIcon />}
               loading={saveMutation.isPending}
+              disabled={!readOnly && isEmpty}
               onClick={() => void handleSaveAndPrint()}
-              sx={{
-                bgcolor: blueColor,
-                color: isDark ? '#0f172a' : '#fff',
-                fontWeight: 700,
-                '&:hover': { bgcolor: isDark ? '#7dd3fc' : '#155a87' },
-              }}
+              sx={{ fontWeight: 700 }}
             >
               Print
             </Button>
-            <IconButton size="small" onClick={onClose}>
+            <IconButton size="small" aria-label="Close" onClick={requestClose}>
               <CloseOutlinedIcon fontSize="small" />
             </IconButton>
           </Stack>
         </Box>
+
+        {error && (
+          <Alert severity="error" onClose={() => setError(null)} sx={{ mx: 1.5, mt: 1.5, flexShrink: 0 }}>{error}</Alert>
+        )}
 
         <Box
           sx={{
@@ -417,7 +434,7 @@ export function LabReportBuilderDialog({
           <Box
             sx={{
               bgcolor: panelBg,
-              borderRadius: 2,
+              borderRadius: 1,
               border: '1px solid',
               borderColor,
               display: 'flex',
@@ -460,8 +477,8 @@ export function LabReportBuilderDialog({
               <Box
                 sx={{
                   display: 'grid',
-                  gridTemplateColumns: 'minmax(140px, 1.4fr) 120px minmax(90px, 1fr) 88px 72px',
-                  gap: 0,
+                  gridTemplateColumns: VALUE_COLUMNS,
+                  gap: 1,
                   px: 1.5,
                   py: 1,
                   bgcolor: subHeaderBg,
@@ -472,8 +489,8 @@ export function LabReportBuilderDialog({
                   zIndex: 1,
                 }}
               >
-                {['Test parameter', 'Current value', 'Normal range', 'Unit', 'Flag'].map((label) => (
-                  <Typography key={label} fontSize={11} fontWeight={800} color={blueColor} sx={{ textTransform: 'uppercase', letterSpacing: 0.3 }}>
+                {['Test', 'Value', 'Normal range', 'Unit', 'Flag'].map((label) => (
+                  <Typography key={label} fontSize={11} fontWeight={800} color="primary.main" sx={{ textTransform: 'uppercase', letterSpacing: 0.3 }}>
                     {label}
                   </Typography>
                 ))}
@@ -485,7 +502,7 @@ export function LabReportBuilderDialog({
                     key={row.id}
                     sx={{
                       display: 'grid',
-                      gridTemplateColumns: 'minmax(140px, 1.4fr) 120px minmax(90px, 1fr) 88px 72px',
+                      gridTemplateColumns: VALUE_COLUMNS,
                       gap: 1,
                       alignItems: 'center',
                       px: 1.5,
@@ -512,18 +529,9 @@ export function LabReportBuilderDialog({
                       onChange={(e) => updateRow(row.id, { value: e.target.value })}
                       sx={{
                         '& .MuiOutlinedInput-root': {
-                          bgcolor: inputBg,
-                          color: 'text.primary',
                           fontWeight: 700,
                           fontSize: 13,
-                          '& fieldset': { borderColor: inputBorder },
-                          '&:hover fieldset': { borderColor: blueColor },
-                          ...(abnormal
-                            ? {
-                                bgcolor: alpha('#ef4444', isDark ? 0.22 : 0.08),
-                                '& fieldset': { borderColor: '#ef4444' },
-                              }
-                            : {}),
+                          ...(abnormal ? { '& fieldset': { borderColor: 'error.main' } } : {}),
                         },
                       }}
                     />
@@ -558,13 +566,16 @@ export function LabReportBuilderDialog({
                 <Button
                   size="small"
                   startIcon={<AddOutlinedIcon />}
-                  onClick={() => setPayload((prev) => ({ ...prev, rows: [...prev.rows, customRow()] }))}
+                  onClick={() => {
+                    setUnsaved(true);
+                    setPayload((prev) => ({ ...prev, rows: [...prev.rows, customRow()] }));
+                  }}
                 >
                   Add parameter
                 </Button>
               )}
               <Typography fontSize={11} color="text.secondary" sx={{ mt: 0.75 }}>
-                Rows highlight in light red when the current value is outside the reference range. Ranges are typical adult values — correlate with age, sex, and method.
+                Ranges are typical adult values — correlate with age, sex, and method.
               </Typography>
               <Divider sx={{ my: 1.25 }} />
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -617,30 +628,34 @@ export function LabReportBuilderDialog({
           <Box
             sx={{
               bgcolor: panelBg,
-              borderRadius: 2,
+              borderRadius: 1,
               border: '1px solid',
               borderColor,
               display: 'flex',
               flexDirection: 'column',
               minHeight: 0,
               overflow: 'hidden',
-              boxShadow: isDark
-                ? `0 12px 40px ${alpha('#000', 0.45)}`
-                : '0 12px 40px rgba(26, 111, 168, 0.08)',
             }}
           >
             <Box sx={{ px: 2, py: 1.25, borderBottom: '1px solid', borderColor, bgcolor: subHeaderBg }}>
               <Typography fontWeight={800} fontSize={13.5}>
                 Report canvas
               </Typography>
-              <Typography fontSize={11.5} color="text.secondary">
-                Generate a formatted draft from the values, then edit notes, tables, and sign-off here.
-              </Typography>
             </Box>
             <LabTiptapEditor content={draftHtml} revision={draftRevision} onEditor={handleEditor} />
           </Box>
         </Box>
       </Dialog>
+
+      <ConfirmDialog
+        open={confirmClose}
+        title="Close without saving?"
+        message="The values and notes you changed will be lost."
+        confirmLabel="Close"
+        cancelLabel="Keep editing"
+        onClose={() => setConfirmClose(false)}
+        onConfirm={onClose}
+      />
 
       <ConfirmDialog
         open={Boolean(deleteReportId)}

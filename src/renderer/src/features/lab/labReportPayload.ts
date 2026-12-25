@@ -205,6 +205,16 @@ export function extractImpressionHtml(html: string): string {
   return (match?.[1] ?? '').trim();
 }
 
+/** The prompt a new draft starts with, not something the lab wrote. */
+export const isNotesPrompt = (text: string): boolean => /type (pathologist )?notes|use ai assistant/i.test(text);
+
+/** The lab's own notes. Text typed on an empty page has no impression heading: then all of it is the notes. */
+export function notesFromCanvas(html: string): string {
+  const impression = extractImpressionHtml(html);
+  if (impression || /<h3>\s*(Patient Information|Pathologist Impression)/i.test(html)) return impression;
+  return htmlToPlainText(html) ? html : '';
+}
+
 export function replaceImpressionSection(html: string, impressionHtml: string): string {
   const block = impressionHtml.trim() || '<p></p>';
   const re = new RegExp(

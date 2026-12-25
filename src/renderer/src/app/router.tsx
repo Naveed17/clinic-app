@@ -23,6 +23,7 @@ import { StockPage } from '@/features/pharmacy/StockPage';
 import { SuppliersPage } from '@/features/pharmacy/SuppliersPage';
 import { StatisticsPage } from '@/features/statistics/StatisticsPage';
 import { LabPage } from '@/features/lab/LabPage';
+import { LabPricesPage } from '@/features/lab/LabPricesPage';
 import { LabOrderDetailPage } from '@/features/lab/LabOrderDetailPage';
 import { UsersPage } from '@/features/users/UsersPage';
 import { DoctorsPage } from '@/features/doctors/DoctorsPage';
@@ -249,6 +250,14 @@ const router = createHashRouter([
                 element: (
                   <RouteAccessGate route="/lab">
                     <LabPage />
+                  </RouteAccessGate>
+                ),
+              },
+              {
+                path: '/lab-prices',
+                element: (
+                  <RouteAccessGate route="/lab-prices">
+                    <LabPricesPage />
                   </RouteAccessGate>
                 ),
               },

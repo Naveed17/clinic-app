@@ -1,3 +1,4 @@
+import BiotechOutlinedIcon from '@mui/icons-material/BiotechOutlined';
 import { Box, Button, Dialog, DialogActions, DialogContent, Stack, TextField, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -28,6 +29,7 @@ export function NewLabOrderDialog({ orderedById, onClose }: { orderedById: strin
     mutationFn: () => window.clinic.lab.create({ patientId, orderedById, test: test!.name, notes: notes.trim() || undefined }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['lab-orders'] });
+      void qc.invalidateQueries({ queryKey: ['lab-orders-patient'] });
       onClose();
     },
     meta: { toast: 'Lab order created', errorToast: 'Unable to create lab order.' },
@@ -47,9 +49,9 @@ export function NewLabOrderDialog({ orderedById, onClose }: { orderedById: strin
 
   return (
     <Dialog open fullWidth maxWidth="sm" onClose={close} PaperProps={dialogPaperProps}>
-      <FormDialogTitle title="New Lab Order" subtitle="Choose the patient and the test to send to the lab." />
+      <FormDialogTitle icon={<BiotechOutlinedIcon />} title="New Lab Order" subtitle="Choose the patient and the test to send to the lab." />
       <DialogContent sx={dialogContentSx}>
-        <Stack spacing={2.5} sx={{ mt: 1 }}>
+        <Stack spacing={2.5} sx={{ pt: 0.5 }}>
           <PatientAutocomplete
             label="Patient"
             placeholder="Search by name, phone or MR#"
@@ -68,10 +70,10 @@ export function NewLabOrderDialog({ orderedById, onClose }: { orderedById: strin
                 gap: 1.5,
                 px: 2,
                 py: 1.5,
-                borderRadius: '10px',
+                borderRadius: 1,
                 border: '1px solid',
                 borderColor: 'divider',
-                bgcolor: (t) => alpha(t.palette.primary.main, 0.04),
+                bgcolor: (t) => alpha(t.palette.primary.main, 0.05),
               }}
             >
               {details.map(([label, text]) => (
@@ -89,7 +91,8 @@ export function NewLabOrderDialog({ orderedById, onClose }: { orderedById: strin
           <TextField
             fullWidth
             multiline
-            rows={2}
+            minRows={2}
+            maxRows={6}
             label="Notes (optional)"
             value={notes}
             disabled={create.isPending}

@@ -54,6 +54,7 @@ const ALL_NAV_ITEMS: NavigationItem[] = [
   { label: 'OPD Reports',  path: '/opd-reports',  icon: <AssessmentOutlinedIcon /> },
   { label: 'Medicines',    path: '/medicines',    icon: <MedicationOutlinedIcon /> },
   { label: 'Lab',          path: '/lab',          icon: <BiotechOutlinedIcon /> },
+  { label: 'Prices & income', path: '/lab-prices', icon: <PaymentsOutlinedIcon /> },
   { label: 'Statistics',   path: '/statistics',   icon: <BarChartOutlinedIcon /> },
   { label: 'Doctors',      path: '/doctors',      icon: <LocalHospitalOutlinedIcon /> },
   { label: 'Schedule',     path: '/schedule',     icon: <EventAvailableOutlinedIcon /> },
