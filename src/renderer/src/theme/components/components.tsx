@@ -19,6 +19,7 @@ import {
   MuiDatePicker, MuiPickersInputBase, MuiPickersOutlinedInput, MuiPickersTextField, MuiTimePicker,
 } from './pickers';
 import { MuiStack } from './stack';
+import { MuiSwitch } from './switch';
 import { MuiTab } from './tab';
 import { MuiTable } from './table';
 import { MuiTableBody } from './table-body';
@@ -51,6 +52,7 @@ export const components = {
   MuiPickersTextField,
   MuiPopover,
   MuiStack,
+  MuiSwitch,
   MuiTab,
   MuiTable,
   MuiTableBody,

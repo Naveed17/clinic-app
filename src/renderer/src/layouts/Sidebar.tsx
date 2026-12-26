@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import {
@@ -44,6 +45,10 @@ function SidebarContents(): React.JSX.Element {
     '& svg': { fontSize: 20 },
   });
 
+  // The open page stays in sight when the list is longer than the screen.
+  const activeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => activeRef.current?.scrollIntoView({ block: 'nearest' }), [location.pathname]);
+
   return (
     <Box
       sx={{
@@ -82,14 +87,21 @@ function SidebarContents(): React.JSX.Element {
         />
       </Box>
 
-      {/* Nav icons */}
-      <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.75, flex: 1 }}>
+      {/* Nav icons: only these scroll when there are many, without a scrollbar */}
+      <Box
+        sx={{
+          display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.75, flex: 1,
+          width: '100%', minHeight: 0, overflowY: 'auto', scrollbarWidth: 'none',
+          '&::-webkit-scrollbar': { display: 'none' },
+          '& > *': { flexShrink: 0 },
+        }}
+      >
         {navItems.map((item) => {
           const isActive =
             location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
           return (
             <Tooltip key={item.path} title={item.label} placement="right">
-              <IconButton onClick={() => navigate(item.path)} sx={navBtnSx(isActive)}>
+              <IconButton ref={isActive ? activeRef : undefined} onClick={() => navigate(item.path)} sx={navBtnSx(isActive)}>
                 {item.icon}
               </IconButton>
             </Tooltip>
