@@ -66,7 +66,7 @@ export function buildInvoiceReceiptHtml(
     .map(
       (item) => `
       <div class="row">
-        <div class="desc">${escapeHtml(item.description)}${item.batch ? `<div class="batch">${escapeHtml(item.batch)}</div>` : ''}</div>
+        <div class="desc">${escapeHtml(item.description)}</div>
         <div class="qty">${item.quantity}</div>
         <div class="price">${money(item.lineTotal)}</div>
       </div>`,
@@ -176,7 +176,6 @@ export function buildInvoiceReceiptHtml(
     .row { display: flex; justify-content: space-between; gap: 6px; margin: 3px 0; color: #000; }
     .row.muted { color: #000; font-size: 1em; }
     .desc { flex: 1; min-width: 0; word-break: break-word; }
-    .batch { font-size: 0.85em; }
     .qty { width: 28px; text-align: center; flex-shrink: 0; }
     .price { width: 78px; text-align: right; flex-shrink: 0; }
     .head { font-weight: 700; }
@@ -225,7 +224,7 @@ export function buildInvoiceReceiptHtml(
 export async function printInvoiceReceipt(invoice: Invoice, options?: { silent?: boolean }): Promise<void> {
   const settings = (await window.clinic?.settings.get?.()) ?? {};
   const logoSrc = await getCareflowLogoDataUrl();
-  // The lists have no batches. Only the whole bill does.
+  // The lists have no drug licence number. Only the whole bill does.
   const bill = invoice.pharmacyBill ? ((await window.clinic.invoices.get(invoice.id)) as Invoice | null) : null;
   const html = buildInvoiceReceiptHtml(
     bill ?? invoice,

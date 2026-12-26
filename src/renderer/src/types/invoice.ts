@@ -21,8 +21,6 @@ export interface InvoiceItem {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
-  /** Pharmacy bills only: "Batch PN123, Exp 31/05/2028". */
-  batch?: string;
 }
 export interface Invoice {
   id: string;

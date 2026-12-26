@@ -1,99 +1,35 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Alert, Autocomplete, Box, Button, Chip, Dialog, Divider, IconButton, MenuItem, Paper, Stack, TableBody, TableCell,
+  Alert, Autocomplete, Box, Button, Checkbox, Dialog, FormControlLabel, IconButton, MenuItem, Paper, Stack, TableBody, TableCell,
   TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
 import MedicationOutlinedIcon from '@mui/icons-material/MedicationOutlined';
+import PauseOutlinedIcon from '@mui/icons-material/PauseOutlined';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
-import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { z } from 'zod';
 import { SubmitButton } from '@/components/DialogUI';
-import { chipSx, softCardSx, tableSx } from '@/components/TableUI';
+import { softCardSx, tableSx } from '@/components/TableUI';
 import { formatMedicineDisplayName } from '@shared/medicineCatalog';
-import { PAYMENT_METHODS, categoryKey, formatStock, purchaseTotals, unitPriceOf, type PharmacyProduct } from '@shared/pharmacy';
+import { PAYMENT_METHODS, categoryKey, formatStock, type PharmacyProduct } from '@shared/pharmacy';
 import {
-  NO_CATEGORY, NO_EXPIRY_TEXT, expiryError, expiryValue, money, num, pharmacyCall, priceText, todayYmd, unitOptions,
-  useCategoryNames, usePharmacyQuery,
+  NO_CATEGORY, expiryValue, money, num, pharmacyCall, useCategoryNames, usePharmacyQuery,
 } from './pharmacyApi';
-import { FormDate, FormExpiry, FormNumber, FormText } from './FormFields';
-import { CardTable, MedicineCell, RowAction } from './PharmacyTable';
+import { FormDate, FormNumber, FormText } from './FormFields';
+import { CardTable, MedicineCell } from './PharmacyTable';
 import { ProductForm } from './ProductForm';
-import { StockChip } from './ProductsPage';
+import { printPurchase } from './printPurchase';
+import {
+  billOf, isEmpty, netCost, newLine, newPurchase, salePriceText, schema, unitFigures, type HeldPurchase, type Line, type Values,
+} from './purchaseDraft';
+import { PurchaseRow } from './PurchaseRow';
 import { SupplierDialog } from './SupplierDialog';
-import { amountText, setFields, useZodForm } from './zodForm';
+import { setFields, useZodForm } from './zodForm';
 import { useScanner } from './useScanner';
 
-const lineFields = z.object({
-  key: z.string(),
-  medicineId: z.string(),
-  batchNumber: z.string(),
-  expiry: z.string(),
-  size: z.number(),
-  quantity: z.string(),
-  free: z.string(),
-  cost: z.string(),
-  /** Percent off the cost. */
-  discount: z.string(),
-  price: z.string(),
-});
-type Line = z.infer<typeof lineFields>;
-const newLine = (): Line => ({
-  key: crypto.randomUUID(), medicineId: '', batchNumber: '', expiry: '', size: 1, quantity: '', free: '', cost: '', discount: '', price: '',
-});
-const salePriceText = (product: PharmacyProduct | null | undefined, size: number): string =>
-  product ? priceText(unitPriceOf(product, size), 1) : '';
-const isEmpty = (l: Line): boolean => !l.medicineId && !l.batchNumber && !l.quantity && !l.cost;
-/** Per unit, after the discount of the line. */
-const netCost = (l: Line): number => (num(l.cost) || 0) * (1 - (num(l.discount) || 0) / 100);
-const lineTotal = (l: Line): number => (num(l.quantity) || 0) * netCost(l);
-const billOf = (lines: Line[], discount: string, tax: string): { subtotal: number; total: number } =>
-  purchaseTotals(
-    lines.filter((l) => !isEmpty(l)).map((l) => ({ quantity: num(l.quantity) || 0, unitCost: netCost(l) })),
-    num(discount) || 0,
-    num(tax) || 0,
-  );
-
-const schema = z.object({
-  supplierId: z.string().min(1, 'Choose the supplier.'),
-  billNumber: z.string(),
-  date: z.string().min(1, 'Enter the bill date.').refine((d) => d <= todayYmd(), 'The date is in the future.'),
-  discount: amountText(),
-  tax: amountText(),
-  payment: z.string(),
-  paid: z.string(),
-  method: z.string(),
-  notes: z.string(),
-  lines: z.array(lineFields),
-}).superRefine((v, ctx) => {
-  const none = v.lines.every(isEmpty);
-  for (const [i, l] of v.lines.entries()) {
-    // An empty line is left out of the bill, but a bill needs one that is filled in.
-    if (isEmpty(l) && !(none && i === 0)) continue;
-    const issue = (field: keyof Line, message: string): void => ctx.addIssue({ code: 'custom', path: ['lines', i, field], message });
-    const [quantity, free] = [num(l.quantity), num(l.free)];
-    if (!l.medicineId) issue('medicineId', 'Choose the medicine.');
-    if (!(quantity >= 0 && Number.isInteger(quantity))) issue('quantity', 'Enter a whole number.');
-    else if (quantity === 0 && !(free > 0)) issue('quantity', 'Enter the quantity.');
-    if (!(free >= 0 && Number.isInteger(free))) issue('free', 'Enter a whole number.');
-    if (!(num(l.cost) > 0) && !(quantity === 0 && free > 0)) issue('cost', 'Enter the cost.');
-    if (!(num(l.discount) >= 0 && num(l.discount) < 100)) issue('discount', 'Enter less than 100.');
-    if (!(num(l.price) >= 0)) issue('price', 'Enter 0 or more.');
-    const expiry = expiryError(l.expiry);
-    if (expiry) issue('expiry', expiry);
-  }
-  const { total } = billOf(v.lines, v.discount, v.tax);
-  if (total < 0) ctx.addIssue({ code: 'custom', path: ['discount'], message: 'More than the bill.' });
-  if (v.payment === 'part' && !(num(v.paid) > 0)) ctx.addIssue({ code: 'custom', path: ['paid'], message: 'Enter the amount paid now.' });
-  else if (v.payment === 'part' && num(v.paid) > total) ctx.addIssue({ code: 'custom', path: ['paid'], message: 'More than the bill.' });
-});
-type Values = z.infer<typeof schema>;
-
+const NONE: PharmacyProduct[] = [];
 const row = { display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(4, 1fr)' } } as const;
 const boxSx = { p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'action.hover' } as const;
 
@@ -131,37 +67,63 @@ function Fact({ label, value, sub, color }: { label: string; value: ReactNode; s
   );
 }
 
-export function PurchaseForm({ onDone }: { onDone: () => void }): React.JSX.Element {
+interface RowActions {
+  choose: (key: string, product: PharmacyProduct | null) => void;
+  size: (key: string, size: number) => void;
+  next: (key: string) => void;
+  remove: (key: string) => void;
+}
+
+/** Remembered on this PC. */
+const PRINT_KEY = 'clinic-pharmacy-print-purchase';
+
+/** `held`: a delivery that was on hold. `onDone` gets its id once it is saved. */
+export function PurchaseForm({ held, onHold, onDone }: {
+  held?: HeldPurchase;
+  onHold: (purchase: HeldPurchase) => void;
+  onDone: (savedId?: string) => void;
+}): React.JSX.Element {
   const qc = useQueryClient();
-  const { data: products = [] } = usePharmacyQuery('products.list', undefined);
+  const { data: products = NONE } = usePharmacyQuery('products.list', undefined);
   const { data: suppliers = [] } = usePharmacyQuery('suppliers.list', undefined);
   // One id per form: pressing Save again after a lost reply does not receive the goods twice.
-  const [id] = useState(() => crypto.randomUUID());
-  const [firstLine] = useState(newLine);
-  const form = useZodForm<Values>(schema, {
-    supplierId: '', billNumber: '', date: todayYmd(), discount: '', tax: '', payment: 'credit', paid: '', method: 'CASH', notes: '',
-    lines: [firstLine],
-  });
+  const [id] = useState(() => held?.id ?? crypto.randomUUID());
+  const [first] = useState(() => held?.values ?? newPurchase());
+  const form = useZodForm<Values>(schema, first);
   const { control } = form;
   const { errors } = form.formState;
   const { lines, ...head } = form.watch();
-  /** The medicine of the bill that is in the fields now. */
+  /** The medicine whose figures are shown under the table. */
   const [openKey, setOpenKey] = useState('');
-  const scroller = useRef<HTMLDivElement>(null);
-  function openLine(key: string): void {
+  /** Once the row is drawn. */
+  function focusOn(key: string, label: string): void {
     setOpenKey(key);
-    // The fields are at the top, the list of the bill below them.
-    scroller.current?.scrollTo({ top: 0 });
+    window.setTimeout(() => {
+      const field = document.querySelector<HTMLInputElement>(`[data-line="${key}"] input[aria-label="${label}"]`);
+      field?.focus();
+      field?.scrollIntoView({ block: 'nearest' });
+    });
   }
   const [category, setCategory] = useState('');
   const categories = useCategoryNames();
   const [addingProduct, setAddingProduct] = useState<{ key: string; barcode: string } | null>(null);
   const [addingSupplier, setAddingSupplier] = useState(false);
 
-  const byId = new Map(products.map((p) => [p.id, p]));
-  const sellable = products.filter(
-    (p) => p.isActive && (!category || categoryKey(p.category) === (category === NO_CATEGORY ? '' : categoryKey(category))),
+  const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const sellable = useMemo(
+    () => products.filter(
+      (p) => p.isActive && (!category || categoryKey(p.category) === (category === NO_CATEGORY ? '' : categoryKey(category))),
+    ),
+    [products, category],
   );
+  // A price that nobody changed was put aside empty: another bill may have changed it since.
+  useEffect(() => {
+    if (!held || products.length === 0) return;
+    for (const l of form.getValues('lines')) {
+      if (l.medicineId && !l.price) patch(l.key, { price: salePriceText(byId.get(l.medicineId), l.size) });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [products.length > 0]);
   function patch(key: string, change: Partial<Line>): void {
     const i = form.getValues('lines').findIndex((l) => l.key === key);
     if (i < 0) return;
@@ -182,28 +144,23 @@ export function PurchaseForm({ onDone }: { onDone: () => void }): React.JSX.Elem
   const line = lines[at]!;
   const product = byId.get(line.medicineId) ?? null;
   const base = product?.baseUnit ?? 'unit';
-  const units = unitOptions(product?.baseUnit ?? 'Piece', product?.packs ?? []);
-  const unit = units.find((u) => u.size === line.size)?.unit ?? base;
-  const adding = Math.round(((num(line.quantity) || 0) + (num(line.free) || 0)) * line.size);
+  const { adding, baseCost, basePrice } = unitFigures(line);
   const inStock = (n: number): string => (product ? formatStock(n, product.packs, product.baseUnit) : '');
-  /** Free goods bring the cost of each one down. */
-  const baseCost = adding > 0 ? lineTotal(line) / adding : netCost(line) / line.size;
-  const basePrice = (num(line.price) || 0) / line.size;
   const { data: last } = usePharmacyQuery('purchases.last', { medicineId: line.medicineId }, Boolean(line.medicineId));
-  const others = filled.length > 1 || (filled.length === 1 && filled[0] !== line);
 
   /** The line for the next medicine, or null while the open one still has mistakes. */
   async function nextLine(): Promise<string | null> {
-    if (isEmpty(line)) return line.key;
+    const spare = lines.find((l) => isEmpty(l));
     // Only this line has to be right for now.
-    if (!(await form.trigger(`lines.${at}`))) return null;
+    if (!isEmpty(line) && !(await form.trigger(`lines.${at}`))) return null;
+    if (spare) return spare.key;
     const next = newLine();
-    form.setValue('lines', [...filled, next]);
-    openLine(next.key);
+    form.setValue('lines', [...form.getValues('lines'), next]);
     return next.key;
   }
   async function addAnother(): Promise<void> {
-    if ((await nextLine()) === line.key) form.setError(`lines.${at}.medicineId`, { message: 'Choose the medicine.' });
+    const key = await nextLine();
+    if (key) focusOn(key, 'Medicine');
   }
   const [unknown, setUnknown] = useState('');
   async function scanned(code: string): Promise<void> {
@@ -213,25 +170,76 @@ export function PurchaseForm({ onDone }: { onDone: () => void }): React.JSX.Elem
     if (!found) return;
     const here = lines.find((l) => l.medicineId === found.id);
     if (here) {
-      openLine(here.key);
+      focusOn(here.key, 'Quantity');
       return;
     }
     const key = line.medicineId ? await nextLine() : line.key;
     if (!key) return;
     setCategory('');
     choose(key, found);
+    focusOn(key, 'Quantity');
   }
   useScanner(addingProduct ? null : (code) => void scanned(code));
   function save(): void {
     void form.handleSubmit(
       () => mutation.mutate(),
       (found) => {
-        // Errors in a line that is not in the fields now: bring it there.
         const wrong = lines.find((_, i) => found.lines?.[i]);
-        if (wrong && !found.lines?.[at]) openLine(wrong.key);
+        if (wrong) setOpenKey(wrong.key);
       },
     )();
   }
+
+  const [printing, setPrinting] = useState(() => window.localStorage.getItem(PRINT_KEY) === '1');
+  // Not part of saving: the goods are received also when the printer is off.
+  const print = useMutation({ mutationFn: printPurchase });
+
+  const canHold = Boolean(head.supplierId) || filled.length > 0;
+  function hold(): void {
+    if (!canHold || mutation.isPending || document.querySelector('.MuiDialog-root')) return;
+    const values = form.getValues();
+    onHold({
+      id,
+      at: new Date().toISOString(),
+      supplierName: suppliers.find((s) => s.id === values.supplierId)?.name ?? '',
+      values: {
+        ...values,
+        lines: (filled.length > 0 ? filled : [newLine()]).map((l) => ({ ...l, price: l.price === salePriceText(byId.get(l.medicineId), l.size) ? '' : l.price })),
+      },
+    });
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'F4' || e.altKey || e.ctrlKey) return;
+      e.preventDefault();
+      if (!e.repeat) hold();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // The rows are drawn again only when they change, so what they call has to stay the same.
+  const latest = useRef<RowActions>(null!);
+  latest.current = {
+    choose: (key, p) => { choose(key, p); if (p) focusOn(key, 'Quantity'); },
+    size: (key, size) => patch(key, { size, price: salePriceText(byId.get(lines.find((l) => l.key === key)?.medicineId ?? ''), size) }),
+    next: (key) => {
+      const following = lines[lines.findIndex((l) => l.key === key) + 1];
+      if (following) focusOn(following.key, 'Medicine');
+      else void addAnother();
+    },
+    remove: (key) => {
+      const rest = lines.filter((l) => l.key !== key);
+      form.setValue('lines', rest.length > 0 ? rest : [newLine()]);
+      form.clearErrors('lines');
+    },
+  };
+  const [actions] = useState<RowActions>(() => ({
+    choose: (...a) => latest.current.choose(...a),
+    size: (...a) => latest.current.size(...a),
+    next: (...a) => latest.current.next(...a),
+    remove: (...a) => latest.current.remove(...a),
+  }));
 
   const mutation = useMutation({
     mutationFn: () =>
@@ -257,12 +265,13 @@ export function PurchaseForm({ onDone }: { onDone: () => void }): React.JSX.Elem
           salePrice: l.price === salePriceText(byId.get(l.medicineId), l.size) ? 0 : num(l.price),
         })),
       }),
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
+      if (printing) print.mutate(saved.id);
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['pharmacy'] }),
         qc.invalidateQueries({ queryKey: ['medicines'] }),
       ]);
-      onDone();
+      onDone(id);
     },
     meta: { toast: 'Stock saved', errorToast: false },
   });
@@ -270,12 +279,13 @@ export function PurchaseForm({ onDone }: { onDone: () => void }): React.JSX.Elem
   return (
     <Stack spacing={2} sx={{ flex: 1, minHeight: 0 }}>
       <Stack direction="row" alignItems="center" flexWrap="wrap" gap={1.5}>
-        <IconButton aria-label="Back" onClick={onDone}><ArrowBackIcon /></IconButton>
+        <IconButton aria-label="Back" onClick={() => onDone()}><ArrowBackIcon /></IconButton>
         <Box sx={{ flex: 1, minWidth: 200 }}>
           <Typography variant="h4" fontWeight={900} sx={{ letterSpacing: '-0.02em' }}>New stock in</Typography>
           <Typography variant="body2" color="text.secondary">Goods received from a supplier, from the supplier&apos;s bill.</Typography>
         </Box>
-        <Button onClick={onDone} disabled={mutation.isPending}>Cancel</Button>
+        <Button onClick={() => onDone()} disabled={mutation.isPending}>Cancel</Button>
+        <Button variant="outlined" startIcon={<PauseOutlinedIcon />} title="Hold bill (F4)" onClick={hold} disabled={!canHold || mutation.isPending}>Hold bill</Button>
         <SubmitButton loading={mutation.isPending} onClick={save}>
           {filled.length > 1 ? `Save stock in (${filled.length})` : 'Save stock in'}
         </SubmitButton>
@@ -302,9 +312,8 @@ export function PurchaseForm({ onDone }: { onDone: () => void }): React.JSX.Elem
         </Alert>
       )}
 
-      <Box ref={scroller} sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1fr) 340px' }, alignItems: 'start' }}>
-          <Stack spacing={2} sx={{ minWidth: 0 }}>
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+        <Stack spacing={2}>
             <Card
               icon={<LocalShippingOutlinedIcon />} title="Supplier's bill"
               action={<Button size="small" startIcon={<AddOutlinedIcon />} onClick={() => setAddingSupplier(true)}>New supplier</Button>}
@@ -325,151 +334,78 @@ export function PurchaseForm({ onDone }: { onDone: () => void }): React.JSX.Elem
             </Card>
 
             <Card
-              icon={<MedicationOutlinedIcon />} title="Medicine"
-              action={<Button size="small" startIcon={<AddOutlinedIcon />} onClick={() => setAddingProduct({ key: line.key, barcode: '' })}>New product</Button>}
-            >
-              <Box sx={{ ...row, gridTemplateColumns: { xs: '1fr', md: '1fr 3fr' } }}>
-                <TextField
-                  select label="Category" value={category} onChange={(e) => setCategory(e.target.value)}
-                  slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
-                >
-                  <MenuItem value="">All categories</MenuItem>
-                  {categories.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
-                  <MenuItem value={NO_CATEGORY}>No category</MenuItem>
-                </TextField>
-                <Autocomplete
-                  key={line.key}
-                  options={sellable}
-                  value={product}
-                  getOptionLabel={(p) => formatMedicineDisplayName(p.name, p.mg)}
-                  getOptionKey={(p) => p.id}
-                  isOptionEqualToValue={(a, b) => a.id === b.id}
-                  filterOptions={(options, { inputValue }) => {
-                    const q = inputValue.trim().toLowerCase();
-                    return options
-                      .filter((p) => `${formatMedicineDisplayName(p.name, p.mg)} ${p.genericName ?? ''} ${p.barcode ?? ''}`.toLowerCase().includes(q))
-                      .slice(0, 50);
-                  }}
-                  onChange={(_, p) => choose(line.key, p)}
-                  noOptionsText="Not in the list. Use New product above."
-                  renderInput={(params) => (
-                    <TextField
-                      {...params} label="Medicine" required
-                      error={Boolean(errors.lines?.[at]?.medicineId)} helperText={errors.lines?.[at]?.medicineId?.message}
-                    />
-                  )}
-                />
-              </Box>
-
-              {product && (
-                <Stack direction="row" flexWrap="wrap" alignItems="center" columnGap={3} rowGap={1} sx={{ ...boxSx, py: 1.25 }}>
-                  <MedicineCell
-                    wrap name={formatMedicineDisplayName(product.name, product.mg)}
-                    sub={[product.genericName, product.category, product.company].filter(Boolean).join(' · ')}
-                  />
-                  <Fact label="Stock now" value={inStock(product.stock)} />
-                  <Fact label="Coming in" value={`+ ${inStock(adding)}`} color="info.main" />
-                  <Fact label="New stock" value={inStock(product.stock + adding)} color="success.main" />
-                  <Fact label="Cost" value={netCost(line) > 0 ? `${money(netCost(line))} / ${unit}` : '—'} />
-                  <Fact label="Sale price" value={num(line.price) > 0 ? `${money(num(line.price))} / ${unit}` : '—'} />
-                  <Box sx={{ ml: 'auto' }}>
-                    {StockChip({ product }) ?? <Chip size="small" color="success" label="In stock" sx={chipSx} />}
-                  </Box>
+              icon={<MedicationOutlinedIcon />} title={filled.length > 0 ? `Medicines (${filled.length})` : 'Medicines'}
+              action={
+                <Stack direction="row" spacing={1.5} alignItems="center">
+                  <TextField
+                    select size="small" label="Category" value={category} onChange={(e) => setCategory(e.target.value)} sx={{ minWidth: 160 }}
+                    slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+                  >
+                    <MenuItem value="">All categories</MenuItem>
+                    {categories.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+                    <MenuItem value={NO_CATEGORY}>No category</MenuItem>
+                  </TextField>
+                  <Button size="small" startIcon={<AddOutlinedIcon />} onClick={() => setAddingProduct({ key: line.key, barcode: '' })}>New product</Button>
                 </Stack>
-              )}
-
-              <Box key={line.key} sx={row}>
-                <TextField
-                  select label="Receive in" value={line.size} disabled={!product}
-                  onChange={(e) => {
-                    const size = Number(e.target.value);
-                    patch(line.key, { size, price: salePriceText(product, size) });
-                  }}
-                >
-                  {units.map((u) => (
-                    <MenuItem key={u.size} value={u.size}>{u.size > 1 ? `${u.unit} (1 = ${u.size} ${base})` : u.unit}</MenuItem>
+              }
+            >
+              <CardTable minWidth={1130} compact>
+                <TableHead sx={tableSx.head}>
+                  <TableRow>
+                    <TableCell>Medicine</TableCell>
+                    <TableCell>Unit</TableCell>
+                    <TableCell>Quantity</TableCell>
+                    <TableCell>Free</TableCell>
+                    <TableCell>Cost (Rs.)</TableCell>
+                    <TableCell>Disc %</TableCell>
+                    <TableCell>Sale (Rs.)</TableCell>
+                    <TableCell>Batch</TableCell>
+                    <TableCell>Expiry</TableCell>
+                    <TableCell align="right">Total</TableCell>
+                    <TableCell />
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {lines.map((l, i) => (
+                    <PurchaseRow
+                      // The names of the fields hold the place of the line, which changes when one above it goes.
+                      key={`${l.key}-${i}`}
+                      control={control} at={i} line={{ ...l }} product={byId.get(l.medicineId) ?? null} products={sellable} active={l === line}
+                      onActive={setOpenKey} onChoose={actions.choose} onSize={actions.size} onNext={actions.next} onRemove={actions.remove}
+                    />
                   ))}
-                </TextField>
-                <FormNumber control={control} name={`lines.${at}.quantity`} label={`Quantity (${unit})`} required />
-                <FormNumber control={control} name={`lines.${at}.free`} label={`Free (${unit})`} />
-                <FormNumber
-                  control={control} name={`lines.${at}.cost`} money label={`Cost of 1 ${unit}`} required
-                  helperText={last ? `Last time ${money(last.unitCost)} / ${last.unit}${last.supplierName && `, ${last.supplierName}`}` : undefined}
-                />
-                <FormNumber control={control} name={`lines.${at}.discount`} label="Discount %" slotProps={{ htmlInput: { min: 0, max: 99, step: 'any' } }} />
-                <FormNumber
-                  control={control} name={`lines.${at}.price`} money label={`Sale price of 1 ${unit}`}
-                  color={basePrice > 0 && baseCost > basePrice ? 'warning' : undefined}
-                  helperText={basePrice > 0 && baseCost > basePrice ? 'Less than the cost' : undefined}
-                />
-                <FormText control={control} name={`lines.${at}.batchNumber`} label="Batch number" />
-                <FormExpiry control={control} name={`lines.${at}.expiry`} label="Expiry" required />
-              </Box>
+                </TableBody>
+              </CardTable>
 
-              <Stack direction="row" flexWrap="wrap" alignItems="center" gap={4} sx={boxSx}>
-                <Fact label="Line total" value={money(lineTotal(line))} color="success.main" />
-                <Fact label="Into stock" value={`${adding} ${base}`} />
-                <Fact label={`Cost of 1 ${base}`} value={baseCost > 0 ? money(baseCost) : '—'} />
-                <Fact
-                  label="Margin" color={basePrice > 0 && baseCost > basePrice ? 'error.main' : 'success.main'}
-                  value={basePrice > 0 && baseCost > 0 ? `${(((basePrice - baseCost) / basePrice) * 100).toFixed(1)}%` : '—'}
-                />
-                <Button variant="outlined" startIcon={<AddOutlinedIcon />} onClick={() => void addAnother()} sx={{ ml: 'auto' }}>
+              <Stack direction="row" flexWrap="wrap" alignItems="center" columnGap={3.5} rowGap={1} sx={{ ...boxSx, py: 1.25 }}>
+                {product ? (
+                  <>
+                    <MedicineCell
+                      wrap name={formatMedicineDisplayName(product.name, product.mg)}
+                      sub={[product.genericName, product.category, product.company].filter(Boolean).join(' · ')}
+                    />
+                    <Fact label="Stock now" value={inStock(product.stock)} />
+                    <Fact label="Coming in" value={`+ ${inStock(adding)}`} color="info.main" />
+                    <Fact label="New stock" value={inStock(product.stock + adding)} color="success.main" />
+                    <Fact label={`Cost of 1 ${base}`} value={baseCost > 0 ? money(baseCost) : '—'} />
+                    <Fact
+                      label="Margin" color={basePrice > 0 && baseCost > basePrice ? 'error.main' : 'success.main'}
+                      value={basePrice > 0 && baseCost > 0 ? `${(((basePrice - baseCost) / basePrice) * 100).toFixed(1)}%` : '—'}
+                    />
+                    {last && <Fact label="Last cost" value={`${money(last.unitCost)} / ${last.unit}`} sub={last.supplierName} />}
+                  </>
+                ) : (
+                  <Typography fontSize={13} color="text.secondary">Choose a medicine, or scan its barcode.</Typography>
+                )}
+                <Button variant="outlined" startIcon={<AddOutlinedIcon />} title="Enter in the last row does the same" onClick={() => void addAnother()} sx={{ ml: 'auto' }}>
                   Add another medicine
                 </Button>
               </Stack>
             </Card>
 
-            {others && (
-              <Card icon={<ReceiptLongOutlinedIcon />} title={`Medicines in this bill (${filled.length})`}>
-                <CardTable minWidth={760} compact>
-                  <TableHead sx={tableSx.head}>
-                    <TableRow>
-                      <TableCell>Medicine</TableCell>
-                      <TableCell>Batch</TableCell>
-                      <TableCell>Expiry</TableCell>
-                      <TableCell>Quantity</TableCell>
-                      <TableCell align="right">Total</TableCell>
-                      <TableCell align="right">Actions</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {filled.map((l) => {
-                      const p = byId.get(l.medicineId);
-                      const name = p?.packs.find((x) => x.size === l.size)?.unit ?? p?.baseUnit ?? '';
-                      return (
-                        <TableRow key={l.key} sx={tableSx.row} selected={l === line}>
-                          <TableCell>
-                            <MedicineCell name={p ? formatMedicineDisplayName(p.name, p.mg) : 'No medicine chosen'} sub={l === line ? 'In the fields above' : undefined} />
-                          </TableCell>
-                          <TableCell>{l.batchNumber || '—'}</TableCell>
-                          <TableCell>{l.expiry === NO_EXPIRY_TEXT ? 'No expiry' : l.expiry || '—'}</TableCell>
-                          <TableCell sx={{ whiteSpace: 'nowrap' }}>{num(l.quantity) || 0} {name}{num(l.free) > 0 && ` + ${num(l.free)} free`}</TableCell>
-                          <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontWeight: 600 }}>{money(lineTotal(l))}</TableCell>
-                          <TableCell align="right">
-                            <Stack direction="row" justifyContent="flex-end" spacing={0.75}>
-                              <RowAction label="Edit line" icon={<EditOutlinedIcon />} onClick={() => openLine(l.key)} />
-                              <RowAction
-                                label="Remove line" danger icon={<DeleteOutlineIcon />}
-                                onClick={() => {
-                                  const rest = lines.filter((x) => x.key !== l.key);
-                                  form.setValue('lines', rest.length > 0 ? rest : [newLine()]);
-                                  if (l !== line) setOpenKey(line.key);
-                                }}
-                              />
-                            </Stack>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </CardTable>
-              </Card>
-            )}
-          </Stack>
-
-          <Box sx={{ position: { lg: 'sticky' }, top: 0 }}>
             <Card icon={<PaymentsOutlinedIcon />} title="Payment">
+              <Box sx={{ display: 'grid', columnGap: 5, rowGap: 2.5, gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1fr) 340px' } }}>
+              <Stack spacing={2.25}>
               <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: '1fr 1fr' }}>
                 <FormNumber control={control} name="discount" money label="Discount" />
                 <FormNumber control={control} name="tax" money label="Tax, charges" />
@@ -487,7 +423,12 @@ export function PurchaseForm({ onDone }: { onDone: () => void }): React.JSX.Elem
                   </FormText>
                 </Box>
               )}
-              <Divider />
+              <FormControlLabel
+                sx={{ alignSelf: 'start' }}
+                control={<Checkbox checked={printing} onChange={(e) => { setPrinting(e.target.checked); window.localStorage.setItem(PRINT_KEY, e.target.checked ? '1' : '0'); }} />}
+                label="Print the receiving note after saving"
+              />
+              </Stack>
               <Stack spacing={1}>
                 {total !== subtotal && <Amount label="Subtotal" value={subtotal} />}
                 {num(head.discount) > 0 && <Amount label="Discount" value={-num(head.discount)} />}
@@ -499,9 +440,9 @@ export function PurchaseForm({ onDone }: { onDone: () => void }): React.JSX.Elem
                 <Amount label="Paid now" value={paid} />
                 <Amount label="Added to supplier balance" value={total - paid} />
               </Stack>
+              </Box>
             </Card>
-          </Box>
-        </Box>
+        </Stack>
       </Box>
 
       {addingSupplier && (

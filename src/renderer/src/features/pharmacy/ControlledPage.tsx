@@ -10,6 +10,7 @@ import type { ControlledMedicine } from '@shared/pharmacy';
 import { PeriodPicker } from './PeriodPicker';
 import { expiryText, formatExpiry, saveCsv, thisMonth, usePharmacyQuery, type Period } from './pharmacyApi';
 import { EmptyRow, Figure, IconText, MedicineCell } from './PharmacyTable';
+import { cell, printA4, signatures } from './printA4';
 
 type Row = ControlledMedicine['rows'][number];
 const PER_PAGE = 25;
@@ -17,8 +18,7 @@ const when = (iso: string): string =>
   new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const batchText = (r: Row): string => [r.batchNumber, r.expiryDate && `Exp ${formatExpiry(r.expiryDate)}`].filter(Boolean).join(', ');
 
-function registerHtml(medicines: ControlledMedicine[], range: Period, licence: string, clinicName: string): string {
-  const cell = (v: string | number, right = false): string => `<td${right ? ' class="n"' : ''}>${escapeHtml(String(v))}</td>`;
+function printRegister(medicines: ControlledMedicine[], range: Period, licence: string): Promise<void> {
   const tables = medicines.map((m) => `
     <h2>${escapeHtml(m.name)} <small>(${escapeHtml(m.unit)})</small></h2>
     <table>
@@ -29,19 +29,11 @@ function registerHtml(medicines: ControlledMedicine[], range: Period, licence: s
         <tr class="end"><td colspan="8">Left on ${expiryText(range.to)}</td>${cell(m.closing, true)}<td></td></tr>
       </tbody>
     </table>`).join('');
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Controlled medicines register</title><style>
-    @page { size: A4; margin: 10mm; }
-    body { font-family: Arial, sans-serif; font-size: 10px; color: #000; background: #fff; margin: 0; padding: 10px; }
-    h1 { font-size: 16px; margin: 0 0 2px; } h2 { font-size: 12px; margin: 14px 0 4px; } small { font-weight: normal; }
-    table { width: 100%; border-collapse: collapse; } th, td { border: 1px solid #777; padding: 3px 4px; text-align: left; vertical-align: top; }
-    thead { display: table-header-group; } tr { break-inside: avoid; } .n { text-align: right; } .end td { font-weight: bold; }
-    .sign { margin-top: 36px; }
-  </style></head><body>
-    <h1>${escapeHtml(clinicName)}</h1>
-    <div>Register of controlled medicines, ${expiryText(range.from)} to ${expiryText(range.to)}${licence ? ` · Drug Licence No: ${escapeHtml(licence)}` : ''}</div>
-    ${tables}
-    <div class="sign">Signature of the pharmacist: ______________________</div>
-  </body></html>`;
+  return printA4(
+    'Controlled Medicines Register',
+    `${expiryText(range.from)} to ${expiryText(range.to)}${licence ? ` · Drug Licence No: ${licence}` : ''}`,
+    tables + signatures('Signature of the pharmacist'),
+  );
 }
 
 /** Every movement of the medicines that are marked as controlled in Products. */
@@ -60,11 +52,7 @@ export function ControlledPage(): React.JSX.Element {
   const current = Math.min(page, Math.max(0, Math.ceil(rows.length / PER_PAGE) - 1));
 
   const print = useMutation({
-    mutationFn: async () => {
-      const clinic = await window.clinic.settings.get();
-      const result = await window.clinic.print.html(registerHtml(medicines, range, data?.licence ?? '', clinic.clinicName || 'Clinic'), { paper: 'A4' });
-      if (!result.ok) throw new Error(result.error || 'The register could not be printed.');
-    },
+    mutationFn: () => printRegister(medicines, range, data?.licence ?? ''),
   });
 
   function download(): void {

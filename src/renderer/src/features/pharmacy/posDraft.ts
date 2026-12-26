@@ -3,7 +3,7 @@ import type { UseFormReturn } from 'react-hook-form';
 import { z } from 'zod';
 import { prescribedQuantity, roundMoney, saleTotals, type PosProduct, type PosServiceOrder, type PrescriptionItem, unitPriceOf } from '@shared/pharmacy';
 import type { TokenPerson } from '@/types/token';
-import { money, num } from './pharmacyApi';
+import { money, num, readSaved } from './pharmacyApi';
 import { isCount, setFields, useZodForm } from './zodForm';
 
 const cartLine = z.object({
@@ -156,14 +156,6 @@ export function draftFromPrescription(rx: PrescriptionItem, products: PosProduct
 
 export const linePrice = (line: CartLine, product: PosProduct | undefined): number =>
   product ? unitPriceOf(product, line.size) : 0;
-
-function readSaved(key: string): unknown {
-  try {
-    return JSON.parse(window.localStorage.getItem(key) ?? 'null');
-  } catch {
-    return null;
-  }
-}
 
 /** A bill as an older version may have saved it, with the fields that came later. */
 function savedDraft(value: unknown): Draft | null {

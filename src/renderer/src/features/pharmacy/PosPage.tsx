@@ -407,12 +407,19 @@ export function PosPage(): React.JSX.Element {
       </Box>
 
       <HeldBills
-        anchor={heldAt} held={held}
-        totalOf={(d) => billOf(d, byId, taxRate).total}
+        anchor={heldAt}
+        held={held.map(({ at, draft: d }) => ({
+          id: d.id, at, items: d.lines.length, total: billOf(d, byId, taxRate).total,
+          name: [d.patient?.firstName, d.patient?.lastName].filter(Boolean).join(' ') || 'No patient yet',
+        }))}
         onClose={() => setHeldAt(null)}
-        onOpen={(h) => { setHeldAt(null); holdAndOpen(h.draft); }}
-        onRemove={(h) => {
-          const left = held.filter((x) => x !== h);
+        onOpen={(id) => {
+          const bill = held.find((h) => h.draft.id === id);
+          setHeldAt(null);
+          if (bill) holdAndOpen(bill.draft);
+        }}
+        onRemove={(id) => {
+          const left = held.filter((h) => h.draft.id !== id);
           setHeld(left);
           if (left.length === 0) setHeldAt(null);
         }}

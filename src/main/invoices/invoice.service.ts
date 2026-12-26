@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { getPrisma } from '../database/client';
 import { assertNotPharmacyBill, assertSimpleBilling } from '../pharmacy/pharmacy-access';
-import { billPrintDetails } from '../pharmacy/licence.service';
+import { getLicence } from '../pharmacy/licence.service';
 import { recordCashTransaction, type ActorContext } from '../utils/audit';
 import { todayPK } from '../utils/date';
 
@@ -118,11 +118,9 @@ export async function getInvoice(id: string) {
   if (!invoice || invoice.isDeleted) return null;
   const [bill] = await serializeInvoices([invoice]);
   if (!bill?.pharmacyBill) return bill ?? null;
-  const { drugLicence, batchesAt } = await billPrintDetails(id);
   return {
     ...bill,
-    drugLicence,
-    items: bill.items.map((item) => ({ ...item, batch: item.quantity > 0 ? batchesAt.get(item.createdAt.getTime()) : undefined })),
+    drugLicence: await getLicence(),
   };
 }
 

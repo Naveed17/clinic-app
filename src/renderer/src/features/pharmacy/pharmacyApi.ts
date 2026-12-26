@@ -58,6 +58,15 @@ export function useCategoryNames(): string[] {
 /** In the address of the Products page: medicines without a category. */
 export const NO_CATEGORY = '-';
 
+/** What this PC keeps under a key, or null. */
+export function readSaved(key: string): unknown {
+  try {
+    return JSON.parse(window.localStorage.getItem(key) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
 export const money = (value: number): string =>
   `Rs. ${new Intl.NumberFormat('en-PK', { maximumFractionDigits: 2 }).format(Number(value) || 0)}`;
 

@@ -3,6 +3,7 @@ import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, MenuItem, Stack, TextField, Typography,
 } from '@mui/material';
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
+import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -13,12 +14,16 @@ import { TableRowsSkeleton } from '@/components/LoadingUI';
 import {
   SearchField, TableBody, TableCell, TableHead, TablePageShell, TablePager, TableRow, chipSx, tableSx,
 } from '@/components/TableUI';
+import { useAuth } from '@/features/auth/AuthContext';
 import { formatTableDate } from '@/utils/formatDate';
 import { roundMoney } from '@shared/pharmacy';
 import { formatExpiry, money, num, pharmacyCall, usePharmacyQuery } from './pharmacyApi';
 import { NumberField } from './PharmacyFields';
 import { FormText } from './FormFields';
 import { CardTable, EmptyRow, Figure, IconText, MedicineCell, RowAction, SupplierCell } from './PharmacyTable';
+import { HeldBills } from './HeldBills';
+import { printPurchase } from './printPurchase';
+import { billOf, isEmpty, useHeldPurchases, type HeldPurchase } from './purchaseDraft';
 import { PurchaseForm } from './PurchaseForm';
 import { isCount, onSubmit, requiredText, useZodForm } from './zodForm';
 
@@ -65,6 +70,7 @@ function PurchaseDialog({ id, onClose }: { id: string; onClose: () => void }): R
     },
     meta: { toast: 'Return saved', errorToast: false },
   });
+  const print = useMutation({ mutationFn: printPurchase });
   const canReturn = p?.kind === 'PURCHASE' && p.items.some((i) => i.returnable > 0);
 
   return (
@@ -141,6 +147,7 @@ function PurchaseDialog({ id, onClose }: { id: string; onClose: () => void }): R
             </>
           ) : (
             <>
+              {p && <Button startIcon={<PrintOutlinedIcon />} loading={print.isPending} onClick={() => print.mutate(id)} sx={{ mr: 'auto' }}>Print</Button>}
               {canReturn && <Button onClick={() => setReturning(true)}>Return to supplier</Button>}
               <Button onClick={onClose} sx={dialogCancelBtnSx}>Close</Button>
             </>
@@ -153,7 +160,12 @@ function PurchaseDialog({ id, onClose }: { id: string; onClose: () => void }): R
 
 export function StockInPage(): React.JSX.Element {
   const { data: purchases = [], isLoading, isFetching, error } = usePharmacyQuery('purchases.list', undefined);
-  const [creating, setCreating] = useState(false);
+  const { user } = useAuth();
+  const print = useMutation({ mutationFn: printPurchase });
+  const [held, setHeld] = useHeldPurchases(user?.id ?? '');
+  const [heldAt, setHeldAt] = useState<HTMLElement | null>(null);
+  /** The delivery being entered: a new one, or one that was on hold. */
+  const [entering, setEntering] = useState<'new' | HeldPurchase | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState<Kind>('all');
@@ -169,13 +181,35 @@ export function StockInPage(): React.JSX.Element {
   }, [purchases, search, kind]);
   const current = Math.min(page, Math.max(0, Math.ceil(filtered.length / PER_PAGE) - 1));
 
-  if (creating) return <PurchaseForm onDone={() => setCreating(false)} />;
+  if (entering) {
+    return (
+      <PurchaseForm
+        held={entering === 'new' ? undefined : entering}
+        onHold={(h) => {
+          setHeld([...held.filter((x) => x.id !== h.id), h]);
+          setEntering(null);
+        }}
+        // Left without saving, one that was on hold stays there as it was.
+        onDone={(savedId) => {
+          if (savedId && held.some((h) => h.id === savedId)) setHeld(held.filter((h) => h.id !== savedId));
+          setEntering(null);
+        }}
+      />
+    );
+  }
   return (
     <>
       <TablePageShell
         title="Stock In"
         subtitle="Purchases from suppliers, and goods sent back to them."
-        action={<Button variant="contained" startIcon={<AddOutlinedIcon />} onClick={() => setCreating(true)}>New stock in</Button>}
+        action={
+          <Stack direction="row" spacing={1}>
+            {held.length > 0 && (
+              <Button variant="outlined" color="warning" onClick={(e) => setHeldAt(e.currentTarget)}>On hold ({held.length})</Button>
+            )}
+            <Button variant="contained" startIcon={<AddOutlinedIcon />} onClick={() => setEntering('new')}>New stock in</Button>
+          </Stack>
+        }
         toolbar={
           <>
             <SearchField value={search} onChange={(v) => { setSearch(v); setPage(0); }} placeholder="Search supplier or bill number" sx={{ flex: 1, maxWidth: 360 }} />
@@ -203,7 +237,7 @@ export function StockInPage(): React.JSX.Element {
             <TableCell align="right">Items</TableCell>
             <TableCell align="right">Total</TableCell>
             <TableCell>By</TableCell>
-            <TableCell align="right" sx={{ width: 64, pr: 2 }}>Actions</TableCell>
+            <TableCell align="right" sx={{ width: 104, pr: 2 }}>Actions</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -224,12 +258,34 @@ export function StockInPage(): React.JSX.Element {
                 <TableCell align="right">{p.itemCount}</TableCell>
                 <TableCell align="right"><Figure value={`${p.kind === 'RETURN' ? '−' : ''}${money(p.total)}`} /></TableCell>
                 <TableCell>{p.createdByName ?? '—'}</TableCell>
-                <TableCell align="right"><RowAction label="View" icon={<VisibilityOutlinedIcon />} onClick={() => setOpenId(p.id)} /></TableCell>
+                <TableCell align="right">
+                  <Stack direction="row" justifyContent="flex-end" spacing={0.75}>
+                    <RowAction label="Print" icon={<PrintOutlinedIcon />} onClick={() => print.mutate(p.id)} />
+                    <RowAction label="View" icon={<VisibilityOutlinedIcon />} onClick={() => setOpenId(p.id)} />
+                  </Stack>
+                </TableCell>
               </TableRow>
             ))
           )}
         </TableBody>
       </TablePageShell>
+      <HeldBills
+        anchor={heldAt}
+        held={held.map(({ id, at, supplierName, values: v }) => ({
+          id, at, name: [supplierName || 'No supplier yet', v.billNumber].filter(Boolean).join(' · '),
+          items: v.lines.filter((l) => !isEmpty(l)).length, total: billOf(v.lines, v.discount, v.tax).total,
+        }))}
+        onClose={() => setHeldAt(null)}
+        onOpen={(id) => {
+          setHeldAt(null);
+          setEntering(held.find((h) => h.id === id) ?? null);
+        }}
+        onRemove={(id) => {
+          const left = held.filter((h) => h.id !== id);
+          setHeld(left);
+          if (left.length === 0) setHeldAt(null);
+        }}
+      />
       {openId && <PurchaseDialog id={openId} onClose={() => setOpenId(null)} />}
     </>
   );
