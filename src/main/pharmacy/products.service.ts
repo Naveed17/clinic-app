@@ -5,6 +5,7 @@ import { DEFAULT_MEDICINE_TYPE, MEDICINE_TYPES, medicineTypeUsesMg } from '../..
 import {
   baseUnitOf,
   buildPacks,
+  cleanBarcode,
   hasExpiry,
   isExpired,
   packSizes,
@@ -22,6 +23,7 @@ import {
 } from '../../shared/pharmacy';
 import { getSavedKey } from '../license/license.ipc';
 import type { ActorContext } from '../utils/audit';
+import { controlledIn, setControlled } from './clinic-rows';
 import { keepCategory } from './categories.service';
 import {
   addOpeningStock,
@@ -48,6 +50,7 @@ export async function listProducts(): Promise<PharmacyProduct[]> {
     db.pharmacyStockMovement.groupBy({ by: ['medicineId', 'kind'], _sum: { quantity: true } }),
   ]);
   const detailById = new Map(details.map((d) => [d.id, d]));
+  const controlled = controlledIn(details);
   const stock = new Map<string, number>();
   const traded = new Set<string>();
   for (const m of movements) {
@@ -65,6 +68,8 @@ export async function listProducts(): Promise<PharmacyProduct[]> {
       company: d?.company ?? null,
       category: d?.category ?? null,
       rack: m.rackNumber,
+      barcode: m.barcode,
+      controlled: controlled.has(m.id),
       minStock: m.minStockAlert,
       salePrice: priceOf(m.batches),
       baseUnit: productBaseUnit(m.unit, d?.packUnits),
@@ -104,6 +109,7 @@ function cleanProduct(input: ProductInput) {
       unit: input.type,
       genericName: cleanText(input.genericName),
       rackNumber: cleanText(input.rack),
+      barcode: input.barcode === undefined ? undefined : cleanBarcode(input.barcode) || null,
       minStockAlert: requireInt(input.minStock, `${name}: low stock limit`),
     },
     details: {
@@ -143,10 +149,20 @@ async function newMedicineId(tx: Tx, name: string, mg: number | null): Promise<s
   return used.length > 0 ? randomUUID() : id;
 }
 
+/** One barcode is one medicine. A medicine in the recycle bin gives its barcode up. */
+async function freeBarcode(tx: Tx, barcode: string | null | undefined, id: string | undefined): Promise<void> {
+  if (!barcode) return;
+  const others = (await tx.medicine.findMany({ where: { barcode } })).filter((m) => m.id !== id);
+  const used = others.find((m) => !m.isDeleted);
+  if (used) throw new Error(`Barcode ${barcode} belongs to ${formatMedicineDisplayName(used.name, used.mg)}.`);
+  for (const m of others) await tx.medicine.update({ where: { id: m.id }, data: { barcode: null } });
+}
+
 async function writeProduct(tx: Tx, id: string | undefined, input: ProductInput): Promise<{ id: string; label: string }> {
   const p = cleanProduct(input);
   const same = await findSame(tx, p.medicine.name, p.medicine.mg);
   let productId = id;
+  await freeBarcode(tx, p.medicine.barcode, id ?? same?.id);
   if (productId) {
     if (same && same.id !== productId) {
       throw new Error(
@@ -172,6 +188,7 @@ async function writeProduct(tx: Tx, id: string | undefined, input: ProductInput)
     create: { id: productId, ...p.details },
     update: p.details,
   });
+  if (input.controlled !== undefined) await setControlled(tx, productId, input.controlled);
   await keepCategory(tx, p.details.category);
   await setSalePrice(tx, productId, p.salePrice);
   return { id: productId, label: p.label };
@@ -212,6 +229,7 @@ async function currentInput(tx: Tx, id: string): Promise<ProductInput> {
     company: d?.company,
     category: d?.category,
     rack: m.rackNumber,
+    barcode: m.barcode,
     minStock: m.minStockAlert,
     salePrice: priceOf(m.batches),
     ...packSizes(parsePacks(d?.packUnits)),

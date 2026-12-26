@@ -18,6 +18,9 @@ import {
   saveSupplier,
   supplierLedger,
 } from './suppliers.service';
+import { cashDay, saveCash } from './cash.service';
+import { controlledRegister } from './controlled.service';
+import { getLicence, saveLicence } from './licence.service';
 import { readTaxRate, saveTaxRate } from './tax.service';
 
 type Operation<K extends PharmacyOp> = {
@@ -46,6 +49,10 @@ export const PHARMACY_OPERATIONS: { [K in PharmacyOp]: Operation<K> } = {
   'categories.remove': { roles: manage, writes: true, run: removeCategory },
   'tax.get': { roles: [...settings, ...counter], run: () => readTaxRate() },
   'tax.save': { roles: settings, writes: true, run: saveTaxRate },
+  'licence.get': { roles: settings, run: () => getLicence() },
+  'licence.save': { roles: settings, writes: true, run: saveLicence },
+  'cash.day': { roles: [...settings, ...counter], run: cashDay },
+  'cash.save': { roles: [...settings, ...counter], writes: true, run: saveCash },
   'pos.products': { roles: counter, run: () => listPosProducts() },
   'pos.labOrders': { roles: counter, run: (i) => listUnbilledLabOrders(i.patientId) },
   'pos.prescriptions': { roles: counter, run: (i) => listPrescriptions(i.date) },
@@ -55,7 +62,8 @@ export const PHARMACY_OPERATIONS: { [K in PharmacyOp]: Operation<K> } = {
   'bills.return': { roles: counter, writes: true, run: returnSale },
   'stock.list': { roles: manage, run: () => listStock() },
   'stock.count': { roles: manage, writes: true, run: countStock },
-  'reports.sales': { roles: manage, run: salesReport },
+  'reports.sales': { roles: overview, run: salesReport },
+  'reports.controlled': { roles: overview, run: controlledRegister },
   // The admin sees it too: the clinic pays this money on.
   'reports.tax': { roles: overview, run: taxReport },
   'suppliers.list': { roles: manage, run: () => listSuppliers() },

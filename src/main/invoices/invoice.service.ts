@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { getPrisma } from '../database/client';
 import { assertNotPharmacyBill, assertSimpleBilling } from '../pharmacy/pharmacy-access';
+import { billPrintDetails } from '../pharmacy/licence.service';
+import { recordCashTransaction, type ActorContext } from '../utils/audit';
 import { todayPK } from '../utils/date';
 
 export interface InvoiceItemInput {
@@ -114,7 +116,14 @@ export async function listInvoicesByPatient(patientId: string) {
 export async function getInvoice(id: string) {
   const invoice = await getPrisma().invoice.findUnique({ where: { id }, include });
   if (!invoice || invoice.isDeleted) return null;
-  return (await serializeInvoices([invoice]))[0] ?? null;
+  const [bill] = await serializeInvoices([invoice]);
+  if (!bill?.pharmacyBill) return bill ?? null;
+  const { drugLicence, batchesAt } = await billPrintDetails(id);
+  return {
+    ...bill,
+    drugLicence,
+    items: bill.items.map((item) => ({ ...item, batch: item.quantity > 0 ? batchesAt.get(item.createdAt.getTime()) : undefined })),
+  };
 }
 
 export async function invoicePatients(search?: string) {
@@ -162,11 +171,11 @@ function statusAfterBalance(
   return 'ISSUED';
 }
 
-export async function addPayment(invoiceId: string, amount: number, method: string, reference?: string) {
+export async function addPayment(invoiceId: string, amount: number, method: string, reference?: string, actor?: ActorContext) {
   const pay = roundMoney(amount);
   if (!Number.isFinite(pay) || pay <= 0) throw new Error('Payment amount must be greater than 0.');
   const database = getPrisma();
-  return database.$transaction(async (tx) => {
+  const saved = await database.$transaction(async (tx) => {
     await assertNotPharmacyBill(tx, invoiceId);
     const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include });
     if (invoice.status === 'VOID') throw new Error('Cannot record payment on a voided invoice.');
@@ -191,6 +200,9 @@ export async function addPayment(invoiceId: string, amount: number, method: stri
     });
     return serializeInvoice(updated);
   });
+  // Who took the money: a payment itself does not say, and the daily cash count needs it.
+  await recordCashTransaction({ invoiceId, type: 'COLLECTION', amount: pay, method, reason: 'Invoice payment', actor });
+  return saved;
 }
 
 export async function refundPayment(

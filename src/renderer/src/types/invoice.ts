@@ -21,6 +21,8 @@ export interface InvoiceItem {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  /** Pharmacy bills only: "Batch PN123, Exp 31/05/2028". */
+  batch?: string;
 }
 export interface Invoice {
   id: string;
@@ -39,6 +41,8 @@ export interface Invoice {
   items: InvoiceItem[];
   /** Made in the Pharmacy POS: it moved stock, so it changes only through a return. */
   pharmacyBill?: boolean;
+  /** Pharmacy bills only: number of the drug sale licence. */
+  drugLicence?: string;
 }
 export interface InvoiceInput {
   patientId: string;

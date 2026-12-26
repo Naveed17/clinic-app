@@ -340,6 +340,33 @@ async function keepPharmacyRecord(db: Db, table: SyncTableName, row: Record<stri
 }
 
 /**
+ * Two PCs that could not reach each other may have given one barcode to two medicines. Barcodes are
+ * unique, so the second medicine would be refused, and its stock with it. The one saved last keeps
+ * the barcode, the other goes on without: every PC picks the same one.
+ */
+async function freeBarcodeOnConflict(db: Db, table: SyncTableName, row: Record<string, unknown>): Promise<void> {
+  if (table !== 'Medicine' || !row.barcode) return;
+  const id = String(row.id);
+  const incomingAt = Number(toEpochMs(row.updatedAt));
+  const rows = await db.$queryRawUnsafe<Array<{ id: string; updatedAt: unknown }>>(
+    `SELECT id, updatedAt FROM "Medicine" WHERE id = ? OR barcode = ?`, id, row.barcode,
+  );
+  const here = rows.find((r) => r.id === id);
+  if (here && incomingAt < Number(toEpochMs(here.updatedAt))) return; // the local row wins anyway
+  const other = rows.find((r) => r.id !== id);
+  if (!other) return;
+  const otherAt = Number(toEpochMs(other.updatedAt));
+  // A new time, so that the change also goes back to the PC it came from.
+  if (incomingAt > otherAt || (incomingAt === otherAt && id < other.id)) {
+    await db.$executeRawUnsafe(`UPDATE "Medicine" SET barcode = NULL, updatedAt = ? WHERE id = ?`, Math.max(Date.now(), otherAt + 1), other.id);
+  } else {
+    Object.assign(row, { barcode: null, updatedAt: Math.max(Date.now(), incomingAt + 1) });
+  }
+  // Send both on once more: the cloud may have refused one of them until now.
+  await db.pharmacyProduct.updateMany({ where: { id: { in: [id, other.id] } }, data: { updatedAt: new Date() } });
+}
+
+/**
  * Applies incoming rows & deletions into local database using atomic Last-Write-Wins.
  */
 export async function applyIncomingChanges(
@@ -380,6 +407,7 @@ export async function applyIncomingChanges(
         // and bump updatedAt so the new number syncs back to the PC it came from.
         await renumberOnConflict(db, table, row);
         await keepPharmacyRecord(db, table, row);
+        await freeBarcodeOnConflict(db, table, row);
 
         const colsPresent = Object.keys(row).filter((c) => allowedCols.includes(c));
         if (colsPresent.length === 0) continue;

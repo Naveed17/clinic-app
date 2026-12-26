@@ -361,7 +361,7 @@ const api = {
     addPayment: (invoiceId: string, amount: number, method: string, reference?: string) =>
       call(
         () => request(`/api/invoices/${invoiceId}/payment`, { method: 'POST', body: JSON.stringify({ amount, method, reference }) }),
-        'invoices:add-payment', invoiceId, amount, method, reference,
+        'invoices:add-payment', invoiceId, amount, method, reference, getAuthContext().token,
       ),
     refund: (invoiceId: string, amount: number, method: string, reason?: string) =>
       call(

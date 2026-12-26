@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Autocomplete, Avatar, Box, IconButton, InputAdornment, MenuItem, Stack, TableBody, TableCell, TableHead, TableRow, TextField,
+  Autocomplete, Avatar, Box, IconButton, InputAdornment, MenuItem, Stack, SvgIcon, TableBody, TableCell, TableHead, TableRow, TextField,
   Typography, type Theme,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
@@ -21,11 +21,24 @@ import { linePrice, type CartLine } from './posDraft';
 const stockText = (p: PosProduct): string =>
   p.stock > 0 ? `${formatStock(p.stock, p.packs, p.baseUnit)} in stock` : 'Out of stock';
 
+/** How strong MUI shows a placeholder. */
+const PLACEHOLDER = (t: Theme): number => (t.palette.mode === 'light' ? 0.42 : 0.5);
+
+function BarcodeIcon(): React.JSX.Element {
+  return (
+    <SvgIcon data-testid="BarcodeIcon" sx={{ fontSize: 22, color: 'text.primary', opacity: PLACEHOLDER }}>
+      <path d="M2 5h2v14H2zM5.5 5h1v14h-1zM8 5h3v14H8zM12.5 5h1v14h-1zM15 5h2v14h-2zM18.5 5h1v14h-1zM21 5h1.5v14H21z" />
+    </SvgIcon>
+  );
+}
+
 /** Search by name, generic name or company. With `onPick` it empties itself after each pick. */
 export function ProductSearch({
-  products, onPick, label, error, autoFocus,
+  products, onPick, label, error, autoFocus, scan,
 }: {
   products: PosProduct[]; onPick: (p: PosProduct) => void; label: string; error?: boolean; autoFocus?: boolean;
+  /** Shows that a scanner works here. */
+  scan?: boolean;
 }): React.JSX.Element {
   const [text, setText] = useState('');
   return (
@@ -44,7 +57,7 @@ export function ProductSearch({
         const words = inputValue.trim().toLowerCase().split(/\s+/);
         return options
           .filter((p) => {
-            const text = `${p.name} ${p.genericName ?? ''} ${p.company ?? ''} ${p.baseUnit} ${p.category ?? ''}`.toLowerCase();
+            const text = `${p.name} ${p.genericName ?? ''} ${p.company ?? ''} ${p.baseUnit} ${p.category ?? ''} ${p.barcode ?? ''}`.toLowerCase();
             return words.every((w) => text.includes(w));
           })
           .slice(0, 50);
@@ -75,7 +88,13 @@ export function ProductSearch({
             htmlInput: { ...params.inputProps, 'aria-label': label },
             input: {
               ...params.InputProps,
-              startAdornment: <InputAdornment position="start"><SearchIcon sx={{ fontSize: 20, color: 'text.secondary' }} /></InputAdornment>,
+              startAdornment: (
+                <InputAdornment position="start" sx={{ gap: 1 }}>
+                  <SearchIcon sx={{ fontSize: 20, color: 'text.secondary' }} />
+                  {/* Part of the placeholder: it goes with the first letter. */}
+                  {scan && !text && <BarcodeIcon />}
+                </InputAdornment>
+              ),
               sx: { bgcolor: 'background.paper', fontWeight: 500 },
             },
           }}

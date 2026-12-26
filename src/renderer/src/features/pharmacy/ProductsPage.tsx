@@ -15,6 +15,7 @@ import { NO_CATEGORY, money, useCategoryNames, usePharmacyQuery } from './pharma
 import { EmptyRow, Figure, IconText, MedicineCell, RowAction } from './PharmacyTable';
 import { ProductForm } from './ProductForm';
 import { ProductImportDialog } from './ProductImportDialog';
+import { useScanner } from './useScanner';
 
 const PER_PAGE = 25;
 /** A choice of "All" has an empty value, and is still written in the field. */
@@ -47,13 +48,15 @@ export function ProductsPage(): React.JSX.Element {
   const [editing, setEditing] = useState<PharmacyProduct | 'new' | null>(null);
   const [importing, setImporting] = useState(false);
 
+  useScanner(editing || importing ? null : (code) => { setSearch(code); setPage(0); });
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
       if (show === 'inactive' ? p.isActive : !p.isActive) return false;
       if (show === 'low' && !isLowStock(p)) return false;
       if (category && categoryKey(p.category) !== (category === NO_CATEGORY ? '' : categoryKey(category))) return false;
-      return [formatMedicineDisplayName(p.name, p.mg), p.genericName, p.company, p.category, p.rack].some((v) =>
+      return [formatMedicineDisplayName(p.name, p.mg), p.genericName, p.company, p.category, p.rack, p.barcode].some((v) =>
         v?.toLowerCase().includes(q),
       );
     });
@@ -81,7 +84,7 @@ export function ProductsPage(): React.JSX.Element {
             <SearchField
               value={search}
               onChange={(v) => { setSearch(v); setPage(0); }}
-              placeholder="Search name, generic, company or rack"
+              placeholder="Search name, generic, company, rack or barcode"
               sx={{ flex: 1, maxWidth: 340 }}
             />
             <TextField select size="small" label="Category" sx={{ minWidth: 160 }} slotProps={allShown}
@@ -133,7 +136,7 @@ export function ProductsPage(): React.JSX.Element {
               return (
                 <TableRow key={p.id} sx={tableSx.row}>
                   <TableCell>
-                    <MedicineCell name={formatMedicineDisplayName(p.name, p.mg)} sub={p.genericName} />
+                    <MedicineCell name={formatMedicineDisplayName(p.name, p.mg)} sub={[p.genericName, p.controlled && 'Controlled'].filter(Boolean).join(' · ')} />
                   </TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{p.category ?? '—'}</TableCell>
                   <TableCell><Chip size="small" color="primary" variant="outlined" label={base} sx={{ fontWeight: 600, fontSize: 11 }} /></TableCell>

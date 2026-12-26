@@ -34,6 +34,8 @@ const draftFields = z.object({
   discount: z.string(),
   discountIn: z.enum(['rs', 'percent']),
   notes: z.string(),
+  /** Who prescribed the controlled medicines. */
+  doctor: z.string(),
   method: z.string(),
   /** Second way of paying, when the bill is paid in two parts. */
   secondMethod: z.string(),
@@ -58,6 +60,9 @@ export function billOf(draft: Draft, products: Map<string, PosProduct>, taxRate:
   return { priced, subtotal, discount, tax, total, first, second, cash };
 }
 
+export const hasControlled = (lines: CartLine[], products: Map<string, PosProduct>): boolean =>
+  lines.some((l) => products.get(l.medicineId)?.controlled);
+
 const schemaOf = (products: Map<string, PosProduct>, taxRate: number) =>
   draftFields.superRefine((d, ctx) => {
     const issue = (path: Array<string | number>, message: string): void => ctx.addIssue({ code: 'custom', path, message });
@@ -68,6 +73,7 @@ const schemaOf = (products: Map<string, PosProduct>, taxRate: number) =>
       if (l.type === 'SERVICE' && !(num(l.price) > 0)) issue(['lines', i, 'price'], 'Enter the price.');
       if (!isCount(num(l.quantity))) issue(['lines', i, 'quantity'], 'Enter the quantity.');
     }
+    if (hasControlled(d.lines, products) && !d.doctor.trim()) issue(['doctor'], 'Enter the doctor who prescribed it.');
     const { subtotal, discount, total, second, cash } = billOf(d, products, taxRate);
     if (!(num(d.discount) >= 0)) issue(['discount'], 'Enter 0 or more.');
     else if (!Number.isInteger(discount)) issue(['discount'], 'Enter whole rupees.');
@@ -88,6 +94,7 @@ export const newDraft = (): Draft => ({
   discount: '',
   discountIn: 'rs',
   notes: '',
+  doctor: '',
   method: 'CASH',
   secondMethod: '',
   secondAmount: '',
@@ -130,6 +137,7 @@ export function draftFromPrescription(rx: PrescriptionItem, products: PosProduct
     ...newDraft(),
     patient: { id: rx.patientId, firstName, lastName: rest.join(' '), mrNumber: rx.patientMrNumber ?? undefined },
     prescriptionId: rx.prescriptionId,
+    doctor: rx.doctorName,
     lines: rx.medicines
       .filter((m) => m.name?.trim())
       .map((m) => {
@@ -149,6 +157,44 @@ export function draftFromPrescription(rx: PrescriptionItem, products: PosProduct
 export const linePrice = (line: CartLine, product: PosProduct | undefined): number =>
   product ? unitPriceOf(product, line.size) : 0;
 
+function readSaved(key: string): unknown {
+  try {
+    return JSON.parse(window.localStorage.getItem(key) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
+/** A bill as an older version may have saved it, with the fields that came later. */
+function savedDraft(value: unknown): Draft | null {
+  const saved = value as Draft | null;
+  if (!saved || !Array.isArray(saved.lines)) return null;
+  return { ...newDraft(), ...saved, lines: saved.lines.map((l) => ({ ...l, askPrice: l.askPrice ?? Boolean(l.labOrderId && !l.price) })) };
+}
+
+/** A bill put aside while another patient is served. */
+export interface HeldBill {
+  at: string;
+  draft: Draft;
+}
+
+/** The bills on hold, the oldest first. Like the open bill they stay on this PC, per user, also after a restart. */
+export function useHeldBills(userId: string): [HeldBill[], (next: HeldBill[]) => void] {
+  const key = `clinic-pharmacy-held-${userId}`;
+  const [held, setHeld] = useState<HeldBill[]>(() => {
+    const saved = readSaved(key);
+    if (!Array.isArray(saved)) return [];
+    return (saved as HeldBill[]).flatMap((h) => {
+      const draft = savedDraft(h?.draft);
+      return draft ? [{ at: String(h.at), draft }] : [];
+    });
+  });
+  return [held, (next) => {
+    window.localStorage.setItem(key, JSON.stringify(next));
+    setHeld(next);
+  }];
+}
+
 /**
  * The open bill, kept on this PC per user: leaving the screen, a restart or the module being
  * turned off does not lose it.
@@ -159,15 +205,7 @@ export function useDraft(
   taxRate: number,
 ): [Draft, (next: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => void, UseFormReturn<Draft>] {
   const key = `clinic-pharmacy-draft-${userId}`;
-  const [first] = useState<Draft>(() => {
-    try {
-      const saved = JSON.parse(window.localStorage.getItem(key) ?? 'null') as Draft | null;
-      return saved && Array.isArray(saved.lines) ? { ...newDraft(), ...saved, lines: saved.lines.map((l) => ({ ...l, askPrice: l.askPrice ?? Boolean(l.labOrderId && !l.price) })) }
-        : newDraft();
-    } catch {
-      return newDraft();
-    }
-  });
+  const [first] = useState<Draft>(() => savedDraft(readSaved(key)) ?? newDraft());
   const form = useZodForm<Draft>(schemaOf(products, taxRate), first);
   const draft = form.watch();
   const text = draft.patient || draft.lines.length > 0 ? JSON.stringify(draft) : '';

@@ -61,6 +61,7 @@ import { useUpdate } from '@/context/updateProvider';
 import { useDatabaseMode } from '@/context/DatabaseModeProvider';
 import { useSync } from '@/context/SyncContext';
 import { useAuth } from '@/features/auth/AuthContext';
+import { LicenceSettings } from '@/features/pharmacy/LicenceSettings';
 import { TaxSettings } from '@/features/pharmacy/TaxSettings';
 import { useLicense, useRefreshLicenseModules } from '@/features/auth/LicenseModulesContext';
 import { ConfirmDialog, FormDialogTitle, dialogActionsSx, dialogContentSx, dialogPaperProps } from '@/components/DialogUI';
@@ -1479,7 +1480,12 @@ export function SettingsPage(): React.JSX.Element {
               </Stack>
             )}
 
-            {settingsTab === 'pharmacy' && can('pharmacy') && <TaxSettings />}
+            {settingsTab === 'pharmacy' && can('pharmacy') && (
+              <Stack spacing={2.5}>
+                <TaxSettings />
+                <LicenceSettings />
+              </Stack>
+            )}
 
             {settingsTab === 'backup' && (
               <Stack spacing={2.5} sx={{ width: '100%', pb: 1 }}>

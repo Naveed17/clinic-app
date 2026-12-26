@@ -159,6 +159,9 @@ export interface PharmacyProduct {
   company: string | null;
   category: string | null;
   rack: string | null;
+  barcode: string | null;
+  /** Written in the register of controlled medicines. */
+  controlled: boolean;
   minStock: number;
   /** Per base unit. */
   salePrice: number;
@@ -172,6 +175,25 @@ export interface PharmacyProduct {
   hasTrade: boolean;
 }
 
+/** The last digit of a product number is worked out from the others. */
+function hasCheckDigit(digits: string): boolean {
+  const sum = [...digits].reverse().reduce((total, d, i) => total + Number(d) * (i % 2 ? 3 : 1), 0);
+  return sum % 10 === 0;
+}
+
+/**
+ * A barcode as it is kept and compared. The square codes on medicine boxes also hold the batch and
+ * the expiry, so only the product number is taken: it is the same on every box.
+ */
+export function cleanBarcode(text: string | null | undefined): string {
+  // eslint-disable-next-line no-control-regex
+  const code = String(text ?? '').replace(/[\s\u0000-\u001f]/g, '').replace(/^\][A-Za-z]\d/, '');
+  const square = /^(?:\(01\)|01)(\d{14})/.exec(code)?.[1];
+  const product = square && hasCheckDigit(square) ? square : code;
+  // The same number is written with 13 digits under the bars.
+  return (/^0\d{13}$/.test(product) ? product.slice(1) : product).toUpperCase();
+}
+
 export interface ProductInput {
   name: string;
   mg?: number | null;
@@ -180,6 +202,10 @@ export interface ProductInput {
   company?: string | null;
   category?: string | null;
   rack?: string | null;
+  /** Left out: it stays as it is. */
+  barcode?: string | null;
+  /** Left out: it stays as it is. */
+  controlled?: boolean;
   minStock: number;
   /** Per base unit. */
   salePrice: number;
@@ -220,6 +246,7 @@ export interface ImportRow {
   company?: string;
   category?: string;
   rack?: string;
+  barcode?: string;
   minStock?: number;
   salePrice?: number;
   perStrip?: number;
@@ -581,6 +608,9 @@ export interface PosProduct {
   company: string | null;
   category: string | null;
   rack: string | null;
+  barcode: string | null;
+  /** Sold only with the name of the doctor who prescribed it. */
+  controlled: boolean;
   /** Per base unit. */
   salePrice: number;
   /** The smallest unit: what stock and prices are counted in. */
@@ -633,6 +663,8 @@ export interface SaleInput {
   /** The percent on the screen. Saving stops when the admin has changed it since. */
   taxRate?: number;
   notes?: string | null;
+  /** Who prescribed the controlled medicines of the bill. */
+  doctor?: string | null;
   lines: SaleLineInput[];
   /** Must add up to the bill exactly. */
   payments: Array<{ method: string; amount: number; reference?: string | null }>;
@@ -711,6 +743,65 @@ export function prescribedQuantity(dosage: string, duration: string): number | n
 }
 
 /** Every pharmacy operation: name → [input, output]. Used by the screens, IPC and the LAN API. */
+/** The cash of one person on one day. */
+export interface CashPerson {
+  /** Empty when it was not recorded who took the money. */
+  userId: string;
+  name: string;
+  /** Cash of the POS bills. */
+  sales: number;
+  /** Consultation fees and old balances. */
+  fees: number;
+  /** Given back to patients. */
+  returns: number;
+  /** Paid to suppliers. */
+  suppliers: number;
+  /** Card, bank and wallet: not in the drawer. */
+  notCash: number;
+  opening: number;
+  /** Null until the cash was counted. */
+  counted: number | null;
+  note: string;
+  countedAt: string | null;
+  countedBy: string | null;
+  /** What should be in the drawer. */
+  expected: number;
+}
+export interface CashDay {
+  people: CashPerson[];
+}
+
+export interface ControlledMedicine {
+  id: string;
+  name: string;
+  unit: string;
+  /** Left before and after the period, in single units. */
+  opening: number;
+  closing: number;
+  /** The oldest first. */
+  rows: Array<{
+    id: string;
+    at: string;
+    /** "Received", "Sold"… */
+    what: string;
+    /** Patient or supplier, or the reason of a correction. */
+    who: string;
+    contact: string;
+    bill: string;
+    doctor: string;
+    batchNumber: string;
+    expiryDate: string | null;
+    /** Minus when it went out. */
+    quantity: number;
+    balance: number;
+    by: string | null;
+  }>;
+}
+export interface ControlledRegister {
+  licence: string;
+  medicines: ControlledMedicine[];
+}
+
 export interface PharmacyOps {
   overview: [undefined, PharmacyOverview];
   'products.list': [undefined, PharmacyProduct[]];
@@ -727,6 +818,11 @@ export interface PharmacyOps {
   /** Percent added to every new bill, 0 for none. */
   'tax.get': [undefined, number];
   'tax.save': [{ rate: number }, { ok: true }];
+  /** Number of the drug sale licence, printed on the bills. */
+  'licence.get': [undefined, string];
+  'licence.save': [{ number: string }, { ok: true }];
+  'cash.day': [{ date: string }, CashDay];
+  'cash.save': [{ date: string; userId: string; opening: number; counted: number | null; note?: string }, { ok: true }];
   'pos.products': [undefined, PosProduct[]];
   'pos.labOrders': [{ patientId: string }, PosServiceOrder[]];
   'pos.prescriptions': [{ date: string }, PrescriptionItem[]];
@@ -738,6 +834,7 @@ export interface PharmacyOps {
   'stock.list': [undefined, StockBatch[]];
   'stock.count': [StockCountInput, { changed: number }];
   'reports.sales': [{ from: string; to: string }, SalesReport];
+  'reports.controlled': [{ from: string; to: string }, ControlledRegister];
   'reports.tax': [{ from: string; to: string }, TaxReport];
   'suppliers.list': [undefined, Supplier[]];
   'suppliers.save': [{ id?: string; input: SupplierInput }, { id: string }];

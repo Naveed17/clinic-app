@@ -27,7 +27,7 @@ function closeDay(d: ReportDay): ReportDay {
   };
 }
 
-function boundsOf(range: { from: string; to: string }): { start: Date; end: Date } {
+export function boundsOf(range: { from: string; to: string }): { start: Date; end: Date } {
   if (!isYmd(range?.from) || !isYmd(range?.to) || range.from > range.to) throw new Error('Choose the dates.');
   const start = localDayBoundsFromDateStr(range.from).dayStart;
   const end = localDayBoundsFromDateStr(range.to).dayEnd;

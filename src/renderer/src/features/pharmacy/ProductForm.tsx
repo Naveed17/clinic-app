@@ -12,7 +12,7 @@ import { SubmitButton } from '@/components/DialogUI';
 import { softCardSx } from '@/components/TableUI';
 import { findCatalogDuplicate, formatMedicineDisplayName } from '@shared/medicineCatalog';
 import { medicineTypeUsesMg } from '@shared/medicineTypes';
-import { categoryKey, formatStock, packPrice, unitPriceOf, type OpeningStockInput, type PharmacyCategory, type PharmacyProduct } from '@shared/pharmacy';
+import { categoryKey, cleanBarcode, formatStock, packPrice, unitPriceOf, type OpeningStockInput, type PharmacyCategory, type PharmacyProduct } from '@shared/pharmacy';
 import {
   PACK_UNITS, UNITS, expiryError, expiryValue, money, num, pharmacyCall, priceText, unitOptions, useCategories, usePharmacyQuery,
 } from './pharmacyApi';
@@ -22,6 +22,7 @@ import { NumberField } from './PharmacyFields';
 import { MedicineCell, RowAction } from './PharmacyTable';
 import { newRow, packsOf, rowIssues, rowsOf, withoutRow } from './packRows';
 import { amountText, isCount, numberText, onSubmit, requiredText, setFields, useZodForm } from './zodForm';
+import { useScanner } from './useScanner';
 
 const columns = (md: string) => ({ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md } });
 const boxSx = { p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'action.hover' } as const;
@@ -32,6 +33,7 @@ const fields = z.object({
   company: z.string(),
   category: requiredText('Choose the category.'),
   rack: z.string(),
+  barcode: z.string(),
   minStock: numberText((n) => Number.isInteger(n) && n >= 0, 'Enter a whole number.'),
   /** Empty: the first unit of the category. */
   base: z.string(),
@@ -40,6 +42,7 @@ const fields = z.object({
   /** Of one `base`. The packs follow from it. */
   price: amountText(),
   isActive: z.boolean(),
+  controlled: z.boolean(),
   withStock: z.boolean(),
   opening: z.object({ batchNumber: z.string(), expiry: z.string(), quantity: z.string(), cost: z.string(), unit: z.string() }),
 });
@@ -63,6 +66,9 @@ const schemaOf = (products: PharmacyProduct[], categories: PharmacyCategory[], p
     const base = baseOf(f, categories);
     const same = f.name && findCatalogDuplicate(products, f.name, mgOf(f, typeOf(base, product)), product?.id);
     if (same) issue(['name'], `${formatMedicineDisplayName(same.name, same.mg)} already exists.`);
+    const code = cleanBarcode(f.barcode);
+    const coded = code && products.find((p) => p.id !== product?.id && p.barcode === code);
+    if (coded) issue(['barcode'], `Belongs to ${formatMedicineDisplayName(coded.name, coded.mg)}.`);
     for (const { index, field, message } of rowIssues(f.rows, base)) issue(['rows', index, field], message);
     if (f.category && !base) issue(['category'], 'This category has no units. Add them first.');
     if (!f.withStock) return;
@@ -109,11 +115,13 @@ function PackPriceField({ control, index, unit, follows }: {
 export function ProductForm({
   product,
   initialName = '',
+  initialBarcode = '',
   onClose,
   onSaved,
 }: {
   product?: PharmacyProduct;
   initialName?: string;
+  initialBarcode?: string;
   onClose: () => void;
   onSaved?: (id: string) => void;
 }): React.JSX.Element {
@@ -127,11 +135,13 @@ export function ProductForm({
     company: product?.company ?? '',
     category: product?.category ?? '',
     rack: product?.rack ?? '',
+    barcode: product?.barcode ?? initialBarcode,
     minStock: String(product?.minStock ?? 10),
     base: product?.baseUnit ?? '',
     rows: rowsOf(product?.packs ?? []),
     price: priceText(product?.salePrice ?? 0, 1),
     isActive: product?.isActive ?? true,
+    controlled: product?.controlled ?? false,
     withStock: false,
     opening: newOpening,
   });
@@ -139,6 +149,8 @@ export function ProductForm({
   const f = form.watch();
   const { withStock, opening: o } = f;
   const set = (patch: Partial<Values>): void => setFields(form, patch);
+
+  useScanner((barcode) => set({ barcode }));
 
   const categoryUnits = unitsOfCategory(categories, f.category);
   const base = baseOf(f, categories);
@@ -196,6 +208,7 @@ export function ProductForm({
           company: f.company,
           category: f.category,
           rack: f.rack,
+          barcode: f.barcode,
           minStock: num(f.minStock),
           perStrip: 1,
           stripsPerBox: 1,
@@ -204,6 +217,7 @@ export function ProductForm({
           packs: packs.map(({ price, ...p }) => (price && price !== packPrice(perBase, p.size) ? { ...p, price } : p)),
           salePrice: samePrice ? product.salePrice : num(f.price),
           isActive: f.isActive,
+          controlled: f.controlled,
         },
         opening,
       });
@@ -216,7 +230,7 @@ export function ProductForm({
       if (another) {
         // The next one is often of the same kind.
         form.reset({
-          ...f, name: '', mg: '', genericName: '', price: '', isActive: true, withStock: false, opening: newOpening,
+          ...f, name: '', mg: '', genericName: '', barcode: '', price: '', isActive: true, controlled: false, withStock: false, opening: newOpening,
         });
         // Its fields are bound again with the next render.
         setTimeout(() => form.setFocus('name'));
@@ -296,10 +310,20 @@ export function ProductForm({
                 <FormNumber control={control} name="price" money label="Sale price" />
                 <FormNumber control={control} name="minStock" label="Low stock limit" />
                 <FormText control={control} name="rack" label="Rack" />
+                <FormText
+                  control={control} name="barcode" label="Barcode"
+                  // A slow scanner ends with Enter too: that must not save the form.
+                  onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
+                />
                 <FormControlLabel
                   sx={{ alignSelf: 'start', minHeight: 50 }}
                   control={<Switch checked={f.isActive} onChange={(e) => set({ isActive: e.target.checked })} />}
                   label="Active (can be sold)"
+                />
+                <FormControlLabel
+                  sx={{ alignSelf: 'start', minHeight: 50, gridColumn: '1 / -1' }}
+                  control={<Switch checked={f.controlled} onChange={(e) => set({ controlled: e.target.checked })} />}
+                  label="Controlled medicine (kept in the register)"
                 />
               </Box>
 

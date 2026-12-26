@@ -24,6 +24,7 @@ import { todayPK } from '../utils/date';
 import { listPharmacyQueue, type PharmacyQueueItem } from '../tokens/token.service';
 import { actorFields, cleanText, ensureBatch, priceOf, requireAmount, requireInt, stockByBatch, writeTx, type Tx } from './stock';
 import { readTaxRate } from './tax.service';
+import { controlledIds, controlledIn } from './clinic-rows';
 
 /** How far back unpaid lab orders are offered. Older ones were settled before the module came. */
 const LAB_ORDER_DAYS = 30;
@@ -37,6 +38,7 @@ export async function listPosProducts(): Promise<PosProduct[]> {
     stockByBatch(db),
   ]);
   const detailById = new Map(details.map((d) => [d.id, d]));
+  const controlled = controlledIn(details);
   return medicines
     .filter((m) => detailById.get(m.id)?.isActive !== false)
     .map((m) => {
@@ -54,6 +56,8 @@ export async function listPosProducts(): Promise<PosProduct[]> {
         company: d?.company ?? null,
         category: d?.category ?? null,
         rack: m.rackNumber,
+        barcode: m.barcode,
+        controlled: controlled.has(m.id),
         salePrice: priceOf(m.batches),
         baseUnit: productBaseUnit(m.unit, d?.packUnits),
         packs: parsePacks(d?.packUnits),
@@ -170,6 +174,8 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
     if (new Set(labIds).size !== labIds.length) throw new Error('A lab test is on the bill twice.');
     const billed = await billedLabOrders(tx, labIds);
 
+    const controlled = await controlledIds(tx);
+    const doctor = cleanText(input.doctor);
     const lines = [];
     for (const l of input.lines) {
       const quantity = requireInt(l.quantity, 'Quantity', 1);
@@ -195,6 +201,7 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
         throw new Error('One of the medicines is no longer sold.');
       }
       const label = formatMedicineDisplayName(medicine.name, medicine.mg);
+      if (controlled.has(medicine.id) && !doctor) throw new Error(`${label} is a controlled medicine. Enter the doctor who prescribed it.`);
       const unitSize = requireInt(l.unitSize, `${label}: unit`, 1);
       const baseUnit = productBaseUnit(medicine.unit, details?.packUnits);
       const packs = parsePacks(details?.packUnits);
@@ -333,6 +340,8 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
             id: saleLineId,
             lineType: 'MEDICINE',
             medicineId: l.medicine.id,
+            // For the register of controlled medicines.
+            reason: controlled.has(l.medicine.id) ? doctor : null,
             batchId: piece.batchId,
             unit: whole ? l.unit : l.baseUnit,
             unitSize: whole ? l.unitSize : 1,

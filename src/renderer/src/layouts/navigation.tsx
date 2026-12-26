@@ -20,6 +20,7 @@ import AddShoppingCartOutlinedIcon from '@mui/icons-material/AddShoppingCartOutl
 import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
+import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import type { ReactNode } from 'react';
 import type { UserRole } from '@/features/auth/AuthContext';
 import type { AppRoute } from '@/app/access';
@@ -50,7 +51,9 @@ const ALL_NAV_ITEMS: NavigationItem[] = [
   { label: 'Stock In',        path: '/pharmacy/stock-in',  icon: <AddShoppingCartOutlinedIcon /> },
   { label: 'Stock',           path: '/pharmacy/stock',     icon: <Inventory2OutlinedIcon /> },
   { label: 'Suppliers',       path: '/pharmacy/suppliers', icon: <LocalShippingOutlinedIcon /> },
-  { label: 'Reports',         path: '/pharmacy/reports',   icon: <AssessmentOutlinedIcon /> },
+  { label: 'Pharmacy Reports', pharmacistLabel: 'Reports', path: '/pharmacy/reports',   icon: <AssessmentOutlinedIcon /> },
+  { label: 'Daily Cash',      path: '/pharmacy/cash',      icon: <PaymentsOutlinedIcon /> },
+  { label: 'Controlled Register', path: '/pharmacy/controlled', icon: <FactCheckOutlinedIcon /> },
   { label: 'OPD Reports',  path: '/opd-reports',  icon: <AssessmentOutlinedIcon /> },
   { label: 'Medicines',    path: '/medicines',    icon: <MedicationOutlinedIcon /> },
   { label: 'Lab',          path: '/lab',          icon: <BiotechOutlinedIcon /> },

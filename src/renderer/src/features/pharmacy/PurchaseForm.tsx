@@ -27,6 +27,7 @@ import { ProductForm } from './ProductForm';
 import { StockChip } from './ProductsPage';
 import { SupplierDialog } from './SupplierDialog';
 import { amountText, setFields, useZodForm } from './zodForm';
+import { useScanner } from './useScanner';
 
 const lineFields = z.object({
   key: z.string(),
@@ -154,7 +155,7 @@ export function PurchaseForm({ onDone }: { onDone: () => void }): React.JSX.Elem
   }
   const [category, setCategory] = useState('');
   const categories = useCategoryNames();
-  const [addingProduct, setAddingProduct] = useState<{ key: string; name: string } | null>(null);
+  const [addingProduct, setAddingProduct] = useState<{ key: string; barcode: string } | null>(null);
   const [addingSupplier, setAddingSupplier] = useState(false);
 
   const byId = new Map(products.map((p) => [p.id, p]));
@@ -191,17 +192,36 @@ export function PurchaseForm({ onDone }: { onDone: () => void }): React.JSX.Elem
   const { data: last } = usePharmacyQuery('purchases.last', { medicineId: line.medicineId }, Boolean(line.medicineId));
   const others = filled.length > 1 || (filled.length === 1 && filled[0] !== line);
 
-  async function addAnother(): Promise<void> {
+  /** The line for the next medicine, or null while the open one still has mistakes. */
+  async function nextLine(): Promise<string | null> {
+    if (isEmpty(line)) return line.key;
     // Only this line has to be right for now.
-    if (!(await form.trigger(`lines.${at}`))) return;
-    if (isEmpty(line)) {
-      form.setError(`lines.${at}.medicineId`, { message: 'Choose the medicine.' });
-      return;
-    }
+    if (!(await form.trigger(`lines.${at}`))) return null;
     const next = newLine();
     form.setValue('lines', [...filled, next]);
     openLine(next.key);
+    return next.key;
   }
+  async function addAnother(): Promise<void> {
+    if ((await nextLine()) === line.key) form.setError(`lines.${at}.medicineId`, { message: 'Choose the medicine.' });
+  }
+  const [unknown, setUnknown] = useState('');
+  async function scanned(code: string): Promise<void> {
+    if (document.querySelector('.MuiDialog-root')) return;
+    const found = products.find((p) => p.isActive && p.barcode === code);
+    setUnknown(found ? '' : code);
+    if (!found) return;
+    const here = lines.find((l) => l.medicineId === found.id);
+    if (here) {
+      openLine(here.key);
+      return;
+    }
+    const key = line.medicineId ? await nextLine() : line.key;
+    if (!key) return;
+    setCategory('');
+    choose(key, found);
+  }
+  useScanner(addingProduct ? null : (code) => void scanned(code));
   function save(): void {
     void form.handleSubmit(
       () => mutation.mutate(),
@@ -261,6 +281,26 @@ export function PurchaseForm({ onDone }: { onDone: () => void }): React.JSX.Elem
         </SubmitButton>
       </Stack>
       {mutation.error && <Alert severity="error">{mutation.error.message}</Alert>}
+      {unknown && (
+        <Alert
+          severity="warning"
+          action={
+            <Button
+              color="inherit"
+              onClick={async () => {
+                const key = line.medicineId ? await nextLine() : line.key;
+                if (!key) return;
+                setAddingProduct({ key, barcode: unknown });
+                setUnknown('');
+              }}
+            >
+              New product
+            </Button>
+          }
+        >
+          No medicine has the barcode {unknown}.
+        </Alert>
+      )}
 
       <Box ref={scroller} sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1fr) 340px' }, alignItems: 'start' }}>
@@ -286,7 +326,7 @@ export function PurchaseForm({ onDone }: { onDone: () => void }): React.JSX.Elem
 
             <Card
               icon={<MedicationOutlinedIcon />} title="Medicine"
-              action={<Button size="small" startIcon={<AddOutlinedIcon />} onClick={() => setAddingProduct({ key: line.key, name: '' })}>New product</Button>}
+              action={<Button size="small" startIcon={<AddOutlinedIcon />} onClick={() => setAddingProduct({ key: line.key, barcode: '' })}>New product</Button>}
             >
               <Box sx={{ ...row, gridTemplateColumns: { xs: '1fr', md: '1fr 3fr' } }}>
                 <TextField
@@ -307,7 +347,7 @@ export function PurchaseForm({ onDone }: { onDone: () => void }): React.JSX.Elem
                   filterOptions={(options, { inputValue }) => {
                     const q = inputValue.trim().toLowerCase();
                     return options
-                      .filter((p) => `${formatMedicineDisplayName(p.name, p.mg)} ${p.genericName ?? ''}`.toLowerCase().includes(q))
+                      .filter((p) => `${formatMedicineDisplayName(p.name, p.mg)} ${p.genericName ?? ''} ${p.barcode ?? ''}`.toLowerCase().includes(q))
                       .slice(0, 50);
                   }}
                   onChange={(_, p) => choose(line.key, p)}
@@ -472,7 +512,7 @@ export function PurchaseForm({ onDone }: { onDone: () => void }): React.JSX.Elem
         <Dialog open fullScreen onClose={() => setAddingProduct(null)}>
           <Box sx={{ p: 3, height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
             <ProductForm
-              initialName={addingProduct.name}
+              initialBarcode={addingProduct.barcode}
               onClose={() => setAddingProduct(null)}
               onSaved={(productId) => {
                 const list = qc.getQueryData<PharmacyProduct[]>(['pharmacy', 'products.list', null]);

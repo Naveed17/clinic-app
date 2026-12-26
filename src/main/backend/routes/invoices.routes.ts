@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { Server as SocketIOServer } from 'socket.io';
 import { createInvoice, invoicePatients, listInvoices, listInvoicesByPatient, getInvoice, addPayment, refundPayment, voidInvoice, deleteInvoice, getPayments, updateInvoice } from '../../invoices/invoice.service';
 import type { InvoiceInput, InvoiceUpdateInput } from '../../invoices/invoice.service';
+import { httpActor } from '../../auth/ipc-guard';
 import { asyncHandler } from '../utils/async-handler';
 import { requireRole } from '../middleware/auth';
 import { emitNotification, emitDataChange } from '../realtime';
@@ -83,7 +84,7 @@ export function createInvoicesRouter(io: SocketIOServer): Router {
     requireRole(['admin', 'receptionist', 'pharmacist']),
     asyncHandler(async (req, res) => {
       const { amount, method, reference } = req.body as { amount: number; method: string; reference?: string };
-      const invoice = await addPayment(req.params['id'] as string, amount, method, reference);
+      const invoice = await addPayment(req.params['id'] as string, amount, method, reference, await httpActor(req));
       emitNotification(io, { kind: 'success', title: 'Payment recorded', message: `Payment of ${amount} recorded.`, payload: { entity: 'invoice', id: invoice.id } });
       emitDataChange(io, 'invoice', 'updated');
       res.json(invoice);

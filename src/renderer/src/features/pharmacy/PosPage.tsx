@@ -17,6 +17,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { ConfirmDialog, SubmitButton, dialogPaperProps } from '@/components/DialogUI';
 import { PatientAutocomplete } from '@/components/PatientAutocomplete';
 import { chipSx, softCardSx } from '@/components/TableUI';
+import PauseOutlinedIcon from '@mui/icons-material/PauseOutlined';
 import { useAuth } from '@/features/auth/AuthContext';
 import { invoicesService } from '@/services/invoices.service';
 import { printInvoiceReceipt } from '@/utils/printInvoiceReceipt';
@@ -25,14 +26,16 @@ import {
 } from '@shared/pharmacy';
 import { money, num, pharmacyCall, usePharmacyQuery } from './pharmacyApi';
 import { FormNumber, FormText } from './FormFields';
+import { HeldBills } from './HeldBills';
 import { NumberField } from './PharmacyFields';
 import { RowAction } from './PharmacyTable';
 import { PosCart, ProductSearch } from './PosCart';
 import { SavedDialog, ShortageDialog, type SavedBill } from './PosDialogs';
-import {
+import { useHeldBills, hasControlled,
   billOf, draftFromPrescription, medicineLine, newDraft, serviceLine, useDraft, type CartLine, type Draft,
 } from './posDraft';
 import { PrescriptionTable } from './PrescriptionTable';
+import { useScanner } from './useScanner';
 
 const METHOD_ICON: Record<(typeof PAYMENT_METHODS)[number]['value'], React.ReactNode> = {
   CASH: <PaymentsOutlinedIcon />,
@@ -90,7 +93,9 @@ export function PosPage(): React.JSX.Element {
   const [short, setShort] = useState<SaleShortage[] | null>(null);
   const [saved, setSaved] = useState<SavedBill | null>(null);
   const [choosing, setChoosing] = useState(false);
-  /** A prescription waiting for the answer to "replace the open bill?". */
+  const [held, setHeld] = useHeldBills(user?.id ?? '');
+  const [heldAt, setHeldAt] = useState<HTMLElement | null>(null);
+  /** A prescription waiting for the answer to "hold the open bill?". */
   const [replacing, setReplacing] = useState<PrescriptionItem | null>(null);
 
   const patch = (change: Partial<Draft>): void => setDraft(change);
@@ -101,9 +106,18 @@ export function PosPage(): React.JSX.Element {
     form.reset(next);
     mutation.reset();
   }
+  const started = Boolean(draft.patient) || draft.lines.length > 0;
+  /** Puts the open bill aside, if there is one, and shows the next. */
+  function holdAndOpen(next: Draft): void {
+    const others = held.filter((h) => h.draft.id !== next.id);
+    setHeld(started ? [...others, { at: new Date().toISOString(), draft: form.getValues() }] : others);
+    start(next);
+  }
   function openPrescription(rx: PrescriptionItem): void {
     setChoosing(false);
-    if (draft.lines.length > 0 && draft.prescriptionId !== rx.prescriptionId) setReplacing(rx);
+    const onHold = held.find((h) => h.draft.prescriptionId === rx.prescriptionId);
+    if (onHold) holdAndOpen(onHold.draft);
+    else if (draft.lines.length > 0 && draft.prescriptionId !== rx.prescriptionId) setReplacing(rx);
     else start(draftFromPrescription(rx, products));
   }
 
@@ -125,6 +139,16 @@ export function PosPage(): React.JSX.Element {
     });
   }
 
+  const [unknown, setUnknown] = useState('');
+  useScanner((code) => {
+    // The bill before this one is saved: a scan starts the next.
+    if (saved) setSaved(null);
+    else if (busy || document.querySelector('.MuiDialog-root')) return;
+    const product = products.find((p) => p.barcode === code);
+    setUnknown(product ? '' : code);
+    if (product) addProduct(product);
+  });
+
   // ── Money ──
   const { priced, subtotal, discount, tax, total, first, second, cash } = billOf(draft, byId, taxRate);
   const received = num(draft.received);
@@ -141,6 +165,7 @@ export function PosPage(): React.JSX.Element {
         discount,
         taxRate,
         notes: draft.notes,
+        doctor: draft.doctor,
         allowShort,
         lines: draft.lines.map((l, i) =>
           l.type === 'SERVICE'
@@ -172,7 +197,7 @@ export function PosPage(): React.JSX.Element {
   });
 
   const confirm = (): void => void form.handleSubmit(() => mutation.mutate(false))();
-  const busy = mutation.isPending || choosing || Boolean(short ?? saved ?? replacing);
+  const busy = mutation.isPending || choosing || Boolean(short ?? saved ?? replacing ?? heldAt);
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'F9' && !(e.ctrlKey && e.key === 'Enter')) return;
@@ -194,8 +219,14 @@ export function PosPage(): React.JSX.Element {
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>Search medicines, or bill what the doctor prescribed.</Typography>
         </Box>
         <Stack direction="row" spacing={1}>
-          {(draft.patient || draft.lines.length > 0) && (
-            <Button color="inherit" startIcon={<RestartAltOutlinedIcon />} onClick={() => start(newDraft())}>Clear</Button>
+          {started && (
+            <>
+              <Button color="inherit" startIcon={<RestartAltOutlinedIcon />} disabled={busy} onClick={() => start(newDraft())}>Clear</Button>
+              <Button variant="outlined" startIcon={<PauseOutlinedIcon />} disabled={busy} onClick={() => holdAndOpen(newDraft())}>Hold bill</Button>
+            </>
+          )}
+          {held.length > 0 && (
+            <Button variant="outlined" color="warning" disabled={mutation.isPending} onClick={(e) => setHeldAt(e.currentTarget)}>On hold ({held.length})</Button>
           )}
           <Button variant="contained" startIcon={<AssignmentOutlinedIcon />} onClick={() => setChoosing(true)}>Doctor&apos;s prescriptions</Button>
         </Stack>
@@ -206,6 +237,7 @@ export function PosPage(): React.JSX.Element {
         </Alert>
       )}
       {loadError && <Alert severity="error">{loadError.message}</Alert>}
+      {unknown && <Alert severity="warning" onClose={() => setUnknown('')}>No medicine for sale has the barcode {unknown}.</Alert>}
 
       <Box
         sx={{
@@ -216,7 +248,7 @@ export function PosPage(): React.JSX.Element {
         <Paper elevation={0} sx={{ ...softCardSx, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <Stack direction="row" spacing={1.5} alignItems="center" sx={{ ...bandSx, borderBottom: '1px solid', borderBottomColor: 'divider' }}>
             <Box sx={{ flex: 1, minWidth: 0 }}>
-              <ProductSearch products={products} onPick={addProduct} label="Search medicine, company or category" />
+              <ProductSearch scan products={products} onPick={addProduct} label="Scan, or search medicine, company or category" />
             </Box>
             {SHOW_SERVICE_BUTTON && (
               <Button
@@ -282,6 +314,9 @@ export function PosPage(): React.JSX.Element {
               />
               {draft.prescriptionId && (
                 <Chip color="info" size="small" label="From the doctor's prescription" sx={{ ...chipSx, alignSelf: 'flex-start' }} />
+              )}
+              {hasControlled(draft.lines, byId) && (
+                <FormText control={control} name="doctor" size="small" label="Prescribed by (doctor)" required fullWidth />
               )}
             </Stack>
 
@@ -371,6 +406,17 @@ export function PosPage(): React.JSX.Element {
         </Paper>
       </Box>
 
+      <HeldBills
+        anchor={heldAt} held={held}
+        totalOf={(d) => billOf(d, byId, taxRate).total}
+        onClose={() => setHeldAt(null)}
+        onOpen={(h) => { setHeldAt(null); holdAndOpen(h.draft); }}
+        onRemove={(h) => {
+          const left = held.filter((x) => x !== h);
+          setHeld(left);
+          if (left.length === 0) setHeldAt(null);
+        }}
+      />
       {short && <ShortageDialog short={short} loading={mutation.isPending} onConfirm={() => mutation.mutate(true)} onClose={() => setShort(null)} />}
       {saved && <SavedDialog
         bill={saved} printing={printing.isPending} error={printing.error?.message}
@@ -382,12 +428,12 @@ export function PosPage(): React.JSX.Element {
       </Dialog>
       <ConfirmDialog
         open={Boolean(replacing)}
-        title="Replace the open bill?"
-        message={`The bill on the screen is not saved yet. Open the prescription of ${replacing?.patientName ?? ''} instead?`}
-        confirmLabel="Replace it"
+        title="Hold the open bill?"
+        message={`The bill on the screen is not finished. Put it on hold and open the prescription of ${replacing?.patientName ?? ''}?`}
+        confirmLabel="Hold it"
         cancelLabel="Keep the open bill"
         onConfirm={() => {
-          if (replacing) start(draftFromPrescription(replacing, products));
+          if (replacing) holdAndOpen(draftFromPrescription(replacing, products));
           setReplacing(null);
         }}
         onClose={() => setReplacing(null)}

@@ -1,11 +1,11 @@
 import { DEFAULT_MEDICINE_TYPE, MEDICINE_TYPES, medicineTypeUsesMg } from '@shared/medicineTypes';
-import { isExpired, expiryDateOf, parseExpiryMonth, roundUnitPrice, type ImportRow } from '@shared/pharmacy';
+import { cleanBarcode, isExpired, expiryDateOf, parseExpiryMonth, roundUnitPrice, type ImportRow } from '@shared/pharmacy';
 import type { SheetRow } from './readSheet';
 
 export type ImportField =
   | 'name' | 'mg' | 'type' | 'genericName' | 'company' | 'category' | 'rack'
   | 'perStrip' | 'stripsPerBox' | 'salePrice' | 'costPrice' | 'minStock'
-  | 'quantity' | 'batchNumber' | 'expiry';
+  | 'quantity' | 'batchNumber' | 'expiry' | 'barcode';
 
 /** Label in the template, and other headings that mean the same. */
 export const IMPORT_FIELDS: Array<{ key: ImportField; label: string; also: string[] }> = [
@@ -24,6 +24,7 @@ export const IMPORT_FIELDS: Array<{ key: ImportField; label: string; also: strin
   { key: 'quantity', label: 'Stock Quantity', also: ['quantity', 'qty', 'stock', 'openingstock', 'currentstock', 'balance'] },
   { key: 'batchNumber', label: 'Batch Number', also: ['batch', 'batchno', 'lot', 'lotno'] },
   { key: 'expiry', label: 'Expiry', also: ['expirydate', 'exp', 'expdate', 'expiredate'] },
+  { key: 'barcode', label: 'Barcode', also: ['barcodeno', 'barcodenumber', 'ean', 'ean13', 'upc', 'gtin'] },
 ];
 
 export type ColumnMap = Partial<Record<ImportField, number>>;
@@ -64,6 +65,13 @@ function readExpiry(text: string): string | null {
     return new Date(Date.UTC(1899, 11, 30) + Math.floor(serial) * 86_400_000).toISOString().slice(0, 7);
   }
   return parseExpiryMonth(text);
+}
+
+/** Excel shortens a long number to "8.964E+12": digits it left out cannot be found again. */
+function readBarcode(text: string): string | null {
+  const short = /^\d(?:\.(\d+))?e\+?\d+$/i.exec(text);
+  if (!short) return cleanBarcode(text);
+  return (short[1] ?? '').length < 9 ? null : String(Number(text));
 }
 
 export interface ReadRow {
@@ -110,6 +118,9 @@ export function readRows(
     const costPrice = number('costPrice', 'Cost price', false);
     const quantity = number('quantity', 'Stock quantity', true);
 
+    const barcode = readBarcode(cell('barcode'));
+    if (barcode === null) problems.push(`Barcode "${cell('barcode')}" is cut short (make the column Text in Excel)`);
+
     // Without the pack size a strip price would be taken for the price of one tablet.
     const packed = ['Tab', 'Capsule'].includes(type ?? DEFAULT_MEDICINE_TYPE);
     const needs = (unit: FileUnit, used: unknown): boolean =>
@@ -128,6 +139,7 @@ export function readRows(
       ...(cell('company') ? { company: cell('company') } : {}),
       ...(cell('category') ? { category: cell('category') } : {}),
       ...(cell('rack') ? { rack: cell('rack') } : {}),
+      ...(barcode ? { barcode } : {}),
       ...(minStock !== undefined ? { minStock } : {}),
       ...(perStrip !== undefined ? { perStrip } : {}),
       ...(stripsPerBox !== undefined ? { stripsPerBox } : {}),
@@ -163,8 +175,8 @@ export function readRows(
 export function templateCsv(): string {
   const rows = [
     IMPORT_FIELDS.map((f) => f.label),
-    ['Panadol', '500', 'Tab', 'Paracetamol', 'GSK', 'Painkiller', 'A1', '10', '20', '3', '2.5', '100', '400', 'PN123', '05/2028'],
-    ['Brufen Syrup', '', 'Syrup', 'Ibuprofen', 'Abbott', 'Painkiller', 'B2', '1', '1', '120', '95', '10', '24', 'BR77', '11/2027'],
+    ['Panadol', '500', 'Tab', 'Paracetamol', 'GSK', 'Painkiller', 'A1', '10', '20', '3', '2.5', '100', '400', 'PN123', '05/2028', '8964000112233'],
+    ['Brufen Syrup', '', 'Syrup', 'Ibuprofen', 'Abbott', 'Painkiller', 'B2', '1', '1', '120', '95', '10', '24', 'BR77', '11/2027', ''],
   ];
   return `\uFEFF${rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(',')).join('\r\n')}`;
 }
