@@ -313,7 +313,8 @@ async function renumberOnConflict(db: Db, table: SyncTableName, row: Record<stri
  */
 async function hasPharmacyHistory(db: Db, table: SyncTableName, id: string): Promise<boolean> {
   if (table === 'Invoice') {
-    return (await db.pharmacySale.findUnique({ where: { id }, select: { id: true } })) !== null;
+    const sale = await db.pharmacySale.findUnique({ where: { id }, select: { createdAt: true } });
+    return sale !== null && sale.createdAt.getTime() > 0; // 0: emptied by a reset of the sales
   }
   if (table === 'InvoiceItem' || table === 'Payment') {
     const [row] = await db.$queryRawUnsafe<Array<{ invoiceId: string }>>(`SELECT invoiceId FROM "${table}" WHERE id = ?`, id);
@@ -322,6 +323,15 @@ async function hasPharmacyHistory(db: Db, table: SyncTableName, id: string): Pro
   if (table !== 'Medicine' && table !== 'MedicineBatch') return false;
   const where = table === 'Medicine' ? { medicineId: id } : { batchId: id };
   return (await db.pharmacyStockMovement.findFirst({ where, select: { id: true } })) !== null;
+}
+
+/** A bill that a reset of the pharmacy sales took away, sent once more by a PC that did not know yet. */
+async function wasReset(db: Db, table: SyncTableName, row: Record<string, unknown>): Promise<boolean> {
+  if (table !== 'Invoice' && table !== 'InvoiceItem' && table !== 'Payment') return false;
+  const id = String(table === 'Invoice' ? row.id : row.invoiceId);
+  const sale = await db.pharmacySale.findUnique({ where: { id }, select: { createdAt: true, updatedAt: true } });
+  // A bill from a restored backup is newer than the reset.
+  return sale !== null && sale.createdAt.getTime() === 0 && Number(toEpochMs(row.updatedAt)) <= sale.updatedAt.getTime();
 }
 
 /**
@@ -405,6 +415,7 @@ export async function applyIncomingChanges(
         // Offline PCs number MR / tokens on their own, so the same number can arrive for a
         // different record. Give the incoming row the next free number (never drop or delete it)
         // and bump updatedAt so the new number syncs back to the PC it came from.
+        if (await wasReset(db, table, row)) continue;
         await renumberOnConflict(db, table, row);
         await keepPharmacyRecord(db, table, row);
         await freeBarcodeOnConflict(db, table, row);

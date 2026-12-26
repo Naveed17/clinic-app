@@ -134,7 +134,7 @@ export function registerBackupIpc(): void {
         }
       }
 
-      replaceClinicDatabase(dbSource);
+      await replaceClinicDatabase(dbSource);
       await resetPrismaConnection();
       await remapDocumentPaths();
       // Online DB: re-merge with the cloud on next sync (restore never blocks cloud).
@@ -200,7 +200,7 @@ export function registerBackupIpc(): void {
       }
 
       event.sender.send('backup:google-progress', { percent: 85, label: 'Restoring clinic database…' });
-      replaceClinicDatabase(dbSource);
+      await replaceClinicDatabase(dbSource);
       await resetPrismaConnection();
       await remapDocumentPaths();
       // Online DB: re-merge with the cloud on next sync (restore never blocks cloud).

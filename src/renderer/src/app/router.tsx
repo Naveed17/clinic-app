@@ -17,7 +17,9 @@ import { PosPage } from '@/features/pharmacy/PosPage';
 import { PrescriptionsPage } from '@/features/pharmacy/PrescriptionsPage';
 import { ReportsPage } from '@/features/pharmacy/ReportsPage';
 import { CashPage } from '@/features/pharmacy/CashPage';
+import { ActivityLogPage } from '@/features/activity/ActivityLogPage';
 import { ControlledPage } from '@/features/pharmacy/ControlledPage';
+import { TaxPage } from '@/features/pharmacy/TaxPage';
 import { CategoriesPage } from '@/features/pharmacy/CategoriesPage';
 import { ProductsPage } from '@/features/pharmacy/ProductsPage';
 import { StockInPage } from '@/features/pharmacy/StockInPage';
@@ -248,6 +250,14 @@ const router = createHashRouter([
                 ),
               },
               {
+                path: '/pharmacy/tax',
+                element: (
+                  <RouteAccessGate route="/pharmacy/tax">
+                    <TaxPage />
+                  </RouteAccessGate>
+                ),
+              },
+              {
                 path: '/pharmacy/cash',
                 element: (
                   <RouteAccessGate route="/pharmacy/cash">
@@ -292,6 +302,14 @@ const router = createHashRouter([
                 element: (
                   <RouteAccessGate route="/statistics">
                     <StatisticsPage />
+                  </RouteAccessGate>
+                ),
+              },
+              {
+                path: '/activity-log',
+                element: (
+                  <RouteAccessGate route="/activity-log">
+                    <ActivityLogPage />
                   </RouteAccessGate>
                 ),
               },

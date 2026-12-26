@@ -12,7 +12,8 @@ export interface ZipWorkerInput {
   zipPath: string;
   /** Database file to store as clinic.db in the ZIP (a snapshot, not the live file). */
   dbFile: string | null;
-  docsRoot: string;
+  /** Null for a backup of the database alone. */
+  docsRoot: string | null;
 }
 
 export type ZipWorkerResult = { ok: true } | { ok: false; error: string };
@@ -22,7 +23,7 @@ function run(input: ZipWorkerInput): void {
   if (input.dbFile && existsSync(input.dbFile)) {
     zip.addLocalFile(input.dbFile, '', 'clinic.db');
   }
-  if (existsSync(input.docsRoot) && readdirSync(input.docsRoot).length > 0) {
+  if (input.docsRoot && existsSync(input.docsRoot) && readdirSync(input.docsRoot).length > 0) {
     zip.addLocalFolder(input.docsRoot, 'documents');
   }
   mkdirSync(dirname(input.zipPath), { recursive: true });

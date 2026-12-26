@@ -1,10 +1,11 @@
 /// <reference types="electron-vite/node" />
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, renameSync } from 'node:fs';
 import { copyFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { allowSlowQueries, getPrisma, getClinicDbPath } from '../database/client';
+import { allowSlowQueries, disconnectPrisma, getPrisma, getClinicDbPath } from '../database/client';
+import { reviveRestoredSales } from '../database/sale-reset-note';
 import { forgetPharmacySyncState } from '../database/pharmacy-schema';
 import { getDocumentsRoot } from './docs-paths';
 import createZipWorker from './zip.worker?nodeWorker';
@@ -74,17 +75,49 @@ export async function writeBackupZip(zipPath: string): Promise<void> {
   }
 }
 
+/** The database alone, as a ZIP that the normal restore can read. Fails when there is no database. */
+export async function writeDatabaseZip(zipPath: string): Promise<void> {
+  const snapshot = join(tmpdir(), `careflow-snapshot-${randomUUID()}.db`);
+  try {
+    await snapshotDatabase(snapshot);
+    await runZipWorker({ zipPath, dbFile: snapshot, docsRoot: null });
+  } finally {
+    await rm(snapshot, { force: true }).catch(() => {});
+  }
+}
+
 /**
  * Put a restored database in place of the live one. Call after disconnectPrisma().
  * Removes the old -wal / -shm first: if they stayed, SQLite would replay the OLD database's
  * write-ahead log onto the restored file (old data coming back, or a corrupt database).
  */
-export function replaceClinicDatabase(sourceDb: string): void {
+export async function replaceClinicDatabase(sourceDb: string): Promise<void> {
   const target = getClinicDbPath();
-  for (const suffix of ['-wal', '-shm']) {
-    rmSync(`${target}${suffix}`, { force: true });
+  // Beside the live file, so that it can take its place in one step.
+  const staged = `${target}.restored-${randomUUID()}`;
+  try {
+    // A copy: the file the user chose is not changed.
+    copyFileSync(sourceDb, staged);
+    await reviveRestoredSales(staged);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        for (const suffix of ['-wal', '-shm']) {
+          rmSync(`${target}${suffix}`, { force: true });
+        }
+        // Not copied over it: that also works while another PC's request has the old file open, and
+        // the old data would then be written into the new file. A rename is refused by Windows.
+        renameSync(staged, target);
+        break;
+      } catch (err) {
+        // Windows frees a closed file a moment later, or another PC's request opened it again.
+        if (attempt >= 20 || !['EBUSY', 'EPERM'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err;
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await disconnectPrisma();
+      }
+    }
+  } finally {
+    for (const suffix of ['', '-wal', '-shm']) await rm(`${staged}${suffix}`, { force: true }).catch(() => {});
   }
-  copyFileSync(sourceDb, target);
   forgetPharmacySyncState();
 }
 

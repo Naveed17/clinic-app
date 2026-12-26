@@ -283,7 +283,7 @@ export async function restoreFromCloudVault(
     }
 
     // 3. Replace local SQLite DB
-    replaceClinicDatabase(zippedDb);
+    await replaceClinicDatabase(zippedDb);
     await resetPrismaConnection();
     await remapDocumentPaths();
     // Re-merge with the cloud on the next sync.

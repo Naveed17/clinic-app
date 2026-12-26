@@ -20,6 +20,17 @@ function toIpcSafe(value: unknown, depth = 0): unknown {
   return out;
 }
 
+type Watcher = (event: Electron.IpcMainInvokeEvent, channel: string, args: unknown[], run: () => unknown) => Promise<unknown>;
+let watcher: Watcher | undefined;
+
+/** The Activity Log looks at every call from here on. */
+export function watchEveryCall(watch: Watcher): void {
+  watcher = watch;
+}
+
 const originalHandle = ipcMain.handle.bind(ipcMain);
 ipcMain.handle = ((channel: string, listener: Parameters<typeof ipcMain.handle>[1]) =>
-  originalHandle(channel, async (event, ...args) => toIpcSafe(await listener(event, ...args)))) as typeof ipcMain.handle;
+  originalHandle(channel, async (event, ...args) => {
+    const run = (): unknown => listener(event, ...args);
+    return toIpcSafe(await (watcher ? watcher(event, channel, args, run) : run()));
+  })) as typeof ipcMain.handle;

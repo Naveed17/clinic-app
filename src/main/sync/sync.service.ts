@@ -397,7 +397,8 @@ async function syncWithCloud(
     const newSyncTime = Date.now();
     let pushedCount = 0;
 
-    if (totalPushRows > 0) {
+    // Also when something was only deleted: the cloud would never hear of it otherwise.
+    if (totalPushRows > 0 || deletions.length > 0) {
       const BATCH_SIZE = 100;
 
     // Detect rows already synced to cloud so progress accurately resumes from where it stopped

@@ -195,8 +195,18 @@ async function requestTo<T>(base: () => string, path: string, init?: RequestInit
   }
 }
 
+let toldToken: string | undefined;
+/** The Activity Log needs to know who is logged in, and most calls do not say it. */
+function tellWho(): void {
+  const { token } = getAuthContext();
+  if (token === toldToken) return;
+  toldToken = token;
+  ipcRenderer.send('activity:who', token);
+}
+
 // LAN client: HTTP to remote server. Local/server: IPC to main process.
 function ipc<T>(channel: string, ...args: unknown[]): Promise<T> {
+  tellWho();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeoutPromise = new Promise<T>((_, reject) => {
     timer = setTimeout(() => {
@@ -1001,6 +1011,10 @@ const api = {
           }),
         'pharmacy:call', operation, input, getAuthContext().token,
       ),
+  },
+  activity: {
+    list: (input: unknown) =>
+      call(() => request('/api/activity/list', { method: 'POST', body: JSON.stringify(input) }), 'activity:list', input, getAuthContext().token),
   },
   search: {
     global: (query: string, role?: string) =>

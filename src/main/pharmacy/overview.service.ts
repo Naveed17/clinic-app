@@ -8,6 +8,8 @@ import { listSuppliers } from './suppliers.service';
 
 const TREND_DAYS = 14;
 const LIST_LENGTH = 8;
+/** Bills emptied by a reset of the sales have the time 0. */
+const NOT_RESET = new Date('2000-01-01');
 
 /**
  * Bills made in the simple Billing after the pharmacy had started, which is only possible while
@@ -16,7 +18,7 @@ const LIST_LENGTH = 8;
 async function billsWhileOff(): Promise<number> {
   const db = getPrisma();
   const [firstSale, lastCount] = await Promise.all([
-    db.pharmacySale.findFirst({ orderBy: { createdAt: 'asc' }, select: { createdAt: true } }),
+    db.pharmacySale.findFirst({ where: { createdAt: { gt: NOT_RESET } }, orderBy: { createdAt: 'asc' }, select: { createdAt: true } }),
     db.pharmacyStockMovement.findFirst({ where: { kind: 'COUNT' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
   ]);
   if (!firstSale) return 0;
@@ -31,7 +33,7 @@ async function billsWhileOff(): Promise<number> {
 
 async function recentSales(): Promise<PharmacyOverview['recentSales']> {
   const db = getPrisma();
-  const sales = await db.pharmacySale.findMany({ orderBy: { createdAt: 'desc' }, take: LIST_LENGTH, select: { id: true } });
+  const sales = await db.pharmacySale.findMany({ where: { createdAt: { gt: NOT_RESET } }, orderBy: { createdAt: 'desc' }, take: LIST_LENGTH, select: { id: true } });
   const invoices = await db.invoice.findMany({
     where: { id: { in: sales.map((s) => s.id) }, isDeleted: false },
     orderBy: { createdAt: 'desc' },

@@ -129,6 +129,8 @@ interface TablePageShellProps {
   title: string;
   subtitle: string;
   action?: ReactNode;
+  /** Between the title and the table. */
+  summary?: ReactNode;
   toolbar?: ReactNode;
   children: ReactNode;
   error?: ReactNode;
@@ -137,7 +139,7 @@ interface TablePageShellProps {
   sx?: SxProps<Theme>;
 }
 
-export function TablePageShell({ title, subtitle, action, toolbar, children, error, pager, fetching, sx }: TablePageShellProps): React.JSX.Element {
+export function TablePageShell({ title, subtitle, action, summary, toolbar, children, error, pager, fetching, sx }: TablePageShellProps): React.JSX.Element {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, ...sx }}>
       <Box sx={{ display: 'flex', alignItems: { sm: 'flex-end' }, flexDirection: { xs: 'column', sm: 'row' }, gap: 2, justifyContent: 'space-between' }}>
@@ -151,6 +153,7 @@ export function TablePageShell({ title, subtitle, action, toolbar, children, err
         </Box>
         {action}
       </Box>
+      {summary}
 
       <Paper elevation={0} sx={{ ...softCardSx, overflow: 'hidden', bgcolor: 'background.paper', position: 'relative' }}>
         {fetching ? (

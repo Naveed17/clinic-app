@@ -62,6 +62,7 @@ import { useDatabaseMode } from '@/context/DatabaseModeProvider';
 import { useSync } from '@/context/SyncContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import { LicenceSettings } from '@/features/pharmacy/LicenceSettings';
+import { SaleReset } from '@/features/pharmacy/SaleReset';
 import { TaxSettings } from '@/features/pharmacy/TaxSettings';
 import { useLicense, useRefreshLicenseModules } from '@/features/auth/LicenseModulesContext';
 import { ConfirmDialog, FormDialogTitle, dialogActionsSx, dialogContentSx, dialogPaperProps } from '@/components/DialogUI';
@@ -1484,6 +1485,7 @@ export function SettingsPage(): React.JSX.Element {
               <Stack spacing={2.5}>
                 <TaxSettings />
                 <LicenceSettings />
+                <SaleReset />
               </Stack>
             )}
 

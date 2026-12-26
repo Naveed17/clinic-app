@@ -4,6 +4,7 @@ import { getPrisma } from '../database/client';
 import { PHARMACY_SYNC_LOG, PHARMACY_SYNC_META, PHARMACY_TABLES } from '../database/pharmacy-schema';
 import { getLicenseRuntimeMeta } from '../license/license.ipc';
 import { settleBill } from '../pharmacy/bills.service';
+import { applyIncomingReset } from '../pharmacy/sale-reset.service';
 import { refreshBatchCost, writeTx, type Tx } from '../pharmacy/stock';
 import { lanFetch } from './lan-auth';
 import { applyIncomingChanges } from './sync.engine';
@@ -240,6 +241,7 @@ async function saveChunk(chunk: PharmacyChunk, touched: Touched, peerHas?: (tx: 
         }
       }
     }
+    await applyIncomingReset(tx, chunk.rows ?? {});
     const result = { changed, before, after: await lastSeq(tx) };
     await peerHas?.(tx, result);
     return result;

@@ -20,6 +20,8 @@ import AddShoppingCartOutlinedIcon from '@mui/icons-material/AddShoppingCartOutl
 import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
+import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
+import PercentOutlinedIcon from '@mui/icons-material/PercentOutlined';
 import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import type { ReactNode } from 'react';
 import type { UserRole } from '@/features/auth/AuthContext';
@@ -52,6 +54,7 @@ const ALL_NAV_ITEMS: NavigationItem[] = [
   { label: 'Stock',           path: '/pharmacy/stock',     icon: <Inventory2OutlinedIcon /> },
   { label: 'Suppliers',       path: '/pharmacy/suppliers', icon: <LocalShippingOutlinedIcon /> },
   { label: 'Pharmacy Reports', pharmacistLabel: 'Reports', path: '/pharmacy/reports',   icon: <AssessmentOutlinedIcon /> },
+  { label: 'Sales Tax',       path: '/pharmacy/tax',       icon: <PercentOutlinedIcon /> },
   { label: 'Daily Cash',      path: '/pharmacy/cash',      icon: <PaymentsOutlinedIcon /> },
   { label: 'Controlled Register', path: '/pharmacy/controlled', icon: <FactCheckOutlinedIcon /> },
   { label: 'OPD Reports',  path: '/opd-reports',  icon: <AssessmentOutlinedIcon /> },
@@ -62,6 +65,7 @@ const ALL_NAV_ITEMS: NavigationItem[] = [
   { label: 'Doctors',      path: '/doctors',      icon: <LocalHospitalOutlinedIcon /> },
   { label: 'Schedule',     path: '/schedule',     icon: <EventAvailableOutlinedIcon /> },
   { label: 'Users',        path: '/users',        icon: <ManageAccountsOutlinedIcon /> },
+  { label: 'Activity Log', path: '/activity-log', icon: <HistoryOutlinedIcon /> },
   { label: 'Chat',         path: '/chat',         icon: <ChatOutlinedIcon /> },
 ];
 

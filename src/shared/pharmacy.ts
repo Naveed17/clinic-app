@@ -821,6 +821,10 @@ export interface PharmacyOps {
   /** Number of the drug sale licence, printed on the bills. */
   'licence.get': [undefined, string];
   'licence.save': [{ number: string }, { ok: true }];
+  /** What a reset of the pharmacy sales would take away. */
+  'sales.resetInfo': [undefined, SaleResetInfo];
+  /** Backup first, then every pharmacy bill goes. The numbers are the ones the admin saw. */
+  'sales.reset': [{ word: string; bills: number; total: number }, { bills: number; total: number; backup: string }];
   'cash.day': [{ date: string }, CashDay];
   'cash.save': [{ date: string; userId: string; opening: number; counted: number | null; note?: string }, { ok: true }];
   'pos.products': [undefined, PosProduct[]];
@@ -860,4 +864,20 @@ export function isLowStock(p: Pick<PharmacyProduct, 'isActive' | 'stock' | 'minS
 export const EXPIRY_WARNING_DAYS = 90;
 export function expiresSoon(date: Date, now = new Date()): boolean {
   return !isExpired(date, now) && date.getTime() - now.getTime() <= EXPIRY_WARNING_DAYS * 86_400_000;
+}
+
+// ── Reset of the sales ──
+
+/** The admin types this to confirm. */
+export const SALE_RESET_WORD = 'RESET';
+
+export interface SaleResetInfo {
+  bills: number;
+  /** Money of what goes, less what was given back. */
+  total: number;
+  /** Of these bills, the ones that stay with their lab tests only. */
+  labBills: number;
+  /** Of these bills, the ones made in the simple Billing. They go completely. */
+  oldBills: number;
+  last: { at: string; by: string; bills: number; backup: string } | null;
 }

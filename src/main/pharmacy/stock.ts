@@ -23,7 +23,7 @@ let lastWrite: Promise<unknown> = Promise.resolve();
  * left. Leaving the waiting to SQLite instead made bills time out when several came at once. Its
  * write lock is still taken before anything is read, against the other parts of the app.
  */
-export function writeTx<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
+export function writeTx<T>(work: (tx: Tx) => Promise<T>, timeout = 18_000): Promise<T> {
   const run = lastWrite.then(() =>
     getPrisma().$transaction(
       async (tx) => {
@@ -31,7 +31,7 @@ export function writeTx<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
         return work(tx);
       },
       // Longer than Prisma's 5 seconds: a big bill on a slow clinic PC.
-      { timeout: 18_000, maxWait: 8_000 },
+      { timeout, maxWait: 8_000 },
     ),
   );
   lastWrite = run.catch(() => undefined);

@@ -21,6 +21,7 @@ import {
 import { cashDay, saveCash } from './cash.service';
 import { controlledRegister } from './controlled.service';
 import { getLicence, saveLicence } from './licence.service';
+import { resetSales, saleResetInfo } from './sale-reset.service';
 import { readTaxRate, saveTaxRate } from './tax.service';
 
 type Operation<K extends PharmacyOp> = {
@@ -51,6 +52,8 @@ export const PHARMACY_OPERATIONS: { [K in PharmacyOp]: Operation<K> } = {
   'tax.save': { roles: settings, writes: true, run: saveTaxRate },
   'licence.get': { roles: settings, run: () => getLicence() },
   'licence.save': { roles: settings, writes: true, run: saveLicence },
+  'sales.resetInfo': { roles: settings, run: () => saleResetInfo() },
+  'sales.reset': { roles: settings, writes: true, run: resetSales },
   'cash.day': { roles: [...settings, ...counter], run: cashDay },
   'cash.save': { roles: [...settings, ...counter], writes: true, run: saveCash },
   'pos.products': { roles: counter, run: () => listPosProducts() },

@@ -6,7 +6,7 @@ import { readJson, writeRow } from './clinic-rows';
 import { cleanText, requireAmount, writeTx } from './stock';
 
 /** One count per person and day. */
-const CASH_ID = 'cash:';
+export const CASH_ID = 'cash:';
 const idOf = (date: string, userId: string): string => `${CASH_ID}${date}:${userId}`;
 
 interface SavedCount {
@@ -47,7 +47,8 @@ export async function cashDay(input: { date: string }, actor: ActorContext): Pro
       dayStart.getTime(),
       dayEnd.getTime(),
     ),
-    db.pharmacyProduct.findMany({ where: { id: { startsWith: idOf(date, '') } } }),
+    // Without values: cleared by a reset of the sales.
+    db.pharmacyProduct.findMany({ where: { id: { startsWith: idOf(date, '') }, packUnits: { not: null } } }),
   ]);
   const saleIds = [...new Set(payments.map((p) => p.invoiceId))];
   const sales = new Map<string, { createdById: string | null; createdByName: string | null }>();

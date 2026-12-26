@@ -298,6 +298,9 @@ declare global {
           schemaId: string;
         }>;
       };
+      activity: {
+        list: (input: import('../shared/activity').ActivityInput) => Promise<import('../shared/activity').ActivityPage>;
+      };
       pharmacy: {
         call: (operation: string, input?: unknown) => Promise<unknown>;
       };

@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Alert, Box, Button, Chip, Paper, Skeleton, Stack, TableBody, TableCell, TableHead, TableRow, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, Paper, Skeleton, Stack, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import AccessTimeOutlinedIcon from '@mui/icons-material/AccessTimeOutlined';
 import AddShoppingCartOutlinedIcon from '@mui/icons-material/AddShoppingCartOutlined';
@@ -15,15 +14,13 @@ import { useNavigate } from 'react-router-dom';
 import medicinesImg from '@/assets/dashboard/pharmacy-medicines.svg';
 import { LiveClock } from '@/components/LiveClock';
 import { MiniCalendar } from '@/components/MiniCalendar';
-import { chipSx, softCardSx, tableSx } from '@/components/TableUI';
+import { chipSx, tableSx } from '@/components/TableUI';
 import { useAuth } from '@/features/auth/AuthContext';
 import { formatStock, roundMoney, type PharmacyOverview } from '@shared/pharmacy';
-import { billCount, formatExpiry, money, thisMonth, usePharmacyQuery } from './pharmacyApi';
+import { billCount, formatExpiry, money, usePharmacyQuery } from './pharmacyApi';
 import { CardTable, EmptyRow, Figure, IconText, MedicineCell, NameCell } from './PharmacyTable';
-import { PeriodPicker } from './PeriodPicker';
 import { SalesBars } from './SalesBars';
 import { SalesDonut } from './SalesDonut';
-import { TaxReport } from './TaxReport';
 
 /** The same cards and columns as the admin dashboard. */
 const cardSx = { borderRadius: '24px', border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' } as const;
@@ -167,15 +164,11 @@ const { data, isLoading, error } = usePharmacyQuery('overview', undefined);
 // The admin only looks: the pages behind the figures belong to the pharmacist.
 const own = user?.role === 'pharmacist';
 const open = (path: string): (() => void) | undefined => (own ? () => navigate(path) : undefined);
-const [taxRange, setTaxRange] = useState(thisMonth);
-const [view, setView] = useState<'overview' | 'tax'>('overview');
 const month = data?.month;
 
 return (
   <Stack spacing={3} sx={{ pb: 9 }}>
     <Stack direction="row" justifyContent="space-between" alignItems="flex-end" sx={{ gap: 2 }}>
-      {/* The switch stays on the left: the picture of the banner reaches up on the right. */}
-      <Stack direction="row" alignItems="flex-end" flexWrap="wrap" useFlexGap spacing={3} sx={{ minWidth: 0 }}>
       <Box>
         <Typography variant="body2" color="text.secondary" fontWeight={600}>
           {own ? `Hi ${user.name},` : 'Sales, stock and what needs attention'}
@@ -184,24 +177,9 @@ return (
           {own ? 'Welcome Back!' : 'Pharmacy'}
         </Typography>
       </Box>
-        {user?.role === 'admin' && (
-          <ToggleButtonGroup exclusive size="small" color="primary" value={view} aria-label="Part of the page" onChange={(_, v: 'overview' | 'tax' | null) => v && setView(v)}>
-            <ToggleButton value="overview" sx={{ px: 2 }}>Overview</ToggleButton>
-            <ToggleButton value="tax" sx={{ px: 2, whiteSpace: 'nowrap' }}>Sales tax</ToggleButton>
-          </ToggleButtonGroup>
-        )}
-      </Stack>
       <LiveClock />
     </Stack>
 
-    {view === 'tax' ? (
-      <Paper elevation={0} sx={softCardSx}>
-        <Box sx={{ px: 2.5, py: 2, borderBottom: '1px solid', borderColor: 'divider' }}>
-          <PeriodPicker value={taxRange} onChange={(from, to) => setTaxRange({ from, to })} />
-        </Box>
-        <TaxReport range={taxRange} />
-      </Paper>
-    ) : (<>
     {error && <Alert severity="error">{error.message}</Alert>}
     {data && data.billsWhileOff > 0 && (
       <Alert
@@ -326,7 +304,6 @@ return (
           </ListCard>
         </Box>
       )}
-    </>)}
     </Stack>
   );
 }

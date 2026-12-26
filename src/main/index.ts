@@ -49,6 +49,7 @@ import { runPendingDemoCleanup } from './license/demo-cleanup';
 import { registerAuthIpc } from './auth/auth.ipc';
 import { registerSearchIpc } from './search/search.ipc';
 import { registerPharmacyIpc } from './pharmacy/pharmacy.ipc';
+import { registerActivityIpc } from './activity/activity.ipc';
 import { registerMedicineIpc } from './medicines/medicine.ipc';
 import { registerScheduleIpc } from './doctors/schedule.ipc';
 import { registerRecycleBinIpc } from './recycle-bin/recycle-bin.ipc';
@@ -279,6 +280,7 @@ app.whenReady().then(async () => {
   registerSearchIpc();
   registerMedicineIpc();
   registerPharmacyIpc(backendServer?.io);
+  registerActivityIpc();
   registerRecycleBinIpc(backendServer?.io);
   registerSyncIpc();
   registerTtsIpc();

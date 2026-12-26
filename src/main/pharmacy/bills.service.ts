@@ -73,7 +73,7 @@ export async function getBill(id: string): Promise<BillDetail | null> {
 
   const returns = new Map<string, BillDetail['returns'][number]>();
   for (const l of lines) {
-    if (l.kind !== 'RETURN') continue;
+    if (l.kind !== 'RETURN' || l.createdAt.getTime() === 0) continue;
     // The lines of one return share their time.
     const key = l.createdAt.toISOString();
     const entry = returns.get(key) ?? { at: key, by: l.createdByName, reason: l.reason ?? '', amount: 0, items: [] };
@@ -86,7 +86,8 @@ export async function getBill(id: string): Promise<BillDetail | null> {
     soldBy: sale.createdByName,
     tax: billTax(lines),
     lines: lines
-      .filter((l) => l.kind === 'SALE' && !isTaxLine(l))
+      // Without a quantity: taken off by a reset of the sales.
+      .filter((l) => l.kind === 'SALE' && !isTaxLine(l) && l.baseQuantity > 0)
       .map((l) => {
         const batch = l.batchId ? batchById.get(l.batchId) : undefined;
         return {

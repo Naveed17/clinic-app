@@ -17,7 +17,6 @@ import { PeriodPicker } from './PeriodPicker';
 import { CardTable, EmptyRow, Figure, IconText, MedicineCell } from './PharmacyTable';
 import { SalesBars } from './SalesBars';
 import { SalesDonut } from './SalesDonut';
-import { TaxReport } from './TaxReport';
 
 const PER_PAGE = 25;
 /** Days of the small bars in a coloured card. */
@@ -116,9 +115,7 @@ export function ReportsPage(): React.JSX.Element {
   const { palette } = useTheme();
   const { data, isLoading, error } = usePharmacyQuery('reports.sales', range);
   const { data: overview } = usePharmacyQuery('overview', undefined);
-  const { data: taxRate = 0 } = usePharmacyQuery('tax.get', undefined);
   const t = data?.totals;
-  const withTax = tab === 'tax' || taxRate > 0 || Boolean(t?.tax);
   const all = data ? views(data) : [];
   const shown = all.find((v) => v.key === tab);
   const rows = shown?.cells ?? [];
@@ -212,17 +209,16 @@ export function ReportsPage(): React.JSX.Element {
             {['By day', 'By medicine', 'Returns', 'Stock corrections'].map((label, i) => (
               <Tab key={label} label={label} value={['days', 'medicines', 'returns', 'adjustments'][i]} />
             ))}
-            {withTax && <Tab label="Sales tax" value="tax" />}
           </Tabs>
-          {tab !== 'tax' && <Button
+          <Button
             startIcon={<FileDownloadOutlinedIcon />}
             disabled={rows.length === 0}
             onClick={() => shown && saveCsv(`Pharmacy_${shown.key}_${range.from}_${range.to}`, shown.columns.map((c) => c.label), shown.csv)}
           >
             Export CSV
-          </Button>}
+          </Button>
         </Stack>
-        {tab === 'tax' ? <TaxReport range={range} /> : <CardTable sx={{ px: 2, py: 1.5 }}>
+        <CardTable sx={{ px: 2, py: 1.5 }}>
           <TableHead sx={tableSx.head}>
             <TableRow>
               {shown?.columns.map((c) => <TableCell key={c.label} align={c.right ? 'right' : 'left'}>{c.label}</TableCell>)}
@@ -254,7 +250,7 @@ export function ReportsPage(): React.JSX.Element {
               </TableRow>
             )}
           </TableBody>
-        </CardTable>}
+        </CardTable>
         {rows.length > PER_PAGE && <TablePager page={page} rowsPerPage={PER_PAGE} total={rows.length} onPageChange={setPage} />}
       </Paper>
     </Stack>

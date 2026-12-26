@@ -22,12 +22,14 @@ export type AppRoute =
   | '/pharmacy/stock'
   | '/pharmacy/suppliers'
   | '/pharmacy/reports'
+  | '/pharmacy/tax'
   | '/pharmacy/cash'
   | '/pharmacy/controlled'
   | '/lab'
   | '/lab-prices'
   | '/statistics'
   | '/users'
+  | '/activity-log'
   | '/doctors'
   | '/schedule'
   | '/chat'
@@ -57,12 +59,14 @@ export const ROUTE_ACCESS: Record<AppRoute, UserRole[]> = {
   '/pharmacy/stock':         ['pharmacist'],
   '/pharmacy/suppliers':     ['pharmacist'],
   '/pharmacy/reports':       ['pharmacist', 'admin'],
+  '/pharmacy/tax':           ['pharmacist', 'admin'],
   '/pharmacy/cash':          ['pharmacist', 'receptionist', 'admin'],
   '/pharmacy/controlled':    ['pharmacist', 'admin'],
   '/lab':          ['lab_technician'],
   '/lab-prices':   ['lab_technician'],
   '/statistics':   ['admin'],
   '/users':        ['admin'],
+  '/activity-log': ['admin'],
   '/doctors':      ['admin'],
   '/schedule':     ['admin'],
   '/chat':         ['admin', 'doctor', 'receptionist', 'lab_technician', 'pharmacist'],
@@ -88,6 +92,7 @@ export const ROUTE_MODULE: Partial<Record<AppRoute, keyof LicenseModules>> = {
   '/pharmacy/stock':         'pharmacy',
   '/pharmacy/suppliers':     'pharmacy',
   '/pharmacy/reports':       'pharmacy',
+  '/pharmacy/tax':           'pharmacy',
   '/pharmacy/cash':          'pharmacy',
   '/pharmacy/controlled':    'pharmacy',
   '/lab':        'labDashboard',
