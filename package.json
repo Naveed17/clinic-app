@@ -22,7 +22,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "node scripts/studio.js",
     "db:reset": "del /f /q \"%APPDATA%\\CareFlow\\clinic.db\" && echo Database reset done!",
-    "dist": "npm run prisma:generate && npm run build && npx electron-builder",
+    "dist": "npm run prisma:generate && npm run build && npx electron-builder -c.electronDist=node_modules/electron/dist",
     "dist:publish": "npm run prisma:generate && npm run build && npx electron-builder --win -p always",
     "publish:only": "node scripts/publish-release.js"
   },
