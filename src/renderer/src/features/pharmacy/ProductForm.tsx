@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useController, type Control } from 'react-hook-form';
 import {
-  Alert, Box, Button, Checkbox, Divider, FormControlLabel, IconButton, MenuItem, Paper, Stack, Switch, TextField, Typography,
+  Alert, Box, Button, Checkbox, FormControlLabel, IconButton, MenuItem, Paper, Stack, Switch, TextField, Typography,
 } from '@mui/material';
+import { alpha, type Theme } from '@mui/material/styles';
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -24,8 +25,66 @@ import { newRow, packsOf, rowIssues, rowsOf, withoutRow } from './packRows';
 import { amountText, isCount, numberText, onSubmit, requiredText, setFields, useZodForm } from './zodForm';
 import { useScanner } from './useScanner';
 
-const columns = (md: string) => ({ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md } });
-const boxSx = { p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'action.hover' } as const;
+const columns = (md: string) => ({ display: 'grid', gap: 1.5, alignItems: 'start', gridTemplateColumns: { xs: '1fr', md } });
+
+const inputBoxSx = {
+  borderRadius: '16px',
+  border: '1.5px dashed',
+  borderColor: (t: Theme) => alpha(t.palette.primary.main, 0.32),
+  bgcolor: (t: Theme) => alpha(t.palette.primary.main, 0.015),
+  p: 2,
+  '& .MuiOutlinedInput-root': {
+    height: 40,
+    minHeight: 40,
+    borderRadius: '10px',
+    bgcolor: 'background.paper',
+    fontSize: 13.5,
+    transition: 'box-shadow 150ms ease',
+    '& input': { py: 0 },
+    '&.Mui-focused': {
+      boxShadow: (t: Theme) => `0 0 0 3px ${alpha(t.palette.primary.main, 0.14)}`,
+    },
+  },
+  '& .MuiFormHelperText-root': {
+    mx: 0.25,
+    mt: 0.4,
+    fontSize: 11,
+    lineHeight: 1.2,
+  },
+} as const;
+
+const subSectionSx = {
+  p: 2,
+  borderRadius: '16px',
+  border: '1.5px dashed',
+  borderColor: 'divider',
+  bgcolor: 'background.paper',
+  '& .MuiOutlinedInput-root': {
+    height: 40,
+    minHeight: 40,
+    borderRadius: '10px',
+    bgcolor: 'background.paper',
+    fontSize: 13.5,
+    transition: 'box-shadow 150ms ease',
+    '& input': { py: 0 },
+    '&.Mui-focused': {
+      boxShadow: (t: Theme) => `0 0 0 3px ${alpha(t.palette.primary.main, 0.14)}`,
+    },
+  },
+} as const;
+
+function FieldLabel({ children }: { children: string }): React.JSX.Element {
+  return (
+    <Typography
+      fontSize={10.5}
+      fontWeight={800}
+      color="text.secondary"
+      sx={{ textTransform: 'uppercase', letterSpacing: '0.07em', mb: 0.5, pl: 0.25 }}
+    >
+      {children}
+    </Typography>
+  );
+}
 const fields = z.object({
   name: requiredText('Enter the medicine name.'),
   mg: amountText(),
@@ -264,70 +323,142 @@ export function ProductForm({
       {mutation.error && <Alert severity="error">{mutation.error.message}</Alert>}
 
       <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-        <Box sx={{ ...columns('minmax(0, 1fr) 300px'), alignItems: 'start' }}>
+        <Box sx={{ ...columns('minmax(0, 1fr) 310px'), gap: 2, alignItems: 'start' }}>
           <Paper elevation={0} sx={{ ...softCardSx, p: 2.5 }}>
-            <Stack spacing={2}>
+            <Stack spacing={2.25}>
               <Stack direction="row" justifyContent="space-between" alignItems="center">
                 <Heading title="Medicine" />
-                <Button size="small" startIcon={<AddOutlinedIcon />} onClick={() => setCategoryDialog('new')}>New category</Button>
-              </Stack>
-              <Stack direction="row" spacing={1.5} alignItems="flex-start">
-                <TextField
-                  select fullWidth required label="Category" inputRef={categoryField.ref} onBlur={categoryField.onBlur}
-                  error={Boolean(categoryError)} helperText={categoryError?.message ?? (f.category ? undefined : 'The units of the medicine come from its category.')}
-                  value={f.category && (categories.find((c) => categoryKey(c.name) === categoryKey(f.category))?.name ?? f.category)}
-                  onChange={(e) => chooseCategory(e.target.value)}
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<AddOutlinedIcon />}
+                  onClick={() => setCategoryDialog('new')}
+                  sx={{
+                    borderRadius: '10px',
+                    fontWeight: 700,
+                    px: 1.5,
+                    borderColor: (t: Theme) => alpha(t.palette.primary.main, 0.38),
+                    color: 'primary.dark',
+                    '&:hover': {
+                      borderColor: 'primary.main',
+                      bgcolor: (t: Theme) => alpha(t.palette.primary.main, 0.06),
+                    },
+                  }}
                 >
-                  {f.category && !categories.some((c) => categoryKey(c.name) === categoryKey(f.category)) && (
-                    <MenuItem value={f.category}>{f.category}</MenuItem>
-                  )}
-                  {categories.map((c) => <MenuItem key={c.name} value={c.name}>{c.name}</MenuItem>)}
-                </TextField>
-                {f.category && categoryUnits.length === 0 && (
-                  <Button variant="outlined" onClick={() => setCategoryDialog('units')} sx={{ height: 50, flexShrink: 0 }}>Add its units</Button>
-                )}
+                  New category
+                </Button>
               </Stack>
-              <Box sx={columns('minmax(0, 1fr) 180px')}>
-                <FormText control={control} name="name" label="Medicine name" required autoFocus />
-                {usesMg
-                  ? <FormNumber control={control} name="mg" label="Strength (mg)" slotProps={{ htmlInput: { min: 0, step: 'any' } }} />
-                  : <TextField label="Strength (mg)" disabled value="" />}
-              </Box>
-              <FormText control={control} name="genericName" label="Generic name (salt)" />
-              <FormText control={control} name="company" label="Company" slotProps={{ htmlInput: { list: 'pharmacy-companies' } }} />
-              <datalist id="pharmacy-companies">{companies.map((v) => <option key={v} value={v} />)}</datalist>
 
-              <Divider />
+              <Box sx={inputBoxSx}>
+                <Stack spacing={1.75}>
+                  <Box>
+                    <FieldLabel>Category *</FieldLabel>
+                    <Stack direction="row" spacing={1.5} alignItems="flex-start">
+                      <TextField
+                        select size="small" fullWidth required inputRef={categoryField.ref} onBlur={categoryField.onBlur}
+                        error={Boolean(categoryError)} helperText={categoryError?.message ?? (f.category ? undefined : 'The units of the medicine come from its category.')}
+                        value={f.category && (categories.find((c) => categoryKey(c.name) === categoryKey(f.category))?.name ?? f.category)}
+                        onChange={(e) => chooseCategory(e.target.value)}
+                        slotProps={{ select: { displayEmpty: true } }}
+                      >
+                        <MenuItem value="" disabled>Select category...</MenuItem>
+                        {f.category && !categories.some((c) => categoryKey(c.name) === categoryKey(f.category)) && (
+                          <MenuItem value={f.category}>{f.category}</MenuItem>
+                        )}
+                        {categories.map((c) => <MenuItem key={c.name} value={c.name}>{c.name}</MenuItem>)}
+                      </TextField>
+                      {f.category && categoryUnits.length === 0 && (
+                        <Button variant="outlined" onClick={() => setCategoryDialog('units')} sx={{ height: 40, flexShrink: 0, borderRadius: '10px' }}>Add its units</Button>
+                      )}
+                    </Stack>
+                  </Box>
+
+                  <Box sx={columns('minmax(0, 1fr) 180px')}>
+                    <Box>
+                      <FieldLabel>Medicine name *</FieldLabel>
+                      <FormText control={control} name="name" size="small" fullWidth placeholder="e.g. Panadol" required autoFocus />
+                    </Box>
+                    <Box>
+                      <FieldLabel>Strength (mg)</FieldLabel>
+                      {usesMg
+                        ? <FormNumber control={control} name="mg" size="small" fullWidth placeholder="500" slotProps={{ htmlInput: { min: 0, step: 'any' } }} />
+                        : <TextField size="small" fullWidth disabled value="" placeholder="N/A" />}
+                    </Box>
+                  </Box>
+
+                  <Box sx={columns('1fr 1fr')}>
+                    <Box>
+                      <FieldLabel>Generic name (salt)</FieldLabel>
+                      <FormText control={control} name="genericName" size="small" fullWidth placeholder="e.g. Paracetamol" />
+                    </Box>
+                    <Box>
+                      <FieldLabel>Company</FieldLabel>
+                      <FormText control={control} name="company" size="small" fullWidth placeholder="e.g. GSK" slotProps={{ htmlInput: { list: 'pharmacy-companies' } }} />
+                    </Box>
+                  </Box>
+                  <datalist id="pharmacy-companies">{companies.map((v) => <option key={v} value={v} />)}</datalist>
+                </Stack>
+              </Box>
+
               <Heading title="Price and stock" />
-              <Box sx={columns('repeat(3, 1fr)')}>
-                <TextField
-                  select label="Unit" value={base} disabled={noUnits}
-                  onChange={(e) => set({ base: e.target.value, rows: f.rows.some((r) => r.unit === e.target.value) ? withoutRow(f.rows, f.rows.findIndex((r) => r.unit === e.target.value)) : f.rows })}
-                  helperText={product && product.stock !== 0 && base !== product.baseUnit ? `The ${product.stock} in stock will count as ${base}.` : noUnits ? 'Choose the category first' : 'Price and stock are for this unit'}
-                >
-                  {allUnits.map((u) => <MenuItem key={u} value={u}>{u}</MenuItem>)}
-                </TextField>
-                <FormNumber control={control} name="price" money label="Sale price" />
-                <FormNumber control={control} name="minStock" label="Low stock limit" />
-                <FormText control={control} name="rack" label="Rack" />
-                <FormText
-                  control={control} name="barcode" label="Barcode"
-                  // A slow scanner ends with Enter too: that must not save the form.
-                  onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
-                />
-                <FormControlLabel
-                  sx={{ alignSelf: 'start', minHeight: 50 }}
-                  control={<Switch checked={f.isActive} onChange={(e) => set({ isActive: e.target.checked })} />}
-                  label="Active (can be sold)"
-                />
-                <FormControlLabel
-                  sx={{ alignSelf: 'start', minHeight: 50, gridColumn: '1 / -1' }}
-                  control={<Switch checked={f.controlled} onChange={(e) => set({ controlled: e.target.checked })} />}
-                  label="Controlled medicine (kept in the register)"
-                />
+              <Box sx={inputBoxSx}>
+                <Stack spacing={1.75}>
+                  <Box sx={columns('repeat(3, 1fr)')}>
+                    <Box>
+                      <FieldLabel>Unit</FieldLabel>
+                      <TextField
+                        select size="small" fullWidth value={base} disabled={noUnits}
+                        onChange={(e) => set({ base: e.target.value, rows: f.rows.some((r) => r.unit === e.target.value) ? withoutRow(f.rows, f.rows.findIndex((r) => r.unit === e.target.value)) : f.rows })}
+                        helperText={product && product.stock !== 0 && base !== product.baseUnit ? `The ${product.stock} in stock will count as ${base}.` : noUnits ? 'Choose the category first' : 'Price and stock are for this unit'}
+                      >
+                        {allUnits.map((u) => <MenuItem key={u} value={u}>{u}</MenuItem>)}
+                      </TextField>
+                    </Box>
+                    <Box>
+                      <FieldLabel>Sale price</FieldLabel>
+                      <FormNumber control={control} name="price" money size="small" fullWidth placeholder="0.00" />
+                    </Box>
+                    <Box>
+                      <FieldLabel>Low stock limit</FieldLabel>
+                      <FormNumber control={control} name="minStock" size="small" fullWidth placeholder="10" />
+                    </Box>
+                  </Box>
+
+                  <Box sx={columns('1fr 1fr')}>
+                    <Box>
+                      <FieldLabel>Rack</FieldLabel>
+                      <FormText control={control} name="rack" size="small" fullWidth placeholder="e.g. A-12" />
+                    </Box>
+                    <Box>
+                      <FieldLabel>Barcode</FieldLabel>
+                      <FormText
+                        control={control} name="barcode" size="small" fullWidth placeholder="Scan or type barcode..."
+                        // A slow scanner ends with Enter too: that must not save the form.
+                        onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
+                      />
+                    </Box>
+                  </Box>
+
+                  <Stack direction="row" flexWrap="wrap" gap={1.5}>
+                    <Box sx={{ px: 1.5, py: 0.4, borderRadius: '10px', border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
+                      <FormControlLabel
+                        sx={{ m: 0 }}
+                        control={<Switch size="small" checked={f.isActive} onChange={(e) => set({ isActive: e.target.checked })} />}
+                        label={<Typography fontSize={13} fontWeight={600}>Active (can be sold)</Typography>}
+                      />
+                    </Box>
+                    <Box sx={{ px: 1.5, py: 0.4, borderRadius: '10px', border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
+                      <FormControlLabel
+                        sx={{ m: 0 }}
+                        control={<Switch size="small" checked={f.controlled} onChange={(e) => set({ controlled: e.target.checked })} />}
+                        label={<Typography fontSize={13} fontWeight={600}>Controlled medicine (register)</Typography>}
+                      />
+                    </Box>
+                  </Stack>
+                </Stack>
               </Box>
 
-              <Stack spacing={1.5} sx={boxSx}>
+              <Stack spacing={1.5} sx={subSectionSx}>
                 <Heading title="Pack sizes" sub={noUnits ? 'Choose the category first: its units are offered here.' : `Add each pack it comes in, smallest first. It can then be bought and sold by ${base} or by pack.`} />
                 {f.rows.map((r, i) => {
                   const smaller = f.rows[i - 1]?.unit || base;
@@ -335,22 +466,22 @@ export function ProductForm({
                   return (
                     <Box
                       key={i}
-                      sx={{ display: 'grid', gridTemplateColumns: 'auto minmax(110px, 1fr) auto minmax(80px, 120px) minmax(90px, 0.6fr) minmax(120px, 0.8fr) auto', gap: 1.5, alignItems: 'start', '& > p': { lineHeight: '48px' } }}
+                      sx={{ display: 'grid', gridTemplateColumns: 'auto minmax(110px, 1fr) auto minmax(80px, 120px) minmax(90px, 0.6fr) minmax(120px, 0.8fr) auto', gap: 1.5, alignItems: 'center' }}
                     >
-                      <Typography>1</Typography>
-                      <FormText control={control} name={`rows.${i}.unit`} select label="Pack">
+                      <Typography fontWeight={700}>1</Typography>
+                      <FormText control={control} name={`rows.${i}.unit`} select size="small" label="Pack">
                         {allUnits
                           .filter((u) => u === r.unit || (u !== base && !f.rows.some((x) => x.unit === u)))
                           .map((u) => <MenuItem key={u} value={u}>{u}</MenuItem>)}
                       </FormText>
-                      <Typography>=</Typography>
+                      <Typography fontWeight={700}>=</Typography>
                       <FormNumber
-                        control={control} name={`rows.${i}.count`}
+                        control={control} name={`rows.${i}.count`} size="small"
                         slotProps={{ htmlInput: { min: 2, step: 1, 'aria-label': `${smaller} in 1 ${r.unit || 'pack'}` } }}
                       />
-                      <Box sx={{ alignSelf: 'start', pt: 0.75 }}>
-                        <Typography fontSize={14} fontWeight={600}>{smaller}</Typography>
-                        <Typography fontSize={12} color="text.secondary">
+                      <Box>
+                        <Typography fontSize={13.5} fontWeight={600}>{smaller}</Typography>
+                        <Typography fontSize={11.5} color="text.secondary">
                           {i > 0 && size > 1 && `= ${size} ${base}`}
                         </Typography>
                       </Box>
@@ -358,32 +489,53 @@ export function ProductForm({
                         control={control} index={i} unit={r.unit}
                         follows={size > 1 && perBase > 0 ? String(packPrice(perBase, size)) : ''}
                       />
-                      <Box sx={{ pt: 0.75 }}>
-                        <RowAction label={`Remove ${r.unit || 'this pack'}`} danger icon={<DeleteOutlineIcon />} onClick={() => set({ rows: withoutRow(f.rows, i) })} />
-                      </Box>
+                      <RowAction label={`Remove ${r.unit || 'this pack'}`} danger icon={<DeleteOutlineIcon />} onClick={() => set({ rows: withoutRow(f.rows, i) })} />
                     </Box>
                   );
                 })}
-                <Button variant="outlined" startIcon={<AddOutlinedIcon />} disabled={noUnits} onClick={addPack} sx={{ alignSelf: 'flex-start' }}>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  startIcon={<AddOutlinedIcon />}
+                  disabled={noUnits}
+                  onClick={addPack}
+                  sx={{ alignSelf: 'flex-start', borderRadius: '10px', fontWeight: 700 }}
+                >
                   {f.rows.length > 0 ? 'Add larger pack' : 'Add pack'}
                 </Button>
               </Stack>
 
               {canOpen && (
-                <Stack spacing={1.5} sx={boxSx}>
+                <Stack spacing={1.5} sx={subSectionSx}>
                   <FormControlLabel
-                    control={<Checkbox checked={withStock} onChange={(e) => set({ withStock: e.target.checked })} />}
-                    label={product?.stock ? 'Add one more batch of opening stock' : 'Add opening stock (already on the shelf)'}
+                    sx={{ m: 0 }}
+                    control={<Checkbox size="small" checked={withStock} onChange={(e) => set({ withStock: e.target.checked })} />}
+                    label={<Typography fontSize={13.5} fontWeight={600}>{product?.stock ? 'Add one more batch of opening stock' : 'Add opening stock (already on the shelf)'}</Typography>}
                   />
                   {withStock && (
                     <Box sx={columns('repeat(3, 1fr)')}>
-                      <FormText control={control} name="opening.batchNumber" label="Batch number" />
-                      <FormExpiry control={control} name="opening.expiry" label="Expiry" required />
-                      <TextField select label="Counted in" value={stockIn.unit} disabled={noUnits} onChange={(e) => form.setValue('opening.unit', e.target.value)}>
-                        {units.map((u) => <MenuItem key={u.unit} value={u.unit}>{u.size > 1 ? `${u.unit} (${u.size} ${base})` : u.unit}</MenuItem>)}
-                      </TextField>
-                      <FormNumber control={control} name="opening.quantity" label={stockIn.unit ? `Quantity (${stockIn.unit})` : 'Quantity'} required />
-                      <FormNumber control={control} name="opening.cost" money label={stockIn.unit ? `Cost of 1 ${stockIn.unit}` : 'Cost'} required />
+                      <Box>
+                        <FieldLabel>Batch number</FieldLabel>
+                        <FormText control={control} name="opening.batchNumber" size="small" fullWidth placeholder="Batch #" />
+                      </Box>
+                      <Box>
+                        <FieldLabel>Expiry *</FieldLabel>
+                        <FormExpiry control={control} name="opening.expiry" size="small" fullWidth required />
+                      </Box>
+                      <Box>
+                        <FieldLabel>Counted in</FieldLabel>
+                        <TextField select size="small" fullWidth value={stockIn.unit} disabled={noUnits} onChange={(e) => form.setValue('opening.unit', e.target.value)}>
+                          {units.map((u) => <MenuItem key={u.unit} value={u.unit}>{u.size > 1 ? `${u.unit} (${u.size} ${base})` : u.unit}</MenuItem>)}
+                        </TextField>
+                      </Box>
+                      <Box>
+                        <FieldLabel>{stockIn.unit ? `Quantity (${stockIn.unit}) *` : 'Quantity *'}</FieldLabel>
+                        <FormNumber control={control} name="opening.quantity" size="small" fullWidth required />
+                      </Box>
+                      <Box>
+                        <FieldLabel>{stockIn.unit ? `Cost of 1 ${stockIn.unit} *` : 'Cost *'}</FieldLabel>
+                        <FormNumber control={control} name="opening.cost" money size="small" fullWidth required />
+                      </Box>
                     </Box>
                   )}
                 </Stack>
@@ -391,32 +543,68 @@ export function ProductForm({
             </Stack>
           </Paper>
 
-          <Paper elevation={0} sx={{ ...softCardSx, p: 2.5, position: { md: 'sticky' }, top: 0 }}>
-            <Stack spacing={2}>
-              <Heading title="In the POS" sub="How the counter will see it." />
-              <MedicineCell
-                wrap
-                name={f.name.trim() ? formatMedicineDisplayName(f.name.trim(), mg) : 'Medicine name'}
-                sub={[base, f.category, f.genericName, f.company].filter(Boolean).join(' · ')}
-              />
-              <Divider />
-              {base && units.map((u) => ({ ...u, price: unitPriceOf({ salePrice: perBase, packs }, u.size) })).map((u) => (
-                <Stack key={u.unit} direction="row" justifyContent="space-between" spacing={2}>
-                  <Typography fontSize={13.5}>1 {u.unit}{u.size > 1 && ` (${u.size} ${base})`}</Typography>
-                  <Typography fontSize={13.5} fontWeight={700} color={u.price > 0 ? 'primary.main' : 'text.secondary'}>
-                    {u.price > 0 ? money(u.price) : 'No price'}
-                  </Typography>
+          <Paper
+            elevation={0}
+            sx={{
+              ...softCardSx,
+              p: 2.5,
+              position: { md: 'sticky' },
+              top: 0,
+              borderRadius: '18px',
+              border: '1.5px dashed',
+              borderColor: (t: Theme) => alpha(t.palette.primary.main, 0.35),
+              background: (t: Theme) =>
+                `linear-gradient(160deg, ${alpha(t.palette.primary.main, 0.05)} 0%, ${alpha(t.palette.background.paper, 0.96)} 100%)`,
+            }}
+          >
+            <Stack spacing={1.75}>
+              <Stack direction="row" alignItems="center" justifyContent="space-between">
+                <Typography fontSize={11} fontWeight={800} color="primary.dark" sx={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                  In the POS
+                </Typography>
+                <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'primary.main' }} />
+              </Stack>
+
+              <Box sx={{ p: 1.5, borderRadius: '12px', bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider' }}>
+                <MedicineCell
+                  wrap
+                  name={f.name.trim() ? formatMedicineDisplayName(f.name.trim(), mg) : 'Medicine name'}
+                  sub={[base, f.category, f.genericName, f.company].filter(Boolean).join(' · ') || 'How the counter will see it'}
+                />
+              </Box>
+
+              {base && (
+                <Stack spacing={0.75}>
+                  {units.map((u) => ({ ...u, price: unitPriceOf({ salePrice: perBase, packs }, u.size) })).map((u) => (
+                    <Stack
+                      key={u.unit}
+                      direction="row"
+                      justifyContent="space-between"
+                      alignItems="center"
+                      spacing={2}
+                      sx={{ px: 1.25, py: 0.75, borderRadius: '10px', bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider' }}
+                    >
+                      <Typography fontSize={13} fontWeight={500}>1 {u.unit}{u.size > 1 && ` (${u.size} ${base})`}</Typography>
+                      <Typography fontSize={13} fontWeight={800} color={u.price > 0 ? 'primary.main' : 'text.secondary'} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {u.price > 0 ? money(u.price) : 'No price'}
+                      </Typography>
+                    </Stack>
+                  ))}
                 </Stack>
-              ))}
-              {base && <Divider />}
-              <Box>
-                <Stack direction="row" justifyContent="space-between" spacing={2}>
-                  <Typography fontSize={13.5}>In stock</Typography>
-                  <Typography fontSize={13.5} fontWeight={700}>
+              )}
+
+              <Box sx={{ p: 1.5, borderRadius: '12px', bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider' }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={2}>
+                  <Typography fontSize={12.5} fontWeight={700} color="text.secondary" sx={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    In stock
+                  </Typography>
+                  <Typography fontSize={16} fontWeight={900} color="primary.main" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                     {formatStock((product?.stock ?? 0) + (withStock ? Math.round(num(o.quantity) * stockIn.size) : 0), packs, base)}
                   </Typography>
                 </Stack>
-                <Typography fontSize={12} color="text.secondary" sx={{ mt: 0.5 }}>New stock is added in Stock In.</Typography>
+                <Typography fontSize={11.5} color="text.secondary" sx={{ mt: 0.5 }}>
+                  New stock is added in Stock In.
+                </Typography>
               </Box>
             </Stack>
           </Paper>

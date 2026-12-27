@@ -1,5 +1,10 @@
-import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, Stack, Typography } from '@mui/material';
+import type { ReactNode } from 'react';
+import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, InputAdornment, Stack, Typography } from '@mui/material';
+import { alpha } from '@mui/material/styles';
+import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
 import CheckOutlinedIcon from '@mui/icons-material/CheckOutlined';
+import LabelOutlinedIcon from '@mui/icons-material/LabelOutlined';
+import StraightenOutlinedIcon from '@mui/icons-material/StraightenOutlined';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import {
@@ -9,6 +14,11 @@ import { categoryKey } from '@shared/pharmacy';
 import { UNITS, pharmacyCall, useCategories } from './pharmacyApi';
 import { FormText } from './FormFields';
 import { onSubmit, requiredText, useZodForm } from './zodForm';
+
+const withIcon = (icon: ReactNode, htmlInput = {}) => ({
+  input: { startAdornment: <InputAdornment position="start" sx={{ '& svg': { fontSize: 20, color: 'text.secondary' } }}>{icon}</InputAdornment> },
+  htmlInput,
+});
 
 /** Name and units of a category. `category` is left out for a new one. */
 export function CategoryDialog({
@@ -59,22 +69,35 @@ export function CategoryDialog({
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm" PaperProps={dialogPaperProps}>
-      <FormDialogTitle title={category === undefined ? 'New category' : 'Edit category'} />
+      <FormDialogTitle
+        icon={<CategoryOutlinedIcon />}
+        title={category === undefined ? 'Add category' : 'Edit category'}
+        subtitle={category ?? 'Organize medicines and choose which units they use.'}
+      />
       <Box component="form" noValidate onSubmit={onSubmit(form, () => mutation.mutate())} sx={dialogFormSx}>
         <DialogContent sx={dialogContentSx}>
           <Stack spacing={2.5} sx={{ pt: 0.5 }}>
             {mutation.error && <Alert severity="error">{mutation.error.message}</Alert>}
             <FormText
               control={form.control} name="name" label="Category name" required autoFocus fullWidth
+              slotProps={withIcon(<LabelOutlinedIcon />)}
               helperText={
                 category !== undefined && count > 0 && name !== category
                   ? `Its ${count} ${count === 1 ? 'medicine moves' : 'medicines move'} to the new name.`
                   : undefined
               }
             />
-            <Box>
-              <Typography fontSize={14} fontWeight={600}>Units{units.length > 0 ? ` (${units.length} chosen)` : ''}</Typography>
-              <Typography fontSize={12.5} color="text.secondary" sx={{ mb: 1.25 }}>Medicines of this category will show only these units.</Typography>
+            <Box
+              sx={{
+                p: 2,
+                borderRadius: 1,
+                border: '1px solid',
+                borderColor: 'divider',
+                bgcolor: (t) => alpha(t.palette.primary.main, 0.05),
+              }}
+            >
+              <Typography fontSize={14} fontWeight={700}>Units{units.length > 0 ? ` (${units.length} chosen)` : ''}</Typography>
+              <Typography fontSize={12.5} color="text.secondary" sx={{ mb: 1.5 }}>Medicines of this category will show only these units.</Typography>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
                 {offered.map((u) => {
                   const on = units.includes(u);
@@ -83,6 +106,7 @@ export function CategoryDialog({
                       key={u} label={u} aria-pressed={on} color={on ? 'primary' : 'default'} variant={on ? 'filled' : 'outlined'}
                       icon={on ? <CheckOutlinedIcon /> : undefined}
                       onClick={() => choose(on ? units.filter((x) => x !== u) : [...units, u])}
+                      sx={!on ? { bgcolor: 'background.paper' } : undefined}
                     />
                   );
                 })}
@@ -93,16 +117,17 @@ export function CategoryDialog({
                   control={form.control} name="ownUnit" size="small" fullWidth label="Another unit"
                   // Enter adds the unit here, it does not save yet.
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addOwnUnit(); } }}
-                  slotProps={{ htmlInput: { maxLength: 20 } }}
+                  slotProps={withIcon(<StraightenOutlinedIcon />, { maxLength: 20 })}
+                  sx={{ '& .MuiOutlinedInput-root': { bgcolor: 'background.paper' } }}
                 />
-                <Button variant="outlined" disabled={!typed} onClick={addOwnUnit} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>Add unit</Button>
+                <Button variant="outlined" disabled={!typed} onClick={addOwnUnit} sx={{ whiteSpace: 'nowrap', flexShrink: 0, bgcolor: 'background.paper' }}>Add unit</Button>
               </Stack>
             </Box>
           </Stack>
         </DialogContent>
         <DialogActions sx={dialogActionsSx}>
           <Button onClick={onClose} disabled={mutation.isPending} sx={dialogCancelBtnSx}>Cancel</Button>
-          <SubmitButton loading={mutation.isPending} type="submit">Save</SubmitButton>
+          <SubmitButton loading={mutation.isPending} type="submit">{category === undefined ? 'Save category' : 'Save changes'}</SubmitButton>
         </DialogActions>
       </Box>
     </Dialog>

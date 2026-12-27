@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Alert, Autocomplete, Box, Button, Checkbox, Dialog, FormControlLabel, IconButton, MenuItem, Paper, Stack, TableBody, TableCell,
-  TableHead, TableRow, TextField, Typography,
+  Alert, Autocomplete, Box, Button, Checkbox, Dialog, FormControlLabel, IconButton, MenuItem, Paper, Stack,
+  TextField, Typography,
 } from '@mui/material';
+import { alpha, type Theme } from '@mui/material/styles';
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
@@ -11,14 +12,14 @@ import PauseOutlinedIcon from '@mui/icons-material/PauseOutlined';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { SubmitButton } from '@/components/DialogUI';
-import { softCardSx, tableSx } from '@/components/TableUI';
+import { softCardSx } from '@/components/TableUI';
 import { formatMedicineDisplayName } from '@shared/medicineCatalog';
 import { PAYMENT_METHODS, categoryKey, formatStock, type PharmacyProduct } from '@shared/pharmacy';
 import {
   NO_CATEGORY, expiryValue, money, num, pharmacyCall, useCategoryNames, usePharmacyQuery,
 } from './pharmacyApi';
 import { FormDate, FormNumber, FormText } from './FormFields';
-import { CardTable, MedicineCell } from './PharmacyTable';
+import { MedicineCell } from './PharmacyTable';
 import { ProductForm } from './ProductForm';
 import { printPurchase } from './printPurchase';
 import {
@@ -31,7 +32,6 @@ import { useScanner } from './useScanner';
 
 const NONE: PharmacyProduct[] = [];
 const row = { display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(4, 1fr)' } } as const;
-const boxSx = { p: 2, border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: 'action.hover' } as const;
 
 function Card({ icon, title, action, children }: { icon: ReactNode; title: string; action?: ReactNode; children: ReactNode }): React.JSX.Element {
   return (
@@ -57,12 +57,29 @@ function Amount({ label, value }: { label: string; value: number }): React.JSX.E
   );
 }
 
-function Fact({ label, value, sub, color }: { label: string; value: ReactNode; sub?: ReactNode; color?: string }): React.JSX.Element {
+function Fact({
+  label, value, sub, color,
+}: {
+  label: string;
+  value: ReactNode;
+  sub?: ReactNode;
+  color?: string;
+}): React.JSX.Element {
   return (
-    <Box sx={{ minWidth: 0 }}>
-      <Typography fontSize={12} color="text.secondary">{label}</Typography>
-      <Typography fontSize={15} fontWeight={700} color={color}>{value}</Typography>
-      {sub && <Typography fontSize={12} color="text.secondary">{sub}</Typography>}
+    <Box sx={{ minWidth: 0, px: 1.75, borderLeft: '1px solid', borderColor: 'divider' }}>
+      <Typography fontSize={10.5} fontWeight={700} color="text.secondary" sx={{ textTransform: 'uppercase', letterSpacing: '0.06em', lineHeight: 1.2 }}>
+        {label}
+      </Typography>
+      <Stack direction="row" alignItems="baseline" spacing={0.75} sx={{ mt: 0.25 }}>
+        <Typography fontSize={14} fontWeight={800} color={color} sx={{ fontVariantNumeric: 'tabular-nums', lineHeight: 1.25 }}>
+          {value}
+        </Typography>
+        {sub && (
+          <Typography fontSize={11} color="text.secondary" noWrap>
+            {sub}
+          </Typography>
+        )}
+      </Stack>
     </Box>
   );
 }
@@ -315,57 +332,131 @@ export function PurchaseForm({ held, onHold, onDone }: {
       <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
         <Stack spacing={2}>
             <Card
-              icon={<LocalShippingOutlinedIcon />} title="Supplier's bill"
-              action={<Button size="small" startIcon={<AddOutlinedIcon />} onClick={() => setAddingSupplier(true)}>New supplier</Button>}
+              icon={<LocalShippingOutlinedIcon />}
+              title="Supplier's bill"
+              action={
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<AddOutlinedIcon />}
+                  onClick={() => setAddingSupplier(true)}
+                  sx={{
+                    borderRadius: '10px',
+                    fontWeight: 700,
+                    px: 1.5,
+                    borderColor: (t: Theme) => alpha(t.palette.primary.main, 0.38),
+                    color: 'primary.dark',
+                    '&:hover': {
+                      borderColor: 'primary.main',
+                      bgcolor: (t: Theme) => alpha(t.palette.primary.main, 0.06),
+                    },
+                  }}
+                >
+                  New supplier
+                </Button>
+              }
             >
-              <Box sx={row}>
-                <Autocomplete
-                  options={suppliers}
-                  getOptionLabel={(s) => s.name}
-                  value={suppliers.find((s) => s.id === head.supplierId) ?? null}
-                  onChange={(_, s) => form.setValue('supplierId', s?.id ?? '')}
-                  isOptionEqualToValue={(a, b) => a.id === b.id}
-                  renderInput={(params) => <TextField {...params} label="Supplier" required error={Boolean(errors.supplierId)} helperText={errors.supplierId?.message} />}
-                />
-                <FormText control={control} name="billNumber" label="Bill number" />
-                <FormDate control={control} name="date" label="Bill date" disableFuture />
-                <FormText control={control} name="notes" label="Notes" />
+              <Box
+                sx={{
+                  borderRadius: '16px',
+                  border: '1.5px dashed',
+                  borderColor: (t: Theme) => alpha(t.palette.primary.main, 0.32),
+                  bgcolor: (t: Theme) => alpha(t.palette.primary.main, 0.015),
+                  p: 1.75,
+                  '& .MuiOutlinedInput-root': {
+                    height: 40,
+                    minHeight: 40,
+                    borderRadius: '10px',
+                    bgcolor: 'background.paper',
+                    fontSize: 13.5,
+                    transition: 'box-shadow 150ms ease',
+                    '& input': { py: 0 },
+                    '&.Mui-focused': {
+                      boxShadow: (t: Theme) => `0 0 0 3px ${alpha(t.palette.primary.main, 0.14)}`,
+                    },
+                  },
+                }}
+              >
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gap: 1.5,
+                    alignItems: 'start',
+                    gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: '1.4fr 1fr 1fr 1.2fr' },
+                  }}
+                >
+                  <Box>
+                    <Typography fontSize={10.5} fontWeight={800} color="text.secondary" sx={{ textTransform: 'uppercase', letterSpacing: '0.07em', mb: 0.5, pl: 0.25 }}>
+                      Supplier *
+                    </Typography>
+                    <Autocomplete
+                      size="small"
+                      options={suppliers}
+                      getOptionLabel={(s) => s.name}
+                      value={suppliers.find((s) => s.id === head.supplierId) ?? null}
+                      onChange={(_, s) => form.setValue('supplierId', s?.id ?? '')}
+                      isOptionEqualToValue={(a, b) => a.id === b.id}
+                      renderInput={(params) => (
+                        <TextField
+                          {...params}
+                          placeholder="Select supplier..."
+                          error={Boolean(errors.supplierId)}
+                          helperText={errors.supplierId?.message}
+                        />
+                      )}
+                    />
+                  </Box>
+                  <Box>
+                    <Typography fontSize={10.5} fontWeight={800} color="text.secondary" sx={{ textTransform: 'uppercase', letterSpacing: '0.07em', mb: 0.5, pl: 0.25 }}>
+                      Bill number
+                    </Typography>
+                    <FormText control={control} name="billNumber" size="small" fullWidth placeholder="e.g. INV-1024" />
+                  </Box>
+                  <Box>
+                    <Typography fontSize={10.5} fontWeight={800} color="text.secondary" sx={{ textTransform: 'uppercase', letterSpacing: '0.07em', mb: 0.5, pl: 0.25 }}>
+                      Bill date
+                    </Typography>
+                    <FormDate control={control} name="date" label="" disableFuture />
+                  </Box>
+                  <Box>
+                    <Typography fontSize={10.5} fontWeight={800} color="text.secondary" sx={{ textTransform: 'uppercase', letterSpacing: '0.07em', mb: 0.5, pl: 0.25 }}>
+                      Notes
+                    </Typography>
+                    <FormText control={control} name="notes" size="small" fullWidth placeholder="Optional bill note..." />
+                  </Box>
+                </Box>
               </Box>
             </Card>
 
             <Card
-              icon={<MedicationOutlinedIcon />} title={filled.length > 0 ? `Medicines (${filled.length})` : 'Medicines'}
+              icon={<MedicationOutlinedIcon />}
+              title={filled.length > 0 ? `Medicines (${filled.length})` : 'Medicines'}
               action={
-                <Stack direction="row" spacing={1.5} alignItems="center">
-                  <TextField
-                    select size="small" label="Category" value={category} onChange={(e) => setCategory(e.target.value)} sx={{ minWidth: 160 }}
-                    slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
-                  >
-                    <MenuItem value="">All categories</MenuItem>
-                    {categories.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
-                    <MenuItem value={NO_CATEGORY}>No category</MenuItem>
-                  </TextField>
-                  <Button size="small" startIcon={<AddOutlinedIcon />} onClick={() => setAddingProduct({ key: line.key, barcode: '' })}>New product</Button>
-                </Stack>
+                <TextField
+                  select size="small" label="Category" value={category} onChange={(e) => setCategory(e.target.value)}
+                  sx={{
+                    minWidth: 168,
+                    '& .MuiOutlinedInput-root': { borderRadius: '10px', bgcolor: 'background.paper' },
+                  }}
+                  slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+                >
+                  <MenuItem value="">All categories</MenuItem>
+                  {categories.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+                  <MenuItem value={NO_CATEGORY}>No category</MenuItem>
+                </TextField>
               }
             >
-              <CardTable minWidth={1130} compact>
-                <TableHead sx={tableSx.head}>
-                  <TableRow>
-                    <TableCell>Medicine</TableCell>
-                    <TableCell>Unit</TableCell>
-                    <TableCell>Quantity</TableCell>
-                    <TableCell>Free</TableCell>
-                    <TableCell>Cost (Rs.)</TableCell>
-                    <TableCell>Disc %</TableCell>
-                    <TableCell>Sale (Rs.)</TableCell>
-                    <TableCell>Batch</TableCell>
-                    <TableCell>Expiry</TableCell>
-                    <TableCell align="right">Total</TableCell>
-                    <TableCell />
-                  </TableRow>
-                </TableHead>
-                <TableBody>
+              {/* Dashed modular container */}
+              <Box
+                sx={{
+                  borderRadius: '18px',
+                  border: '1.5px dashed',
+                  borderColor: (t: Theme) => alpha(t.palette.primary.main, 0.35),
+                  bgcolor: (t: Theme) => alpha(t.palette.primary.main, 0.015),
+                  p: 1.5,
+                }}
+              >
+                <Stack spacing={1.5}>
                   {lines.map((l, i) => (
                     <PurchaseRow
                       // The names of the fields hold the place of the line, which changes when one above it goes.
@@ -374,72 +465,263 @@ export function PurchaseForm({ held, onHold, onDone }: {
                       onActive={setOpenKey} onChoose={actions.choose} onSize={actions.size} onNext={actions.next} onRemove={actions.remove}
                     />
                   ))}
-                </TableBody>
-              </CardTable>
+                </Stack>
+              </Box>
 
-              <Stack direction="row" flexWrap="wrap" alignItems="center" columnGap={3.5} rowGap={1} sx={{ ...boxSx, py: 1.25 }}>
-                {product ? (
-                  <>
-                    <MedicineCell
-                      wrap name={formatMedicineDisplayName(product.name, product.mg)}
-                      sub={[product.genericName, product.category, product.company].filter(Boolean).join(' · ')}
-                    />
-                    <Fact label="Stock now" value={inStock(product.stock)} />
-                    <Fact label="Coming in" value={`+ ${inStock(adding)}`} color="info.main" />
-                    <Fact label="New stock" value={inStock(product.stock + adding)} color="success.main" />
-                    <Fact label={`Cost of 1 ${base}`} value={baseCost > 0 ? money(baseCost) : '—'} />
-                    <Fact
-                      label="Margin" color={basePrice > 0 && baseCost > basePrice ? 'error.main' : 'success.main'}
-                      value={basePrice > 0 && baseCost > 0 ? `${(((basePrice - baseCost) / basePrice) * 100).toFixed(1)}%` : '—'}
-                    />
-                    {last && <Fact label="Last cost" value={`${money(last.unitCost)} / ${last.unit}`} sub={last.supplierName} />}
-                  </>
-                ) : (
-                  <Typography fontSize={13} color="text.secondary">Choose a medicine, or scan its barcode.</Typography>
-                )}
-                <Button variant="outlined" startIcon={<AddOutlinedIcon />} title="Enter in the last row does the same" onClick={() => void addAnother()} sx={{ ml: 'auto' }}>
-                  Add another medicine
-                </Button>
-              </Stack>
+              {/* Minimal Stock Summary Strip */}
+              <Box
+                sx={{
+                  borderRadius: '14px',
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  px: 2,
+                  py: 1.25,
+                  bgcolor: 'background.paper',
+                }}
+              >
+                <Stack
+                  direction="row"
+                  flexWrap="wrap"
+                  alignItems="center"
+                  justifyContent="space-between"
+                  gap={1.5}
+                >
+                  {product ? (
+                    <Stack direction="row" flexWrap="wrap" alignItems="center" rowGap={1.25} sx={{ flex: 1, minWidth: 0 }}>
+                      <Box sx={{ pr: 2 }}>
+                        <MedicineCell
+                          wrap name={formatMedicineDisplayName(product.name, product.mg)}
+                          sub={[product.genericName, product.category, product.company].filter(Boolean).join(' · ')}
+                        />
+                      </Box>
+                      <Fact label="Stock now" value={inStock(product.stock)} />
+                      <Fact label="Coming in" value={`+ ${inStock(adding)}`} color="info.main" />
+                      <Fact label="New stock" value={inStock(product.stock + adding)} color="success.main" />
+                      <Fact label={`Cost / ${base}`} value={baseCost > 0 ? money(baseCost) : '—'} />
+                      <Fact
+                        label="Margin"
+                        color={basePrice > 0 && baseCost > basePrice ? 'error.main' : 'success.main'}
+                        value={basePrice > 0 && baseCost > 0 ? `${(((basePrice - baseCost) / basePrice) * 100).toFixed(1)}%` : '—'}
+                      />
+                      {last && <Fact label="Last cost" value={`${money(last.unitCost)} / ${last.unit}`} sub={last.supplierName} />}
+                    </Stack>
+                  ) : (
+                    <Typography fontSize={13} color="text.secondary">
+                      Select a medicine above or scan a barcode to view stock &amp; margin.
+                    </Typography>
+                  )}
+
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    startIcon={<AddOutlinedIcon />}
+                    title="Enter on the last field adds a new row"
+                    onClick={() => void addAnother()}
+                    sx={{
+                      borderRadius: '10px',
+                      fontWeight: 700,
+                      px: 1.75,
+                      py: 0.75,
+                      borderColor: (t: Theme) => alpha(t.palette.primary.main, 0.4),
+                      color: 'primary.dark',
+                      '&:hover': {
+                        borderColor: 'primary.main',
+                        bgcolor: (t: Theme) => alpha(t.palette.primary.main, 0.06),
+                      },
+                    }}
+                  >
+                    Add another medicine
+                  </Button>
+                </Stack>
+              </Box>
             </Card>
 
             <Card icon={<PaymentsOutlinedIcon />} title="Payment">
-              <Box sx={{ display: 'grid', columnGap: 5, rowGap: 2.5, gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1fr) 340px' } }}>
-              <Stack spacing={2.25}>
-              <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: '1fr 1fr' }}>
-                <FormNumber control={control} name="discount" money label="Discount" />
-                <FormNumber control={control} name="tax" money label="Tax, charges" />
-              </Box>
-              <FormText control={control} name="payment" select label="Payment">
-                <MenuItem value="credit">On credit (supplier balance)</MenuItem>
-                <MenuItem value="full">Paid in full</MenuItem>
-                <MenuItem value="part">Part paid</MenuItem>
-              </FormText>
-              {head.payment !== 'credit' && (
-                <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: head.payment === 'part' ? '1fr 1fr' : '1fr' }}>
-                  {head.payment === 'part' && <FormNumber control={control} name="paid" money required label="Paid now" />}
-                  <FormText control={control} name="method" select label="Paid by">
-                    {PAYMENT_METHODS.map((m) => <MenuItem key={m.value} value={m.value}>{m.label}</MenuItem>)}
-                  </FormText>
+              <Box sx={{ display: 'grid', columnGap: 3, rowGap: 2.5, gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1fr) 360px' }, alignItems: 'start' }}>
+                {/* Left: Payment Controls */}
+                <Box
+                  sx={{
+                    p: 2,
+                    borderRadius: '16px',
+                    border: '1.5px dashed',
+                    borderColor: 'divider',
+                    bgcolor: 'background.paper',
+                    '& .MuiOutlinedInput-root': {
+                      borderRadius: '10px',
+                      bgcolor: 'background.paper',
+                      transition: 'box-shadow 150ms ease',
+                      '&.Mui-focused': {
+                        boxShadow: (t: Theme) => `0 0 0 3px ${alpha(t.palette.primary.main, 0.14)}`,
+                      },
+                    },
+                  }}
+                >
+                  <Stack spacing={2}>
+                    <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
+                      <FormNumber control={control} name="discount" money label="Discount" size="small" />
+                      <FormNumber control={control} name="tax" money label="Tax, charges" size="small" />
+                    </Box>
+
+                    {/* Segmented Payment Mode Selector */}
+                    <Box>
+                      <Typography fontSize={11} fontWeight={800} color="text.secondary" sx={{ textTransform: 'uppercase', letterSpacing: '0.06em', mb: 0.75 }}>
+                        Payment Mode
+                      </Typography>
+                      <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(3, 1fr)' }}>
+                        {(
+                          [
+                            { value: 'credit', label: 'On credit', sub: 'Supplier balance' },
+                            { value: 'full', label: 'Paid in full', sub: '100% settled' },
+                            { value: 'part', label: 'Part paid', sub: 'Split payment' },
+                          ] as const
+                        ).map((opt) => {
+                          const selected = head.payment === opt.value;
+                          return (
+                            <Box
+                              key={opt.value}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => form.setValue('payment', opt.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  form.setValue('payment', opt.value);
+                                }
+                              }}
+                              sx={{
+                                px: 1.5,
+                                py: 1,
+                                borderRadius: '12px',
+                                cursor: 'pointer',
+                                transition: 'all 150ms ease',
+                                border: '1.5px solid',
+                                borderColor: selected ? 'primary.main' : 'divider',
+                                bgcolor: selected ? (t: Theme) => alpha(t.palette.primary.main, 0.08) : 'background.paper',
+                                boxShadow: selected ? (t: Theme) => `0 2px 10px ${alpha(t.palette.primary.main, 0.14)}` : 'none',
+                                '&:hover': {
+                                  borderColor: selected ? 'primary.main' : 'text.disabled',
+                                },
+                              }}
+                            >
+                              <Typography fontSize={13} fontWeight={700} color={selected ? 'primary.dark' : 'text.primary'}>
+                                {opt.label}
+                              </Typography>
+                              <Typography fontSize={11} color="text.secondary" noWrap>
+                                {opt.sub}
+                              </Typography>
+                            </Box>
+                          );
+                        })}
+                      </Box>
+                    </Box>
+
+                    {head.payment !== 'credit' && (
+                      <Box
+                        sx={{
+                          p: 1.5,
+                          borderRadius: '12px',
+                          border: '1px dashed',
+                          borderColor: (t: Theme) => alpha(t.palette.primary.main, 0.3),
+                          display: 'grid',
+                          gap: 1.5,
+                          gridTemplateColumns: head.payment === 'part' ? { xs: '1fr', sm: '1fr 1fr' } : '1fr',
+                        }}
+                      >
+                        {head.payment === 'part' && <FormNumber control={control} name="paid" money required label="Paid now" size="small" />}
+                        <FormText control={control} name="method" select label="Paid by" size="small">
+                          {PAYMENT_METHODS.map((m) => <MenuItem key={m.value} value={m.value}>{m.label}</MenuItem>)}
+                        </FormText>
+                      </Box>
+                    )}
+
+                    <Box
+                      sx={{
+                        px: 1.25,
+                        py: 0.4,
+                        borderRadius: '10px',
+                        border: '1px solid',
+                        borderColor: 'divider',
+                        alignSelf: 'start',
+                      }}
+                    >
+                      <FormControlLabel
+                        sx={{ m: 0 }}
+                        control={<Checkbox size="small" checked={printing} onChange={(e) => { setPrinting(e.target.checked); window.localStorage.setItem(PRINT_KEY, e.target.checked ? '1' : '0'); }} />}
+                        label={<Typography fontSize={13} fontWeight={500}>Print the receiving note after saving</Typography>}
+                      />
+                    </Box>
+                  </Stack>
                 </Box>
-              )}
-              <FormControlLabel
-                sx={{ alignSelf: 'start' }}
-                control={<Checkbox checked={printing} onChange={(e) => { setPrinting(e.target.checked); window.localStorage.setItem(PRINT_KEY, e.target.checked ? '1' : '0'); }} />}
-                label="Print the receiving note after saving"
-              />
-              </Stack>
-              <Stack spacing={1}>
-                {total !== subtotal && <Amount label="Subtotal" value={subtotal} />}
-                {num(head.discount) > 0 && <Amount label="Discount" value={-num(head.discount)} />}
-                {num(head.tax) > 0 && <Amount label="Tax, charges" value={num(head.tax)} />}
-                <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={2}>
-                  <Typography fontSize={15} fontWeight={700}>Bill total</Typography>
-                  <Typography fontSize={24} fontWeight={800} color="primary.main" sx={{ lineHeight: 1.25, fontVariantNumeric: 'tabular-nums' }}>{money(total)}</Typography>
-                </Stack>
-                <Amount label="Paid now" value={paid} />
-                <Amount label="Added to supplier balance" value={total - paid} />
-              </Stack>
+
+                {/* Right: Futuristic Bill Summary Card */}
+                <Box
+                  sx={{
+                    p: 2.25,
+                    borderRadius: '18px',
+                    border: '1.5px dashed',
+                    borderColor: (t: Theme) => alpha(t.palette.primary.main, 0.38),
+                    background: (t: Theme) =>
+                      `linear-gradient(155deg, ${alpha(t.palette.primary.main, 0.06)} 0%, ${alpha(t.palette.background.paper, 0.96)} 100%)`,
+                  }}
+                >
+                  <Stack spacing={1.5}>
+                    <Stack direction="row" alignItems="center" justifyContent="space-between">
+                      <Typography fontSize={11} fontWeight={800} color="primary.dark" sx={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                        Bill Summary
+                      </Typography>
+                      <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'primary.main' }} />
+                    </Stack>
+
+                    <Stack spacing={0.75}>
+                      {total !== subtotal && <Amount label="Subtotal" value={subtotal} />}
+                      {num(head.discount) > 0 && <Amount label="Discount" value={-num(head.discount)} />}
+                      {num(head.tax) > 0 && <Amount label="Tax, charges" value={num(head.tax)} />}
+                    </Stack>
+
+                    <Box
+                      sx={{
+                        p: 1.5,
+                        borderRadius: '12px',
+                        bgcolor: 'background.paper',
+                        border: '1px solid',
+                        borderColor: (t: Theme) => alpha(t.palette.primary.main, 0.25),
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Typography fontSize={14} fontWeight={700} color="text.secondary">Bill total</Typography>
+                      <Typography fontSize={24} fontWeight={900} color="primary.main" sx={{ lineHeight: 1.15, fontVariantNumeric: 'tabular-nums' }}>
+                        {money(total)}
+                      </Typography>
+                    </Box>
+
+                    <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: '1fr 1fr' }}>
+                      <Box sx={{ p: 1.25, borderRadius: '12px', bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider' }}>
+                        <Stack direction="row" alignItems="center" spacing={0.6} sx={{ mb: 0.25 }}>
+                          <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: 'success.main' }} />
+                          <Typography fontSize={10.5} fontWeight={700} color="text.secondary" sx={{ textTransform: 'uppercase' }}>
+                            Paid now
+                          </Typography>
+                        </Stack>
+                        <Typography fontSize={14.5} fontWeight={800} color="success.main" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                          {money(paid)}
+                        </Typography>
+                      </Box>
+                      <Box sx={{ p: 1.25, borderRadius: '12px', bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider' }}>
+                        <Stack direction="row" alignItems="center" spacing={0.6} sx={{ mb: 0.25 }}>
+                          <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: total - paid > 0 ? 'warning.main' : 'text.disabled' }} />
+                          <Typography fontSize={10.5} fontWeight={700} color="text.secondary" sx={{ textTransform: 'uppercase' }}>
+                            Balance
+                          </Typography>
+                        </Stack>
+                        <Typography fontSize={14.5} fontWeight={800} color={total - paid > 0 ? 'warning.dark' : 'text.secondary'} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                          {money(total - paid)}
+                        </Typography>
+                      </Box>
+                    </Box>
+                  </Stack>
+                </Box>
               </Box>
             </Card>
         </Stack>

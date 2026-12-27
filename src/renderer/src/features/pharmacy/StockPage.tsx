@@ -192,8 +192,12 @@ export function StockPage(): React.JSX.Element {
                   {countId && b.quantity > 0 && b.packs.length > 0 && <Typography fontSize={11.5} color="text.secondary">{b.quantity} single</Typography>}
                 </TableCell>
                 {countId && (
-                  <TableCell sx={{ width: 180 }}>
+                  <TableCell sx={{ width: 130 }}>
                     <NumberField
+                      variant="standard"
+                      size="small"
+                      placeholder="0"
+                      sx={{ width: 100 }}
                       value={isStale(b) ? '' : (counted[b.batchId]?.text ?? '')}
                       error={Boolean(errors.counted?.[b.batchId])}
                       helperText={isStale(b) ? 'Stock changed, count again' : errors.counted?.[b.batchId]?.text?.message}
