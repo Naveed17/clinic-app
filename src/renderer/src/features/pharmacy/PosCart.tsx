@@ -217,6 +217,12 @@ export function PosCart({
                         {p.nextExpiry && ` · Exp ${formatExpiry(p.nextExpiry)}`}
                         {p.rack && ` · Rack ${p.rack}`}
                         {price <= 0 && <Box sx={{ color: 'error.main' }}>No sale price is set</Box>}
+                        {Number(p.unitTax ?? 0) > 0 && (
+                          <Box sx={{ color: 'text.secondary' }}>
+                            Tax: {money(Number(p.unitTax) * l.size)} / {unitOptions(p.baseUnit, p.packs).find((u) => u.size === l.size)?.unit ?? p.baseUnit}
+                            {quantity > 0 ? ` (+${money(Number(p.unitTax) * l.size * quantity)})` : ''}
+                          </Box>
+                        )}
                         {l.note && <Box sx={{ color: 'info.main' }}>Doctor: {l.note}</Box>}
                       </>
                     }

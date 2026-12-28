@@ -1071,6 +1071,7 @@ async function initializeDatabaseSchema(database: PrismaClient): Promise<void> {
       "expiryDate" DATETIME NOT NULL,
       "purchasePrice" DECIMAL NOT NULL DEFAULT 0,
       "salePrice" DECIMAL NOT NULL DEFAULT 0,
+      "unitTax" DECIMAL NOT NULL DEFAULT 0,
       "quantity" INTEGER NOT NULL DEFAULT 0,
       "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       "updatedAt" DATETIME NOT NULL,
@@ -1086,6 +1087,11 @@ async function initializeDatabaseSchema(database: PrismaClient): Promise<void> {
   await database.$executeRawUnsafe(
     'CREATE INDEX IF NOT EXISTS "MedicineBatch_quantity_idx" ON "MedicineBatch"("quantity")',
   );
+
+  const batchCols = (await database.$queryRawUnsafe<{ name: string }[]>('PRAGMA table_info(MedicineBatch)')).map((r) => r.name);
+  if (!batchCols.includes('unitTax')) {
+    await database.$executeRawUnsafe('ALTER TABLE "MedicineBatch" ADD COLUMN "unitTax" DECIMAL NOT NULL DEFAULT 0');
+  }
 
   await database.$executeRawUnsafe(`
     CREATE TABLE IF NOT EXISTS "ChatMessage" (

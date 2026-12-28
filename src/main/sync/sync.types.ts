@@ -37,7 +37,7 @@ export const SYNC_COLUMNS: Record<SyncTableName, string[]> = {
     'isDeleted', 'deletedAt', 'createdAt', 'updatedAt',
   ],
   MedicineBatch: [
-    'id', 'medicineId', 'batchNumber', 'expiryDate', 'purchasePrice', 'salePrice', 'quantity',
+    'id', 'medicineId', 'batchNumber', 'expiryDate', 'purchasePrice', 'salePrice', 'unitTax', 'quantity',
     'createdAt', 'updatedAt',
   ],
   Appointment: [

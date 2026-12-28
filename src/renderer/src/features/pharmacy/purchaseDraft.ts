@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { z } from 'zod';
-import { purchaseTotals, unitPriceOf, type PharmacyProduct } from '@shared/pharmacy';
+import { purchaseTotals, roundMoney, unitPriceOf, type PharmacyProduct } from '@shared/pharmacy';
 import { expiryError, num, priceText, readSaved, todayYmd } from './pharmacyApi';
 import { amountText } from './zodForm';
 
@@ -15,11 +15,13 @@ const lineFields = z.object({
   cost: z.string(),
   /** Percent off the cost. */
   discount: z.string(),
+  /** Per-unit vendor tax in Rs. */
+  tax: z.string(),
   price: z.string(),
 });
 export type Line = z.infer<typeof lineFields>;
 export const newLine = (): Line => ({
-  key: crypto.randomUUID(), medicineId: '', batchNumber: '', expiry: '', size: 1, quantity: '', free: '', cost: '', discount: '', price: '',
+  key: crypto.randomUUID(), medicineId: '', batchNumber: '', expiry: '', size: 1, quantity: '', free: '', cost: '', discount: '', tax: '', price: '',
 });
 export const salePriceText = (product: PharmacyProduct | null | undefined, size: number): string =>
   product ? priceText(unitPriceOf(product, size), 1) : '';
@@ -27,6 +29,8 @@ export const isEmpty = (l: Line): boolean => !l.medicineId && !l.batchNumber && 
 /** Per unit, after the discount of the line. */
 export const netCost = (l: Line): number => (num(l.cost) || 0) * (1 - (num(l.discount) || 0) / 100);
 export const lineTotal = (l: Line): number => (num(l.quantity) || 0) * netCost(l);
+/** Row tax = per-base-unit tax * (paid quantity * pack size). Excludes free quantity. */
+export const lineTax = (l: Line): number => roundMoney((num(l.quantity) || 0) * l.size * (num(l.tax) || 0));
 /** What one base unit costs with the free goods in it, and what it sells for. */
 export function unitFigures(line: Line): { adding: number; baseCost: number; basePrice: number } {
   const adding = Math.round(((num(line.quantity) || 0) + (num(line.free) || 0)) * line.size);
@@ -67,6 +71,7 @@ export const schema = z.object({
     if (!(free >= 0 && Number.isInteger(free))) issue('free', 'Enter a whole number.');
     if (!(num(l.cost) > 0) && !(quantity === 0 && free > 0)) issue('cost', 'Enter the cost.');
     if (!(num(l.discount) >= 0 && num(l.discount) < 100)) issue('discount', 'Enter less than 100.');
+    if (!(num(l.tax) >= 0)) issue('tax', 'Enter 0 or more.');
     if (!(num(l.price) >= 0)) issue('price', 'Enter 0 or more.');
     const expiry = expiryError(l.expiry);
     if (expiry) issue('expiry', expiry);

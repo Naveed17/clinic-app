@@ -406,6 +406,7 @@ model MedicineBatch {
   expiryDate    DateTime
   purchasePrice Decimal  @default(0)
   salePrice     Decimal  @default(0)
+  unitTax       Decimal  @default(0)
   quantity      Int      @default(0)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -665,6 +666,7 @@ model PharmacyPurchaseItem {
   freeQuantity   Int       @default(0)
   baseQuantity   Int
   unitCost       Decimal   @default(0)
+  unitTax        Decimal   @default(0)
   salePrice      Decimal   @default(0)
   lineTotal      Decimal   @default(0)
   createdAt      DateTime  @default(now())

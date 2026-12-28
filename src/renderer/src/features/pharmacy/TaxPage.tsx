@@ -47,11 +47,6 @@ export function TaxPage(): React.JSX.Element {
 
   return (
     <Stack spacing={2.5} sx={{ pb: 9 }}>
-      {rateNow === 0 && (
-        <Alert severity="info">
-          No tax is added to new bills now. {user?.role === 'admin' ? 'You can set it in Settings, Pharmacy.' : 'The admin can set it in Settings, Pharmacy.'}
-        </Alert>
-      )}
       <TablePageShell
         title="Sales Tax"
         subtitle={`Tax on the pharmacy bills${rateNow ? `, now ${rateNow}%` : ''}. A return counts on the day it came back.`}

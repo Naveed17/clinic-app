@@ -31,7 +31,7 @@ import { NumberField } from './PharmacyFields';
 import { RowAction } from './PharmacyTable';
 import { PosCart, ProductSearch } from './PosCart';
 import { SavedDialog, ShortageDialog, type SavedBill } from './PosDialogs';
-import { useHeldBills, hasControlled,
+import { useHeldBills,
   billOf, draftFromPrescription, medicineLine, newDraft, serviceLine, useDraft, type CartLine, type Draft,
 } from './posDraft';
 import { PrescriptionTable } from './PrescriptionTable';
@@ -84,7 +84,7 @@ export function PosPage(): React.JSX.Element {
   const location = useLocation();
   const { user } = useAuth();
   const { data: products = [], isSuccess, error: loadError } = usePharmacyQuery('pos.products', undefined);
-  const { data: taxRate = 0 } = usePharmacyQuery('tax.get', undefined);
+  const taxRate = 0;
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const [draft, setDraft, form] = useDraft(user?.id ?? '', byId, taxRate);
   const { control } = form;
@@ -150,7 +150,7 @@ export function PosPage(): React.JSX.Element {
   });
 
   // ── Money ──
-  const { priced, subtotal, discount, tax, total, first, second, cash } = billOf(draft, byId, taxRate);
+  const { priced, subtotal, discount, itemTax, tax, total, first, second, cash } = billOf(draft, byId, taxRate);
   const received = num(draft.received);
   const change = cash > 0 && received > cash ? roundMoney(received - cash) : 0;
 
@@ -315,9 +315,6 @@ export function PosPage(): React.JSX.Element {
               {draft.prescriptionId && (
                 <Chip color="info" size="small" label="From the doctor's prescription" sx={{ ...chipSx, alignSelf: 'flex-start' }} />
               )}
-              {hasControlled(draft.lines, byId) && (
-                <FormText control={control} name="doctor" size="small" label="Prescribed by (doctor)" required fullWidth />
-              )}
             </Stack>
 
             <Stack spacing={0.75} sx={{ ...bandSx, py: 2, borderTop: '1px solid', borderBottom: '1px solid', borderColor: 'divider' }}>
@@ -340,7 +337,14 @@ export function PosPage(): React.JSX.Element {
               </Stack>
               {errors.discount && <Typography fontSize={12} color="error.main" textAlign="right">{errors.discount.message}</Typography>}
               {discount > 0 && draft.discountIn === 'percent' && <Row label="Discount in rupees" value={`− ${money(discount)}`} />}
-              {taxRate > 0 && <Row label={`Tax (${taxRate}%)`} value={money(tax)} />}
+              {(taxRate > 0 || tax > 0) && (
+                <Row
+                  label={
+                    taxRate > 0 && itemTax > 0 ? `Tax (${taxRate}% + Item)` : taxRate > 0 ? `Tax (${taxRate}%)` : 'Tax'
+                  }
+                  value={money(tax)}
+                />
+              )}
               <Stack direction="row" justifyContent="space-between" alignItems="baseline" sx={{ pt: 0.5 }}>
                 <Typography fontSize={15} fontWeight={700}>To pay</Typography>
                 <Typography fontSize={26} fontWeight={800} color="primary.main" sx={{ lineHeight: 1.2, fontVariantNumeric: 'tabular-nums' }}>{money(total)}</Typography>

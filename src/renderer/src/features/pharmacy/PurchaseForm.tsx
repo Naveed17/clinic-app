@@ -14,7 +14,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { SubmitButton } from '@/components/DialogUI';
 import { softCardSx } from '@/components/TableUI';
 import { formatMedicineDisplayName } from '@shared/medicineCatalog';
-import { PAYMENT_METHODS, categoryKey, formatStock, type PharmacyProduct } from '@shared/pharmacy';
+import { PAYMENT_METHODS, categoryKey, formatStock, roundMoney, type PharmacyProduct } from '@shared/pharmacy';
 import {
   NO_CATEGORY, expiryValue, money, num, pharmacyCall, useCategoryNames, usePharmacyQuery,
 } from './pharmacyApi';
@@ -23,7 +23,7 @@ import { MedicineCell } from './PharmacyTable';
 import { ProductForm } from './ProductForm';
 import { printPurchase } from './printPurchase';
 import {
-  billOf, isEmpty, netCost, newLine, newPurchase, salePriceText, schema, unitFigures, type HeldPurchase, type Line, type Values,
+  billOf, isEmpty, lineTax, netCost, newLine, newPurchase, salePriceText, schema, unitFigures, type HeldPurchase, type Line, type Values,
 } from './purchaseDraft';
 import { PurchaseRow } from './PurchaseRow';
 import { SupplierDialog } from './SupplierDialog';
@@ -153,6 +153,14 @@ export function PurchaseForm({ held, onHold, onDone }: {
   }
 
   const filled = lines.filter((l) => !isEmpty(l));
+  const summedRowTax = roundMoney(lines.reduce((sum, l) => sum + lineTax(l), 0));
+  const lastAutoTax = useRef(summedRowTax);
+  useEffect(() => {
+    if (summedRowTax !== lastAutoTax.current) {
+      lastAutoTax.current = summedRowTax;
+      form.setValue('tax', summedRowTax > 0 ? String(summedRowTax) : '');
+    }
+  }, [summedRowTax, form]);
   const { subtotal, total } = billOf(lines, head.discount, head.tax);
   const paid = head.payment === 'credit' ? 0 : head.payment === 'full' ? total : num(head.paid) || 0;
 
@@ -278,6 +286,7 @@ export function PurchaseForm({ held, onHold, onDone }: {
           quantity: num(l.quantity),
           freeQuantity: num(l.free),
           unitCost: netCost(l),
+          unitTax: num(l.tax) || 0,
           // An unchanged price is not sent, so it cannot shift by rounding.
           salePrice: l.price === salePriceText(byId.get(l.medicineId), l.size) ? 0 : num(l.price),
         })),

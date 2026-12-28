@@ -72,6 +72,7 @@ const TABLES: string[] = [
     "freeQuantity" INTEGER NOT NULL DEFAULT 0,
     "baseQuantity" INTEGER NOT NULL,
     "unitCost" DECIMAL NOT NULL DEFAULT 0,
+    "unitTax" DECIMAL NOT NULL DEFAULT 0,
     "salePrice" DECIMAL NOT NULL DEFAULT 0,
     "lineTotal" DECIMAL NOT NULL DEFAULT 0,
     "createdAt" DATETIME NOT NULL,
@@ -150,6 +151,7 @@ const TABLES: string[] = [
 const ADDED_COLUMNS: Array<[table: string, column: string, type: string]> = [
   ['PharmacyPurchase', 'returnOfId', 'TEXT'],
   ['PharmacyPurchaseItem', 'returnOfItemId', 'TEXT'],
+  ['PharmacyPurchaseItem', 'unitTax', 'DECIMAL DEFAULT 0'],
 ];
 
 export const PHARMACY_TABLES = [

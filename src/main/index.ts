@@ -176,7 +176,21 @@ app.whenReady().then(async () => {
   electronApp.setAppUserModelId('com.careflow.app');
 
 
-  app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window));
+  app.on('browser-window-created', (_, window) => {
+    // Allow Ctrl+R / Cmd+R (and Ctrl+Shift+R) to hard-refresh the app even in production
+    window.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return;
+      const isReloadKey = (input.control || input.meta) && !input.alt && input.key.toLowerCase() === 'r';
+      if (isReloadKey) {
+        event.preventDefault();
+        void ensurePrismaConnected().catch(() => {});
+        if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+          window.webContents.reloadIgnoringCache();
+        }
+      }
+    });
+    optimizer.watchWindowShortcuts(window);
+  });
   try {
     // Before any database opens: Windows cannot delete one that is in use.
     await runPendingDemoCleanup(getActiveSchemaId());

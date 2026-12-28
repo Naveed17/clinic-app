@@ -9,14 +9,9 @@ import { writeTx, type Tx } from './stock';
  */
 const TAX_ID = 'setting:tax';
 
-/** Percent of a bill after its discount. 0 when there is no tax. */
-export async function readTaxRate(tx: Pick<Tx, 'pharmacyProduct'> = getPrisma()): Promise<number> {
-  const row = await tx.pharmacyProduct.findUnique({ where: { id: TAX_ID } });
-  try {
-    return requireTaxRate((JSON.parse(row?.packUnits ?? '{}') as { rate?: unknown } | null)?.rate ?? 0);
-  } catch {
-    return 0;
-  }
+/** Global percentage tax is disabled; per-item vendor tax (unitTax) is used instead. */
+export async function readTaxRate(_tx?: Pick<Tx, 'pharmacyProduct'>): Promise<number> {
+  return 0;
 }
 
 export async function saveTaxRate(input: { rate: number }): Promise<{ ok: true }> {

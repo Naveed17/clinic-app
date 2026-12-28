@@ -165,6 +165,8 @@ export interface PharmacyProduct {
   minStock: number;
   /** Per base unit. */
   salePrice: number;
+  /** Per base unit vendor tax (defaults to 0). */
+  unitTax?: number;
   /** The smallest unit: what stock and prices are counted in. */
   baseUnit: string;
   packs: PackUnit[];
@@ -345,6 +347,8 @@ export interface PurchaseLineInput {
   freeQuantity: number;
   /** Per entered unit, before the bill's discount and tax. */
   unitCost: number;
+  /** Per entered unit vendor tax (optional, defaults to 0). */
+  unitTax?: number;
   /** New sale price per entered unit. 0 keeps the current price. */
   salePrice: number;
 }
@@ -408,6 +412,7 @@ export interface PurchaseDetail extends PurchaseSummary {
     freeQuantity: number;
     baseQuantity: number;
     unitCost: number;
+    unitTax?: number;
     lineTotal: number;
     /** What one base unit really cost, after discount, tax and free goods. */
     baseCost: number;
@@ -613,6 +618,8 @@ export interface PosProduct {
   controlled: boolean;
   /** Per base unit. */
   salePrice: number;
+  /** Per base unit vendor tax (defaults to 0). */
+  unitTax?: number;
   /** The smallest unit: what stock and prices are counted in. */
   baseUnit: string;
   packs: PackUnit[];

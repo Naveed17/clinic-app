@@ -8,7 +8,7 @@ import type { PharmacyProduct } from '@shared/pharmacy';
 import { FormExpiry, FormNumber, FormText } from './FormFields';
 import { money, unitOptions } from './pharmacyApi';
 import { RowAction } from './PharmacyTable';
-import { lineTotal, unitFigures, type Line, type Values } from './purchaseDraft';
+import { lineTax, lineTotal, unitFigures, type Line, type Values } from './purchaseDraft';
 
 interface Props {
   control: Control<Values>;
@@ -104,7 +104,8 @@ function Row({ control, at, line, product, products, active, onActive, onChoose,
   const { field, fieldState } = useController({ control, name: `lines.${at}.medicineId` });
   const { baseCost, basePrice } = unitFigures(line);
   const loss = basePrice > 0 && baseCost > basePrice;
-  const total = lineTotal(line);
+  const rowTax = lineTax(line);
+  const total = lineTotal(line) + rowTax;
 
   return (
     <Box
@@ -255,7 +256,7 @@ function Row({ control, at, line, product, products, active, onActive, onChoose,
           gridTemplateColumns: {
             xs: '1fr 1fr',
             sm: 'repeat(3, 1fr)',
-            md: '1fr 0.75fr 1fr 1.1fr 1.5fr',
+            md: '1fr 0.7fr 0.85fr 1fr 1fr 1.4fr',
           },
         }}
       >
@@ -266,6 +267,10 @@ function Row({ control, at, line, product, products, active, onActive, onChoose,
         <Box>
           <FieldLabel>Disc %</FieldLabel>
           <FormNumber control={control} name={`lines.${at}.discount`} size="small" fullWidth sx={fieldSx} placeholder="0" slotProps={PERCENT} />
+        </Box>
+        <Box>
+          <FieldLabel>Tax (Rs.)</FieldLabel>
+          <FormNumber control={control} name={`lines.${at}.tax`} size="small" fullWidth sx={fieldSx} placeholder="0" slotProps={rupees('Tax')} />
         </Box>
         <Box>
           <FieldLabel>Sale</FieldLabel>

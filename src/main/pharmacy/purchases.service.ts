@@ -104,6 +104,7 @@ export async function savePurchase(
       const quantity = requireInt(l.quantity, `${label}: quantity`);
       const freeQuantity = requireInt(l.freeQuantity ?? 0, `${label}: free quantity`);
       const unitCost = requireAmount(l.unitCost, `${label}: cost`);
+      const unitTax = roundUnitPrice(requireAmount(l.unitTax ?? 0, `${label}: tax`));
       if (quantity + freeQuantity === 0) throw new Error(`${label}: enter the quantity.`);
       if (quantity > 0 && unitCost <= 0) throw new Error(`${label}: enter the cost.`);
       lines.push({
@@ -118,6 +119,8 @@ export async function savePurchase(
         quantity,
         freeQuantity,
         unitCost,
+        unitTax,
+        hasExplicitTax: l.unitTax !== undefined,
         baseQuantity: (quantity + freeQuantity) * unitSize,
         lineTotal: roundMoney(quantity * unitCost),
         salePrice: roundUnitPrice(requireAmount(l.salePrice, `${label}: sale price`) / unitSize),
@@ -167,10 +170,18 @@ export async function savePurchase(
           freeQuantity: l.freeQuantity,
           baseQuantity: l.baseQuantity,
           unitCost: l.unitCost,
+          unitTax: l.unitTax,
           salePrice: l.salePrice,
           lineTotal: l.lineTotal,
         },
       });
+      if (l.hasExplicitTax) {
+        const baseUnitTax = roundUnitPrice(l.unitTax);
+        await tx.medicineBatch.update({
+          where: { id: batch.id },
+          data: { unitTax: baseUnitTax },
+        });
+      }
       await tx.pharmacyStockMovement.create({
         data: {
           medicineId: l.medicine.id,
