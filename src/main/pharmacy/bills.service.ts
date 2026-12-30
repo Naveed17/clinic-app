@@ -5,6 +5,7 @@ import {
   productBaseUnit,
   returnShare,
   returnTax,
+  returnedTaxShare,
   roundMoney,
   roundUnitPrice,
   type BillDetail,
@@ -100,6 +101,7 @@ export async function getBill(id: string): Promise<BillDetail | null> {
           returned: back.get(l.id) ?? 0,
           lineTotal: Number(l.lineTotal),
           discount: Number(l.discount),
+          tax: l.tax === null ? null : Number(l.tax),
         };
       }),
     returns: [...returns.values()],
@@ -237,7 +239,12 @@ export async function returnSale(input: SaleReturnInput, actor: ActorContext): P
 
     const allBack = allReturned(lines, back);
     const discountBack = roundMoney(gross - refund);
-    const { tax: taxBack, paid: taxPaidBack } = returnTax(billTax(lines), refund);
+    const taxShare = returnedTaxShare(
+      lines
+        .filter((l) => l.kind === 'SALE' && !isTaxLine(l) && l.baseQuantity > 0)
+        .map((l) => ({ sold: l.baseQuantity, returned: back.get(l.id) ?? 0, tax: l.tax === null ? null : Number(l.tax) })),
+    );
+    const { tax: taxBack, paid: taxPaidBack } = returnTax(billTax(lines), refund, taxShare);
     if (taxLine && (taxBack > 0 || taxPaidBack > 0)) {
       // Counted as returned with the last item only: the amount is what matters.
       const quantity = allBack ? 1 : 0;

@@ -124,6 +124,7 @@ interface Piece {
   batchId: string;
   quantity: number;
   unitCost: number;
+  unitTax: number;
 }
 
 /**
@@ -133,7 +134,7 @@ interface Piece {
  */
 async function takeFromBatches(
   tx: Tx,
-  medicine: { id: string; batches: Array<{ id: string; expiryDate: Date; createdAt: Date; purchasePrice: unknown; salePrice: unknown; quantity: number }> },
+  medicine: { id: string; batches: Array<{ id: string; expiryDate: Date; createdAt: Date; purchasePrice: unknown; salePrice: unknown; unitTax: unknown; quantity: number }> },
   label: string,
   stock: Map<string, number>,
   quantity: number,
@@ -146,7 +147,7 @@ async function takeFromBatches(
   for (const b of usable) {
     const take = Math.min(rest, stock.get(b.id) ?? 0);
     if (take <= 0) continue;
-    pieces.push({ batchId: b.id, quantity: take, unitCost: Number(b.purchasePrice) });
+    pieces.push({ batchId: b.id, quantity: take, unitCost: Number(b.purchasePrice), unitTax: Number(b.unitTax) });
     stock.set(b.id, (stock.get(b.id) ?? 0) - take);
     rest -= take;
     if (rest === 0) return pieces;
@@ -158,7 +159,7 @@ async function takeFromBatches(
   stock.set(batchId, (stock.get(batchId) ?? 0) - rest);
   const same = pieces.find((p) => p.batchId === batchId);
   if (same) same.quantity += rest;
-  else pieces.push({ batchId, quantity: rest, unitCost: Number(known?.purchasePrice ?? 0) });
+  else pieces.push({ batchId, quantity: rest, unitCost: Number(known?.purchasePrice ?? 0), unitTax: Number(known?.unitTax ?? 0) });
   return pieces;
 }
 
@@ -347,6 +348,7 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
             unitPrice: l.unitPrice,
             discount: lineDiscount,
             lineTotal,
+            tax: 0,
           },
         });
         continue;
@@ -377,6 +379,8 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
             discount: parts[n] ?? 0,
             unitCost: piece.unitCost,
             lineTotal: totals[n] ?? 0,
+            // A return gives back the tax of what came back, not a share of the whole bill's.
+            tax: roundMoney(piece.quantity * piece.unitTax),
           },
         });
         await tx.pharmacyStockMovement.create({

@@ -751,6 +751,8 @@ model PharmacySaleLine {
   discount       Decimal  @default(0)
   unitCost       Decimal  @default(0)
   lineTotal      Decimal  @default(0)
+  /// Item tax of the whole line. Null on bills from before it was kept.
+  tax            Decimal?
   reason         String?
   createdById    String?
   createdByName  String?

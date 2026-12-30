@@ -10,7 +10,7 @@ import {
 } from '@/components/DialogUI';
 import { TableRowsSkeleton } from '@/components/LoadingUI';
 import { softCardSx, tableSx } from '@/components/TableUI';
-import { PAYMENT_METHODS, returnShare, returnTax, roundMoney, type BillDetail } from '@shared/pharmacy';
+import { PAYMENT_METHODS, returnShare, returnTax, returnedTaxShare, roundMoney, type BillDetail } from '@shared/pharmacy';
 import { money, num, pharmacyCall, usePharmacyQuery } from './pharmacyApi';
 import { NumberField } from './PharmacyFields';
 import { FormText } from './FormFields';
@@ -52,7 +52,8 @@ export function ReturnDialog({
   const chosen = lines.filter((l) => l.quantity !== 0);
   const invalid = chosen.some((l) => !(Number.isInteger(l.quantity) && l.quantity > 0 && l.quantity <= l.left));
   const items = invalid ? 0 : roundMoney(chosen.reduce((sum, l) => sum + returnShare(l, l.quantity).net, 0));
-  const { tax, paid } = bill ? returnTax(bill.tax, items) : { tax: 0, paid: 0 };
+  const taxShare = returnedTaxShare(lines.map((l) => ({ ...l, returned: l.returned + l.quantity })));
+  const { tax, paid } = bill && !invalid ? returnTax(bill.tax, items, taxShare) : { tax: 0, paid: 0 };
   const refund = roundMoney(items + paid);
 
   const mutation = useMutation({

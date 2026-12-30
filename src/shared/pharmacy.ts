@@ -479,14 +479,30 @@ export interface BillTax {
 }
 
 /**
- * Tax that goes back with `refund` of the items. Worked out from the running total, so all
- * returns together give back exactly the tax of the bill.
+ * Part of the bill's tax that belongs to what came back, with `returned` counting this return too.
+ * Undefined when the bill does not say the tax of each line: it is from before that was kept.
  */
-export function returnTax(bill: BillTax, refund: number): { tax: number; paid: number } {
-  if (bill.net <= 0) return { tax: 0, paid: 0 };
+export function returnedTaxShare(lines: Array<{ sold: number; returned: number; tax?: number | null }>): number | undefined {
+  let all = 0;
+  let back = 0;
+  for (const l of lines) {
+    if (l.tax === null || l.tax === undefined) return undefined;
+    all += l.tax;
+    back += (l.tax * l.returned) / l.sold;
+  }
+  return all > 0 ? back / all : undefined;
+}
+
+/**
+ * Tax that goes back with `refund` of the items: `taxShare` of it, or by the money of the items
+ * when that is not known. Worked out from the running total, so all returns together give back
+ * exactly the tax of the bill.
+ */
+export function returnTax(bill: BillTax, refund: number, taxShare?: number): { tax: number; paid: number } {
+  if (taxShare === undefined && bill.net <= 0) return { tax: 0, paid: 0 };
   // Bills from before whole rupees are given back to the paisa.
   const round = Number.isInteger(bill.paid) ? Math.round : roundMoney;
-  const share = (bill.netBack + refund) / bill.net;
+  const share = taxShare ?? (bill.netBack + refund) / bill.net;
   return {
     tax: Math.max(0, roundMoney(roundMoney(bill.tax * share) - bill.taxBack)),
     paid: Math.max(0, roundMoney(round(bill.paid * share) - bill.paidBack)),
@@ -505,6 +521,8 @@ export interface BillLine {
   /** Of the whole line, before its share of the bill's discount. */
   lineTotal: number;
   discount: number;
+  /** Item tax of the whole line. Null on a bill from before it was kept. */
+  tax?: number | null;
 }
 
 export interface BillDetail {

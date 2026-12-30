@@ -139,6 +139,7 @@ const TABLES: string[] = [
     "discount" DECIMAL NOT NULL DEFAULT 0,
     "unitCost" DECIMAL NOT NULL DEFAULT 0,
     "lineTotal" DECIMAL NOT NULL DEFAULT 0,
+    "tax" DECIMAL,
     "reason" TEXT,
     "createdById" TEXT,
     "createdByName" TEXT,
@@ -152,6 +153,7 @@ const ADDED_COLUMNS: Array<[table: string, column: string, type: string]> = [
   ['PharmacyPurchase', 'returnOfId', 'TEXT'],
   ['PharmacyPurchaseItem', 'returnOfItemId', 'TEXT'],
   ['PharmacyPurchaseItem', 'unitTax', 'DECIMAL DEFAULT 0'],
+  ['PharmacySaleLine', 'tax', 'DECIMAL'],
 ];
 
 export const PHARMACY_TABLES = [
