@@ -63,24 +63,27 @@ export function Figure({ value, sub, color }: { value: ReactNode; sub?: ReactNod
 }
 
 export function RowAction({
-  label, icon, danger, onClick,
-}: { label: string; icon: ReactNode; danger?: boolean; onClick: () => void }): React.JSX.Element {
+  label, icon, danger, disabled, onClick,
+}: { label: string; icon: ReactNode; danger?: boolean; disabled?: boolean; onClick: () => void }): React.JSX.Element {
   return (
     <Tooltip title={label}>
-      <IconButton
-        aria-label={label}
-        size="small"
-        onClick={onClick}
-        sx={{
-          ...actionBtnSx,
-          '& svg': { fontSize: 18 },
-          ...(danger && {
-            '&:hover': { bgcolor: (t: Theme) => alpha(t.palette.error.main, 0.08), color: 'error.main', borderColor: 'error.main' },
-          }),
-        }}
-      >
-        {icon}
-      </IconButton>
+      <span>
+        <IconButton
+          aria-label={label}
+          size="small"
+          disabled={disabled}
+          onClick={onClick}
+          sx={{
+            ...actionBtnSx,
+            '& svg': { fontSize: 18 },
+            ...(danger && !disabled && {
+              '&:hover': { bgcolor: (t: Theme) => alpha(t.palette.error.main, 0.08), color: 'error.main', borderColor: 'error.main' },
+            }),
+          }}
+        >
+          {icon}
+        </IconButton>
+      </span>
     </Tooltip>
   );
 }

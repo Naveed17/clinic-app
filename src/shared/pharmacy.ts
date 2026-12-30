@@ -175,6 +175,8 @@ export interface PharmacyProduct {
   stock: number;
   /** False until something was bought or sold; opening stock may be added while false. */
   hasTrade: boolean;
+  /** True if any stock movement, purchase item, or sale line exists for this product. */
+  hasHistory?: boolean;
 }
 
 /** The last digit of a product number is worked out from the others. */
@@ -815,6 +817,7 @@ export interface PharmacyOps {
   'products.save': [{ id?: string; input: ProductInput; opening?: OpeningStockInput | null }, { id: string }];
   'products.addOpening': [{ id: string; opening: OpeningStockInput }, { ok: true }];
   'products.import': [{ rows: ImportRow[] }, ImportResult];
+  'products.remove': [{ id: string }, { ok: true }];
   /** Also those without medicines. */
   'categories.list': [undefined, PharmacyCategory[]];
   'categories.add': [PharmacyCategory, { ok: true }];

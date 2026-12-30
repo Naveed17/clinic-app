@@ -2,16 +2,19 @@ import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Alert, Button, Chip, Divider, MenuItem, Stack, TextField } from '@mui/material';
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import GridViewOutlinedIcon from '@mui/icons-material/GridViewOutlined';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ConfirmDialog } from '@/components/DialogUI';
 import { TableRowsSkeleton } from '@/components/LoadingUI';
 import {
   SearchField, TableBody, TableCell, TableHead, TablePageShell, TablePager, TableRow, chipSx, tableSx,
 } from '@/components/TableUI';
 import { formatMedicineDisplayName } from '@shared/medicineCatalog';
 import { categoryKey, formatStock, isLowStock, type PharmacyProduct } from '@shared/pharmacy';
-import { NO_CATEGORY, money, useCategoryNames, usePharmacyQuery } from './pharmacyApi';
+import { NO_CATEGORY, money, pharmacyCall, useCategoryNames, usePharmacyQuery } from './pharmacyApi';
 import { EmptyRow, Figure, IconText, MedicineCell, RowAction } from './PharmacyTable';
 import { ProductForm } from './ProductForm';
 import { ProductImportDialog } from './ProductImportDialog';
@@ -44,11 +47,22 @@ export function ProductsPage(): React.JSX.Element {
     setParams(next, { replace: true });
     setPage(0);
   }
+  const qc = useQueryClient();
   const categories = useCategoryNames();
   const [editing, setEditing] = useState<PharmacyProduct | 'new' | null>(null);
   const [importing, setImporting] = useState(false);
+  const [removing, setRemoving] = useState<PharmacyProduct | null>(null);
 
-  useScanner(editing || importing ? null : (code) => { setSearch(code); setPage(0); });
+  const remove = useMutation({
+    mutationFn: (id: string) => pharmacyCall('products.remove', { id }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['pharmacy'] });
+      setRemoving(null);
+    },
+    meta: { toast: 'Product moved to Recycle Bin', errorToast: false },
+  });
+
+  useScanner(editing || importing || removing ? null : (code) => { setSearch(code); setPage(0); });
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -120,7 +134,7 @@ export function ProductsPage(): React.JSX.Element {
             <TableCell align="right">Sale price</TableCell>
             <TableCell>Stock</TableCell>
             <TableCell>Rack</TableCell>
-            <TableCell align="right" sx={{ width: 64, pr: 2 }}>Actions</TableCell>
+            <TableCell align="right" sx={{ pr: 2 }}>Actions</TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
@@ -159,7 +173,19 @@ export function ProductsPage(): React.JSX.Element {
                   </TableCell>
                   <TableCell>{p.rack ? <IconText tone="secondary" icon={<GridViewOutlinedIcon />}>{p.rack}</IconText> : '—'}</TableCell>
                   <TableCell align="right">
-                    <RowAction label="Edit" icon={<EditOutlinedIcon />} onClick={() => setEditing(p)} />
+                    <Stack direction="row" gap={0.5} justifyContent="flex-end">
+                      <RowAction label="Edit" icon={<EditOutlinedIcon />} onClick={() => setEditing(p)} />
+                      <RowAction
+                        label={p.hasHistory ? 'Cannot delete: has stock, purchase, or sales history (make inactive instead)' : 'Delete'}
+                        danger
+                        disabled={Boolean(p.hasHistory)}
+                        icon={<DeleteOutlineIcon />}
+                        onClick={() => {
+                          remove.reset();
+                          setRemoving(p);
+                        }}
+                      />
+                    </Stack>
                   </TableCell>
                 </TableRow>
               );
@@ -168,6 +194,20 @@ export function ProductsPage(): React.JSX.Element {
         </TableBody>
       </TablePageShell>
       {importing && <ProductImportDialog onClose={() => setImporting(false)} />}
+      <ConfirmDialog
+        open={Boolean(removing)}
+        title="Delete product?"
+        message={
+          removing
+            ? `${formatMedicineDisplayName(removing.name, removing.mg)} will be moved to the Recycle Bin. Only products without stock, purchase, or sales history can be deleted.`
+            : ''
+        }
+        confirmLabel="Delete"
+        loading={remove.isPending}
+        error={remove.error ? <Alert severity="error" sx={{ mt: 2 }}>{remove.error.message}</Alert> : undefined}
+        onConfirm={() => removing && remove.mutate(removing.id)}
+        onClose={() => setRemoving(null)}
+      />
     </>
   );
 }

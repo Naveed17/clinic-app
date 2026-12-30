@@ -40,7 +40,7 @@ import {
 
 export async function listProducts(): Promise<PharmacyProduct[]> {
   const db = getPrisma();
-  const [medicines, details, movements] = await Promise.all([
+  const [medicines, details, movements, purchaseItems, saleLines] = await Promise.all([
     db.medicine.findMany({
       where: { isDeleted: false },
       include: { batches: { select: { salePrice: true, expiryDate: true, quantity: true } } },
@@ -48,15 +48,21 @@ export async function listProducts(): Promise<PharmacyProduct[]> {
     }),
     db.pharmacyProduct.findMany(),
     db.pharmacyStockMovement.groupBy({ by: ['medicineId', 'kind'], _sum: { quantity: true } }),
+    db.pharmacyPurchaseItem.findMany({ distinct: ['medicineId'], select: { medicineId: true } }),
+    db.pharmacySaleLine.findMany({ where: { medicineId: { not: null } }, distinct: ['medicineId'], select: { medicineId: true } }),
   ]);
   const detailById = new Map(details.map((d) => [d.id, d]));
   const controlled = controlledIn(details);
   const stock = new Map<string, number>();
   const traded = new Set<string>();
+  const historyIds = new Set<string>();
   for (const m of movements) {
     stock.set(m.medicineId, (stock.get(m.medicineId) ?? 0) + (m._sum.quantity ?? 0));
+    historyIds.add(m.medicineId);
     if (m.kind !== 'OPENING') traded.add(m.medicineId);
   }
+  for (const p of purchaseItems) historyIds.add(p.medicineId);
+  for (const s of saleLines) if (s.medicineId) historyIds.add(s.medicineId);
   return medicines.map((m) => {
     const d = detailById.get(m.id);
     return {
@@ -77,6 +83,7 @@ export async function listProducts(): Promise<PharmacyProduct[]> {
       isActive: d?.isActive ?? true,
       stock: stock.get(m.id) ?? 0,
       hasTrade: traded.has(m.id),
+      hasHistory: historyIds.has(m.id),
     };
   });
 }
@@ -213,6 +220,28 @@ export async function addProductOpening(
     const m = await tx.medicine.findUnique({ where: { id: args.id } });
     if (!m || m.isDeleted) throw new Error('This product no longer exists.');
     await addOpeningStock(tx, m.id, formatMedicineDisplayName(m.name, m.mg), args.opening, actor);
+  });
+  return { ok: true };
+}
+
+/** Soft-delete a product into the Recycle Bin only if it has no stock, purchase, or sales history. */
+export async function removeProduct(id: string): Promise<{ ok: true }> {
+  const medicineId = String(id ?? '');
+  await writeTx(async (tx) => {
+    const medicine = await tx.medicine.findUnique({ where: { id: medicineId } });
+    if (!medicine || medicine.isDeleted) throw new Error('This product no longer exists.');
+    const [hasMovement, hasPurchase, hasSale] = await Promise.all([
+      tx.pharmacyStockMovement.findFirst({ where: { medicineId }, select: { id: true } }),
+      tx.pharmacyPurchaseItem.findFirst({ where: { medicineId }, select: { id: true } }),
+      tx.pharmacySaleLine.findFirst({ where: { medicineId }, select: { id: true } }),
+    ]);
+    if (hasMovement || hasPurchase || hasSale) {
+      throw new Error('This product has stock, purchase, or sales history and cannot be deleted. Make it inactive instead.');
+    }
+    await tx.medicine.update({
+      where: { id: medicineId },
+      data: { isDeleted: true, deletedAt: new Date() },
+    });
   });
   return { ok: true };
 }

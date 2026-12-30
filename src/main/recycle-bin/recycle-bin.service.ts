@@ -219,6 +219,7 @@ export async function purgeItem(entityType: RecycleBinEntityType, id: string): P
           throw new Error('This medicine has pharmacy stock history, so it cannot be deleted permanently.');
         }
         await tx.medicineBatch.deleteMany({ where: { medicineId: id } });
+        await tx.pharmacyProduct.deleteMany({ where: { id } });
         await tx.medicine.delete({ where: { id } });
       });
       break;

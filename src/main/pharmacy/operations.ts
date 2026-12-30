@@ -6,7 +6,7 @@ import { getBill, listBills, returnSale } from './bills.service';
 import { addCategory, assignCategory, listCategories, removeCategory, updateCategory } from './categories.service';
 import { countStock } from './count.service';
 import { getPharmacyOverview } from './overview.service';
-import { addProductOpening, importProducts, listProducts, listStock, saveProduct } from './products.service';
+import { addProductOpening, importProducts, listProducts, listStock, removeProduct, saveProduct } from './products.service';
 import { getPurchase, lastPurchase, listPurchases, returnPurchase, savePurchase } from './purchases.service';
 import { salesReport, taxReport } from './reports.service';
 import { listPosProducts, listPrescriptions, listUnbilledLabOrders, saveSale } from './sales.service';
@@ -43,6 +43,7 @@ export const PHARMACY_OPERATIONS: { [K in PharmacyOp]: Operation<K> } = {
   'products.save': { roles: manage, writes: true, run: saveProduct },
   'products.addOpening': { roles: manage, writes: true, run: addProductOpening },
   'products.import': { roles: manage, writes: true, run: (i, actor) => importProducts(i.rows, actor) },
+  'products.remove': { roles: manage, writes: true, run: (i) => removeProduct(i.id) },
   'categories.list': { roles: manage, run: listCategories },
   'categories.add': { roles: manage, writes: true, run: addCategory },
   'categories.update': { roles: manage, writes: true, run: updateCategory },
