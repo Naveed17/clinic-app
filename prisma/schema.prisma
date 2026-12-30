@@ -555,6 +555,7 @@ model CashTransaction {
   id        String   @id @default(uuid())
   tokenId   String?
   invoiceId String?
+  testTokenId String?
   type      String   // COLLECTION | REFUND
   amount    Decimal  @default(0)
   method    String   @default("CASH")
@@ -599,6 +600,72 @@ model DeletedRecord {
 }
 
 // On-demand Pharmacy module. See src/main/database/pharmacy-schema.ts for the rules.
+
+/// The clinic's own short list of tests (ECG, ultrasound). Not the lab's LabTest.
+model ClinicTest {
+  id        String   @id @default(uuid())
+  name      String
+  price     Decimal  @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// Token for tests done in the clinic. Kept apart from Token, which always belongs to a doctor.
+model TestToken {
+  id              String    @id @default(uuid())
+  tokenNumber     Int
+  date            String // YYYY-MM-DD
+  patientId       String
+  source          String    @default("OUTSIDE") // OUTSIDE | CLINIC
+  doctorId        String?
+  outsideDoctor   String?
+  subtotal        Decimal   @default(0)
+  discount        Decimal   @default(0)
+  total           Decimal   @default(0)
+  refunded        Decimal   @default(0)
+  method          String    @default("CASH")
+  status          String    @default("ACTIVE") // ACTIVE | CANCELLED
+  cancelledAt     DateTime?
+  cancelledBy     String?
+  cancelledReason String?
+  createdById     String?
+  createdByName   String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([date, tokenNumber])
+  @@index([patientId])
+}
+
+/// A test asked for by a doctor of the clinic, one row per test. Paid with a TestToken at the desk.
+model TestRequest {
+  id          String   @id @default(uuid())
+  patientId   String
+  doctorId    String
+  testId      String
+  name        String
+  status      String   @default("PENDING") // PENDING | DONE | REMOVED
+  testTokenId String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([patientId])
+  @@index([status, createdAt])
+  @@index([testTokenId])
+}
+
+model TestTokenItem {
+  id          String   @id @default(uuid())
+  testTokenId String
+  testId      String?
+  name        String
+  price       Decimal  @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([testTokenId])
+}
 
 model PharmacyProduct {
   id        String   @id

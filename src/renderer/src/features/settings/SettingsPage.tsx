@@ -56,12 +56,14 @@ import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined
 import LocalPharmacyOutlinedIcon from '@mui/icons-material/LocalPharmacyOutlined';
 import ApartmentOutlinedIcon from '@mui/icons-material/ApartmentOutlined';
 import CheckIcon from '@mui/icons-material/Check';
+import MonitorHeartOutlinedIcon from '@mui/icons-material/MonitorHeartOutlined';
 import { RecycleBinTab } from './RecycleBinTab';
 import { useUpdate } from '@/context/updateProvider';
 import { useDatabaseMode } from '@/context/DatabaseModeProvider';
 import { useSync } from '@/context/SyncContext';
 import { useAuth } from '@/features/auth/AuthContext';
 import { LicenceSettings } from '@/features/pharmacy/LicenceSettings';
+import { TestListSettings } from '@/features/tests/TestListSettings';
 import { SaleReset } from '@/features/pharmacy/SaleReset';
 import { useLicense, useRefreshLicenseModules } from '@/features/auth/LicenseModulesContext';
 import { ConfirmDialog, FormDialogTitle, dialogActionsSx, dialogContentSx, dialogPaperProps } from '@/components/DialogUI';
@@ -193,7 +195,7 @@ export function SettingsPage(): React.JSX.Element {
     }
   }, [updateError]);
 
-  const [settingsTab, setSettingsTab] = useState<'general' | 'announcements' | 'ai' | 'whatsapp' | 'pharmacy' | 'backup' | 'support' | 'recycle-bin'>('general');
+  const [settingsTab, setSettingsTab] = useState<'general' | 'announcements' | 'ai' | 'whatsapp' | 'pharmacy' | 'tests' | 'backup' | 'support' | 'recycle-bin'>('general');
   const [supportContact, setSupportContact] = useState<{ phone: string; email: string } | null>(null);
   const [supportLoading, setSupportLoading] = useState(false);
   const [waTesting, setWaTesting] = useState(false);
@@ -656,6 +658,7 @@ export function SettingsPage(): React.JSX.Element {
     if (settingsTab === 'ai' && !can('ai')) setSettingsTab('general');
     if (settingsTab === 'whatsapp' && !can('whatsapp')) setSettingsTab('general');
     if (settingsTab === 'pharmacy' && !can('pharmacy')) setSettingsTab('general');
+    if (settingsTab === 'tests' && !can('testTokens')) setSettingsTab('general');
   }, [can, settingsTab]);
 
   const supportPhone = supportContact?.phone || '';
@@ -795,7 +798,7 @@ export function SettingsPage(): React.JSX.Element {
             value={settingsTab}
             variant="scrollable"
             allowScrollButtonsMobile
-            onChange={(_, v: 'general' | 'announcements' | 'ai' | 'whatsapp' | 'pharmacy' | 'backup' | 'support' | 'recycle-bin') => {
+            onChange={(_, v: 'general' | 'announcements' | 'ai' | 'whatsapp' | 'pharmacy' | 'tests' | 'backup' | 'support' | 'recycle-bin') => {
               // The voice form is only there while its tab is open; the General form stays.
               if (!voiceUnsaved) setSettingsTab(v);
               else setQuestion({ title: 'Leave without saving?', message: 'The changed voice settings are not saved yet.', confirmLabel: 'Leave', cancelLabel: 'Keep editing', run: () => setSettingsTab(v) });
@@ -849,6 +852,14 @@ export function SettingsPage(): React.JSX.Element {
                 icon={<LocalPharmacyOutlinedIcon sx={{ fontSize: 18 }} />}
                 iconPosition="start"
                 label="Pharmacy"
+              />
+            )}
+            {can('testTokens') && (
+              <Tab
+                value="tests"
+                icon={<MonitorHeartOutlinedIcon sx={{ fontSize: 18 }} />}
+                iconPosition="start"
+                label="Tests"
               />
             )}
             <Tab
@@ -1486,6 +1497,8 @@ export function SettingsPage(): React.JSX.Element {
                 <SaleReset />
               </Stack>
             )}
+
+            {settingsTab === 'tests' && can('testTokens') && <TestListSettings />}
 
             {settingsTab === 'backup' && (
               <Stack spacing={2.5} sx={{ width: '100%', pb: 1 }}>

@@ -53,6 +53,8 @@ function shouldShowNotification(
   userId?: string,
 ): boolean {
   const entity = n.payload?.entity as string | undefined;
+  // Only the desk takes the fee.
+  if (entity === 'tests') return role === 'receptionist';
   if (role !== 'doctor') return true;
 
   if (entity === 'patient') return true;

@@ -1012,6 +1012,17 @@ const api = {
         'pharmacy:call', operation, input, getAuthContext().token,
       ),
   },
+  tests: {
+    call: (operation: string, input?: unknown) =>
+      call(
+        () =>
+          request(`/api/tests/${operation}`, { method: 'POST', body: JSON.stringify(input ?? {}) }).catch((err) => {
+            const old = err instanceof Error && /Cannot POST \/api\/tests/.test(err.message);
+            throw old ? new Error('CareFlow on the main PC is an older version. Update it there to use test tokens.') : err;
+          }),
+        'tests:call', operation, input, getAuthContext().token,
+      ),
+  },
   activity: {
     list: (input: unknown) =>
       call(() => request('/api/activity/list', { method: 'POST', body: JSON.stringify(input) }), 'activity:list', input, getAuthContext().token),

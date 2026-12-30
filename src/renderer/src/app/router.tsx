@@ -35,6 +35,7 @@ import { DoctorDetailPage } from '@/features/doctors/DoctorDetailPage';
 import { DoctorSchedulePage } from '@/features/doctors/DoctorSchedulePage';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { TokensPage } from '@/features/tokens/TokensPage';
+import { TestTokensPage } from '@/features/tests/TestTokensPage';
 import { WaitingRoomPage } from '@/features/waiting-room/WaitingRoomPage';
 import { WaitingDisplayPage } from '@/features/waiting-room/WaitingDisplayPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
@@ -350,6 +351,14 @@ const router = createHashRouter([
                 element: (
                   <RouteAccessGate route="/tokens">
                     <TokensPage />
+                  </RouteAccessGate>
+                ),
+              },
+              {
+                path: '/test-tokens',
+                element: (
+                  <RouteAccessGate route="/test-tokens">
+                    <TestTokensPage />
                   </RouteAccessGate>
                 ),
               },

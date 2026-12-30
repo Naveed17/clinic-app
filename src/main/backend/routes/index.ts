@@ -14,6 +14,7 @@ import { createSearchRouter } from './search.routes';
 import { createChatRouter } from './chat.routes';
 import { createMedicinesRouter } from './medicines.routes';
 import { createPharmacyRouter } from './pharmacy.routes';
+import { createTestsRouter } from './tests.routes';
 import { createSyncRouter } from './sync.routes';
 import { createRecycleBinRouter } from './recycle-bin.routes';
 import { createActivityRouter } from './activity.routes';
@@ -41,6 +42,7 @@ export function registerRoutes(app: Express, io: SocketIOServer): void {
   app.use('/api/chat', createChatRouter(io));
   app.use('/api/medicines', createMedicinesRouter(io));
   app.use('/api/pharmacy', createPharmacyRouter(io));
+  app.use('/api/tests', createTestsRouter(io));
   app.use('/api/activity', createActivityRouter());
   app.use('/api/recycle-bin', createRecycleBinRouter(io));
 }

@@ -20,6 +20,9 @@ declare global {
       pharmacy: {
         call: (operation: string, input?: unknown) => Promise<unknown>;
       };
+      tests: {
+        call: (operation: string, input?: unknown) => Promise<unknown>;
+      };
       medicines: {
         search: (query: string) => Promise<Medicine[]>;
         list: () => Promise<Medicine[]>;

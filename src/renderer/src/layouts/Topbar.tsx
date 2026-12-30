@@ -119,11 +119,13 @@ export function Topbar({ onMenuClick }: TopbarProps): React.JSX.Element {
 
   useEffect(() => {
     const unsubscribe = realtimeService.onNotification((n: RealtimeNotification) => {
+      // A test fee is for the desk only.
+      if (n.payload?.entity === 'tests' && user?.role !== 'receptionist') return;
       setNotificationCount((c) => c + 1);
       setNotifications((prev) => [n, ...prev].slice(0, 50));
     });
     return () => { unsubscribe(); };
-  }, []);
+  }, [user?.role]);
 
   return (
     <AppBar

@@ -26,6 +26,7 @@ export interface LicenseModules {
   whatsapp: boolean;
   ai: boolean;
   chat: boolean;
+  testTokens: boolean;
   [key: string]: boolean;
 }
 
@@ -45,6 +46,7 @@ const MODULE_KEYS = [
   'whatsapp',
   'ai',
   'chat',
+  'testTokens',
 ] as const satisfies ReadonlyArray<keyof LicenseModules>;
 
 const NO_MODULES_ENABLED: LicenseModules = {
@@ -63,6 +65,7 @@ const NO_MODULES_ENABLED: LicenseModules = {
   whatsapp: false,
   ai: false,
   chat: false,
+  testTokens: false,
 };
 
 /** Only known keys; missing/invalid → false (opt-in). */

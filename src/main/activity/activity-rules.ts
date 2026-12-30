@@ -1,3 +1,4 @@
+import { testTokenNumber } from '../../shared/clinicTests';
 import { getPrisma } from '../database/client';
 
 /** Loose on purpose: the same rule reads what a screen sent and what an HTTP request brought. */
@@ -16,7 +17,7 @@ export interface ActivityRule {
   repeats?: boolean;
 }
 
-const words = (...parts: unknown[]): string => parts.filter((p) => p !== null && p !== undefined && p !== '').join(', ');
+const words = (...parts: unknown[]): string => parts.filter((p) => p !== null && p !== undefined && p !== '' && p !== false).join(', ');
 const rs = (amount: unknown): string => (Number.isFinite(Number(amount)) ? `Rs. ${Number(amount).toLocaleString('en-PK')}` : '');
 const fullName = (p: Any): string => [p?.firstName, p?.lastName].filter(Boolean).join(' ');
 const minus = (n: unknown): string => String(n ?? '').toLowerCase().replaceAll('_', ' ');
@@ -58,6 +59,8 @@ async function deleted(item: Any): Promise<string> {
   const kind = String(item?.entityType ?? '');
   return words(kind && kind[0].toUpperCase() + kind.slice(1), Object.hasOwn(names, kind) && (await names[kind](item?.id)));
 }
+const testToken = (r: Any): string =>
+  words(testTokenNumber(Number(r?.tokenNumber)), r?.patient?.name, r?.items?.map((i: Any) => i.name).join(' + '), rs(r?.total));
 const first = (args: Any[]): unknown => args[0];
 const made = (_: Any[], result: Any): unknown => result?.id;
 const setTo = (input: Any): string => words(input?.password && 'new password', input?.isActive === false && 'login turned off');
@@ -89,6 +92,13 @@ const CHANNELS: Record<string, ActivityRule> = {
   'invoices:refund': { area: 'Billing', title: 'Gave money back', text: async ([id, amount, , reason]) => words(await invoice(id), rs(amount), reason), id: first },
   'invoices:void': { area: 'Billing', title: 'Voided a bill', text: ([id]) => invoice(id), id: first },
   'invoices:delete': { area: 'Billing', title: 'Deleted a bill', text: ([id]) => invoice(id), id: first },
+
+  'tests:list.save': { area: 'Tests', title: 'Saved a test', text: ([i]) => words(i?.name, rs(i?.price), i?.isActive === false && 'off'), id: made },
+  'tests:tokens.create': { area: 'Tests', title: 'Gave a test token', text: (_, r) => testToken(r), id: made },
+  'tests:tokens.refund': { area: 'Tests', title: 'Gave a test fee back', text: ([i], r) => words(testToken(r), `gave back ${rs(i?.amount)}`, i?.reason), id: made },
+  'tests:tokens.cancel': { area: 'Tests', title: 'Cancelled a test token', text: ([i], r) => words(testToken(r), i?.reason), id: made },
+  'tests:requests.create': { area: 'Tests', title: 'Sent a patient for a test', text: (_, r) => words(r?.patient?.name, r?.items?.map((i: Any) => i.name).join(' + ')) },
+  'tests:requests.remove': { area: 'Tests', title: 'Removed an unpaid test', text: (_, r) => String(r?.text ?? '') },
 
   'lab:create': { area: 'Lab', title: 'Ordered a lab test', text: (_, r) => lab(r?.id), id: made },
   'lab:update-status': { area: 'Lab', title: 'Changed a lab test', text: async ([id, status]) => words(await lab(id), minus(status)), id: first },
@@ -233,8 +243,8 @@ const ROUTES: Route[] = [
 ];
 
 export function matchRequest(method: string, path: string, body: Any): { name: string; args: Any[] } | null {
-  const operation = method === 'POST' && /^\/api\/pharmacy\/([\w.]+)$/.exec(path);
-  if (operation) return { name: `pharmacy:${operation[1]}`, args: [body] };
+  const operation = method === 'POST' && /^\/api\/(pharmacy|tests)\/([\w.]+)$/.exec(path);
+  if (operation) return { name: `${operation[1]}:${operation[2]}`, args: [body] };
   for (const [m, pattern, name, args] of ROUTES) {
     const found = m === method ? pattern.exec(path) : null;
     if (found) return { name, args: args(found.slice(1).map(decodeURIComponent), body) };

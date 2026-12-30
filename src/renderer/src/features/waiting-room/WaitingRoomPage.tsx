@@ -52,6 +52,7 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { useLicense } from '@/features/auth/LicenseModulesContext';
 import { PatientHistoryDialog } from '@/features/patients/PatientHistoryDialog';
 import { OrderLabDialog } from '@/features/lab/OrderLabDialog';
+import { SendForTestDialog } from '@/features/tests/SendForTestDialog';
 import { appointmentsService } from '@/services/appointments.service';
 import { VitalsDialog, VitalChips, PriorityBadge } from './VitalsDialog';
 import { WaitingDisplayPage } from './WaitingDisplayPage';
@@ -144,6 +145,7 @@ export function WaitingRoomPage(): React.JSX.Element {
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [labOrderToken, setLabOrderToken] = useState<Token | null>(null);
+  const [testToken, setTestToken] = useState<Token | null>(null);
   const [historyPatient, setHistoryPatient] = useState<Patient | undefined>();
   const [historyLoadingId, setHistoryLoadingId] = useState<string | null>(null);
   const [offDayOpen, setOffDayOpen] = useState(false);
@@ -938,6 +940,16 @@ export function WaitingRoomPage(): React.JSX.Element {
                         </Button>
                       )}
 
+                      {isDoctor && can('testTokens') && visitStarted && (
+                        <Button
+                          variant="outlined"
+                          onClick={() => setTestToken(currentToken)}
+                          sx={{ borderRadius: 2, fontWeight: 700, fontSize: 12.5, px: 1.5, py: 0.6 }}
+                        >
+                          Send for test
+                        </Button>
+                      )}
+
                       <Button
                         variant="outlined"
                         loading={skipMutation.isPending}
@@ -1469,6 +1481,13 @@ export function WaitingRoomPage(): React.JSX.Element {
           orderedById={user.id}
           tokenId={labOrderToken.id}
           onClose={() => setLabOrderToken(null)}
+        />
+      )}
+      {testToken && (
+        <SendForTestDialog
+          patientId={testToken.patientId}
+          patientName={[testToken.patient.firstName, testToken.patient.lastName].filter(Boolean).join(' ')}
+          onClose={() => setTestToken(null)}
         />
       )}
       {historyPatient && (

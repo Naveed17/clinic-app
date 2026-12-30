@@ -82,6 +82,7 @@ import { PrescriptionPrintPreview } from '@/features/tokens/PrescriptionPrintPre
 import { PatientDocumentsPanel } from '@/features/patients/PatientDocumentsPanel';
 import { LabOrderHistoryCard } from '@/features/lab/LabOrderResultView';
 import { OrderLabDialog } from '@/features/lab/OrderLabDialog';
+import { SendForTestDialog } from '@/features/tests/SendForTestDialog';
 import { VitalsDialog, PriorityBadge } from '@/features/waiting-room/VitalsDialog';
 import type { Appointment, AppointmentInput } from '@/types/appointment';
 import type { Patient, PatientInput } from '@/types/patient';
@@ -1099,6 +1100,7 @@ export function ConsultationPage(): React.JSX.Element {
   const [tab, setTab] = useState(0);
   const [rxToken, setRxToken] = useState<Token | null>(null);
   const [labOpen, setLabOpen] = useState(false);
+  const [testOpen, setTestOpen] = useState(false);
   const [vitalsOpen, setVitalsOpen] = useState(false);
   const [whatsAppOpen, setWhatsAppOpen] = useState(false);
   const [medicalInfoOpen, setMedicalInfoOpen] = useState(false);
@@ -2126,6 +2128,16 @@ export function ConsultationPage(): React.JSX.Element {
                   />
                 )}
 
+                {can('testTokens') && (
+                  <ActionBtn
+                    icon={<MonitorHeartOutlinedIcon sx={{ fontSize: 18 }} />}
+                    label="Send for Test"
+                    onClick={() => setTestOpen(true)}
+                    color="warning"
+                    fullWidth
+                  />
+                )}
+
                 {/* 3. Record / Update Vitals */}
                 <ActionBtn
                   icon={<MonitorHeartOutlinedIcon sx={{ fontSize: 18 }} />}
@@ -2223,6 +2235,10 @@ export function ConsultationPage(): React.JSX.Element {
             void invalidate();
           }}
         />
+      )}
+
+      {testOpen && (
+        <SendForTestDialog patientId={appointment.patientId} patientName={patientLabel} onClose={() => setTestOpen(false)} />
       )}
 
       {/* 3. Vitals Dialog */}

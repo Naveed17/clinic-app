@@ -23,6 +23,7 @@ import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
 import PercentOutlinedIcon from '@mui/icons-material/PercentOutlined';
 import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
+import MonitorHeartOutlinedIcon from '@mui/icons-material/MonitorHeartOutlined';
 import type { ReactNode } from 'react';
 import type { UserRole } from '@/features/auth/AuthContext';
 import type { AppRoute } from '@/app/access';
@@ -44,6 +45,7 @@ const ALL_NAV_ITEMS: NavigationItem[] = [
   { label: 'Patients',     path: '/patients',     icon: <GroupOutlinedIcon /> },
   { label: 'Appointments', path: '/appointments', icon: <CalendarMonthOutlinedIcon /> },
   { label: 'Tokens',       path: '/tokens',       icon: <ConfirmationNumberOutlinedIcon /> },
+  { label: 'Test Tokens',  path: '/test-tokens',  icon: <MonitorHeartOutlinedIcon /> },
   { label: 'Billing',      path: '/billing',      icon: <PaymentsOutlinedIcon /> },
   { label: 'Pharmacy POS', pharmacistLabel: 'POS', path: '/pharmacy/pos', icon: <PointOfSaleOutlinedIcon /> },
   { label: 'Prescriptions',   path: '/pharmacy/prescriptions', icon: <AssignmentOutlinedIcon /> },

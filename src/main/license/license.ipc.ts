@@ -220,6 +220,8 @@ const DEFAULT_MODULE_FALLBACKS: Record<string, boolean> = {
   whatsapp: false,
   ai: false,
   chat: true,
+  // Until the license server sends it: off for clinics, on while developing.
+  testTokens: !app.isPackaged,
 };
 
 /** Sync read of cached license modules (no network). Fallback to default if pending. */
@@ -369,6 +371,7 @@ const KNOWN_MODULE_KEYS = [
   'whatsapp',
   'ai',
   'chat',
+  'testTokens',
 ] as const;
 
 function normalizeModulesPayload(modules?: Record<string, boolean> | null): Record<string, boolean> {

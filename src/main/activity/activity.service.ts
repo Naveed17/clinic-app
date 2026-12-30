@@ -51,10 +51,11 @@ async function lookBefore(name: string, args: unknown[]): Promise<string> {
 
 /** Runs the work of a screen on this PC and writes it down. `token` is the login of that screen. */
 export async function watchIpc(channel: string, args: unknown[], token: string | undefined, run: () => unknown): Promise<unknown> {
-  const pharmacy = channel === 'pharmacy:call';
-  const name = pharmacy ? `pharmacy:${String(args[0])}` : channel;
+  // One channel for many operations.
+  const [, module] = /^(pharmacy|tests):call$/.exec(channel) ?? [];
+  const name = module ? `${module}:${String(args[0])}` : channel;
   if (!ruleOf(name)) return run();
-  const given = pharmacy ? [args[1]] : args;
+  const given = module ? [args[1]] : args;
   const before = await lookBefore(name, given);
   const result = await run();
   if (name === 'auth:login') {

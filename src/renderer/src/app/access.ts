@@ -8,6 +8,7 @@ export type AppRoute =
   | '/patients/:id'
   | '/appointments'
   | '/tokens'
+  | '/test-tokens'
   | '/waiting-room'
   | '/billing'
   | '/opd-reports'
@@ -44,6 +45,7 @@ export const ROUTE_ACCESS: Record<AppRoute, UserRole[]> = {
   '/appointments': ['doctor', 'receptionist'],
   '/consultation/:id': ['doctor'],
   '/tokens':       ['receptionist'],
+  '/test-tokens':  ['receptionist'],
   '/waiting-room': ['doctor', 'receptionist', 'admin'],
   '/billing':      ['receptionist'],
   '/opd-reports':  ['admin', 'receptionist'],
@@ -99,6 +101,7 @@ export const ROUTE_MODULE: Partial<Record<AppRoute, keyof LicenseModules>> = {
   '/lab-prices': 'labDashboard',
   '/statistics': 'statistics',
   '/tokens':     'tokens',
+  '/test-tokens': 'testTokens',
   '/doctors':    'manageDoctors',
   '/schedule':   'manageDoctors',
   '/patients/:id': 'managePatients',

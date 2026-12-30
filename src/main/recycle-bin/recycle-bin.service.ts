@@ -197,6 +197,10 @@ export async function purgeItem(entityType: RecycleBinEntityType, id: string): P
         }
 
         await tx.labOrder.deleteMany({ where: { patientId: id } });
+        const testTokens = await tx.testToken.findMany({ where: { patientId: id }, select: { id: true } });
+        await tx.testTokenItem.deleteMany({ where: { testTokenId: { in: testTokens.map((t) => t.id) } } });
+        await tx.testToken.deleteMany({ where: { patientId: id } });
+        await tx.testRequest.deleteMany({ where: { patientId: id } });
         await tx.patient.delete({ where: { id } });
       });
       break;

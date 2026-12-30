@@ -7,6 +7,7 @@ import { seedDefaultAdmin } from '../auth/seed';
 import { readCachedJson, readCachedText } from '../config/file-cache';
 import { logMainError } from '../crash-guard';
 import { ensurePharmacyTables } from './pharmacy-schema';
+import { ensureTestTokenTables } from './test-token-schema';
 
 function getSavedLicenseKey(): string | null {
   const userData = app.getPath('userData');
@@ -1180,6 +1181,8 @@ async function initializeDatabaseSchema(database: PrismaClient): Promise<void> {
     // An optional module must never stop a clinic from opening the app.
     console.error('[Database] Could not create the pharmacy tables:', err);
   }
+  // Not optional: the other fees of the clinic are written to CashTransaction too, with its new column.
+  await ensureTestTokenTables(database);
 
   await initializeSyncTombstones(database);
   await normalizeDateTimeStorage(database);
