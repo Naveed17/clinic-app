@@ -2,12 +2,12 @@ import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
 import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import UndoOutlinedIcon from '@mui/icons-material/UndoOutlined';
-import { Alert, Button, Chip, Stack, Typography } from '@mui/material';
+import { Alert, Button, Stack, Typography } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { testFeeHeld, testTokenNumber, type DueTests, type TestTokenRow } from '@shared/clinicTests';
 import { TableRowsSkeleton } from '@/components/LoadingUI';
-import { SearchField, TableBody, TableCell, TableHead, TablePageShell, TableRow, chipSx, tableSx } from '@/components/TableUI';
+import { SearchField, TableBody, TableCell, TableHead, TablePageShell, TableRow, tableSx } from '@/components/TableUI';
 import { DateField } from '@/features/pharmacy/DateFields';
 import { money, todayYmd } from '@/features/pharmacy/pharmacyApi';
 import { EmptyRow, Figure, RowAction } from '@/features/pharmacy/PharmacyTable';
@@ -15,15 +15,10 @@ import { printTestTokenSlip } from '@/utils/printTestTokenSlip';
 import { DueTestsCard } from './DueTestsCard';
 import { GiveBackDialog } from './GiveBackDialog';
 import { IssueTestTokenDialog } from './IssueTestTokenDialog';
+import { TestStatusChip } from './TestStatusChip';
 import { useTestsQuery } from './testsApi';
 
 const COLUMNS = 7;
-
-function StatusChip({ token }: { token: TestTokenRow }): React.JSX.Element {
-  if (token.status === 'CANCELLED') return <Chip size="small" label="CANCELLED" sx={chipSx} />;
-  if (token.refunded > 0) return <Chip size="small" color="warning" label={testFeeHeld(token) > 0 ? 'PART REFUNDED' : 'REFUNDED'} sx={chipSx} />;
-  return <Chip size="small" color="success" label="PAID" sx={chipSx} />;
-}
 
 /** The desk's test tokens of a day: patients who come for an ECG or an ultrasound, with or without a doctor here. */
 export function TestTokensPage(): React.JSX.Element {
@@ -99,7 +94,7 @@ export function TestTokensPage(): React.JSX.Element {
                   sub={t.refunded > 0 ? `${money(t.refunded)} given back` : t.discount > 0 ? `${money(t.discount)} discount` : undefined}
                 />
               </TableCell>
-              <TableCell><StatusChip token={t} /></TableCell>
+              <TableCell><TestStatusChip token={t} /></TableCell>
               <TableCell align="right">
                 <Stack direction="row" spacing={0.75} justifyContent="flex-end">
                   <RowAction label="Print" icon={<PrintOutlinedIcon />} disabled={print.isPending} onClick={() => print.mutate(t)} />

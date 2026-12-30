@@ -1,8 +1,9 @@
 import { Document, Image, Page, StyleSheet, Text, View } from '@react-pdf/renderer';
+import { testFeeHeld, testTokenNumber, type TestsReport } from '@shared/clinicTests';
 import type { OpdDailyReport } from '@/types/report';
 import { DEFAULT_CLINIC_LOGO } from '@/utils/clinicBrandLogo';
 
-export type OpdPrintSection = 'all' | 'invoices' | 'fees';
+export type OpdPrintSection = 'all' | 'invoices' | 'fees' | 'tests';
 
 export type OpdReportClinic = {
   clinicName?: string | null;
@@ -250,6 +251,8 @@ function statusLabel(status: string): string {
   return map[status] || status;
 }
 
+const TESTS_NOTE = 'Cancelled test tokens are not in the totals. A test fee given back is counted on the day of its token.';
+
 function reportCopy(section: OpdPrintSection): { title: string; slogan: string; note: string } {
   if (section === 'invoices') {
     return {
@@ -264,6 +267,9 @@ function reportCopy(section: OpdPrintSection): { title: string; slogan: string; 
       slogan: 'Doctor consultation fees',
       note: 'Doctor fees are consultation amounts after follow-up discounts, minus refunds.',
     };
+  }
+  if (section === 'tests') {
+    return { title: 'Tests', slogan: 'Tests done in the clinic', note: TESTS_NOTE };
   }
   return {
     title: 'Daily OPD Report',
@@ -285,13 +291,100 @@ function KpiRow({ items }: { items: Array<[string, string]> }): React.JSX.Elemen
   );
 }
 
+function TestsSection({ tests }: { tests: TestsReport }): React.JSX.Element {
+  const shown = tests.rows.slice(0, 200);
+  return (
+    <View>
+      <View style={styles.sectionTitleWrap}>
+        <Text style={styles.sectionTitle}>Tests</Text>
+        <View style={styles.sectionTitleLine} />
+      </View>
+      <KpiRow
+        items={[
+          ['Tokens', `${tests.count}${tests.cancelled ? ` (+${tests.cancelled} cancelled)` : ''}`],
+          ['Billed', money(tests.billed)],
+          ['Discount', money(tests.discount)],
+          ['Refunded', money(tests.refunded)],
+          ['Received', money(tests.received)],
+        ]}
+      />
+      {tests.byTest.length > 0 ? (
+        <View style={styles.table}>
+          <View style={styles.tableHeader} wrap={false}>
+            <Text style={[styles.th, { width: '60%' }]}>Test</Text>
+            <Text style={[styles.th, styles.numBold, { width: '15%' }]}>Done</Text>
+            <Text style={[styles.th, styles.numBold, { width: '25%' }]}>Billed</Text>
+          </View>
+          {tests.byTest.map((t) => (
+            <View key={t.name} style={styles.tableRow} wrap={false}>
+              <Text style={[styles.td, { width: '60%', paddingRight: 4 }]}>{t.name}</Text>
+              <Text style={[styles.num, { width: '15%' }]}>{String(t.count)}</Text>
+              <Text style={[styles.num, { width: '25%' }]}>{money(t.billed)}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      <View style={styles.table}>
+        <View style={styles.tableHeader} wrap={false}>
+          <Text style={[styles.th, { width: '9%' }]}>Token</Text>
+          <Text style={[styles.th, { width: '17%' }]}>Patient</Text>
+          <Text style={[styles.th, { width: '18%' }]}>Tests</Text>
+          <Text style={[styles.th, { width: '16%' }]}>Asked by</Text>
+          <Text style={[styles.th, styles.numBold, { width: '10%' }]}>Fee</Text>
+          <Text style={[styles.th, styles.numBold, { width: '10%' }]}>Discount</Text>
+          <Text style={[styles.th, styles.numBold, { width: '10%' }]}>Refunded</Text>
+          <Text style={[styles.th, styles.numBold, { width: '10%' }]}>Received</Text>
+        </View>
+        {shown.length === 0 ? (
+          <Text style={styles.empty}>No test tokens in this period.</Text>
+        ) : (
+          shown.map((t, index) => (
+            <View key={t.id} style={index === shown.length - 1 ? styles.tableRowLast : styles.tableRow} wrap={false}>
+              <View style={{ width: '9%', paddingRight: 4 }}>
+                <Text style={styles.tdBold}>{testTokenNumber(t.tokenNumber)}</Text>
+                {tests.dateFrom !== tests.dateTo ? <Text style={styles.metaLabel}>{t.date.slice(8)}/{t.date.slice(5, 7)}</Text> : null}
+              </View>
+              <Text style={[styles.td, { width: '17%', paddingRight: 4 }]}>{t.patient.name}</Text>
+              <Text style={[styles.td, { width: '18%', paddingRight: 4 }]}>
+                {t.items.map((i) => i.name).join(' + ')}{t.status === 'CANCELLED' ? ' (cancelled)' : ''}
+              </Text>
+              <Text style={[styles.td, { width: '16%', paddingRight: 4 }]}>
+                {t.source === 'CLINIC' ? t.doctorName : ['Outside', t.doctorName].filter(Boolean).join(': ')}
+              </Text>
+              <Text style={[styles.num, { width: '10%' }]}>{money(t.subtotal)}</Text>
+              <Text style={[styles.num, { width: '10%' }]}>{money(t.discount)}</Text>
+              <Text style={[styles.num, { width: '10%' }]}>{money(t.refunded)}</Text>
+              <Text style={[styles.num, { width: '10%' }]}>{money(testFeeHeld(t))}</Text>
+            </View>
+          ))
+        )}
+        {tests.rows.length > shown.length ? (
+          <Text style={[styles.empty, { marginTop: 4 }]}>
+            Showing the first {shown.length} of {tests.rows.length} test tokens. The totals include all of them.
+          </Text>
+        ) : null}
+        <View style={styles.tableFooter} wrap={false}>
+          <Text style={[styles.tdBold, { width: '60%' }]}>Totals{tests.cancelled ? ' without cancelled' : ''}</Text>
+          <Text style={[styles.numBold, { width: '10%' }]}>{money(tests.billed)}</Text>
+          <Text style={[styles.numBold, { width: '10%' }]}>{money(tests.discount)}</Text>
+          <Text style={[styles.numBold, { width: '10%' }]}>{money(tests.refunded)}</Text>
+          <Text style={[styles.numBold, { width: '10%' }]}>{money(tests.received)}</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export function OpdReportDocument({
   report,
+  tests,
   clinic,
   logoSrc = DEFAULT_CLINIC_LOGO,
   section = 'all',
 }: {
   report: OpdDailyReport;
+  /** Only for a clinic with test tokens. */
+  tests?: TestsReport;
   clinic: OpdReportClinic;
   logoSrc?: string;
   section?: OpdPrintSection;
@@ -304,6 +397,7 @@ export function OpdReportDocument({
   const copy = reportCopy(section);
   const showInvoices = section === 'all' || section === 'invoices';
   const showFees = section === 'all' || section === 'fees';
+  const shownTests = section === 'all' || section === 'tests' ? tests : undefined;
   const pdfInvoices = report.invoices.rows.slice(0, 200);
   const pdfFees = report.fees.rows.slice(0, 200);
 
@@ -511,9 +605,11 @@ export function OpdReportDocument({
           </View>
         ) : null}
 
+        {shownTests ? <TestsSection tests={shownTests} /> : null}
+
         <Text style={styles.notes}>
           <Text style={{ fontFamily: 'Helvetica-Bold' }}>Note: </Text>
-          {copy.note}
+          {copy.note}{section === 'all' && tests ? ` ${TESTS_NOTE}` : ''}
         </Text>
         <Text
           style={styles.pageNum}

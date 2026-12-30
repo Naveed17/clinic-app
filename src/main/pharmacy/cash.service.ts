@@ -15,6 +15,7 @@ interface SavedCount {
   note: string;
   /** Fees are recorded on the PC that took them only, so the count brings them along. */
   fees: number;
+  tests?: number;
   at: string;
   by: string;
 }
@@ -42,8 +43,8 @@ export async function cashDay(input: { date: string }, actor: ActorContext): Pro
     db.payment.findMany({ where: { paidAt: within } }),
     db.pharmacySaleLine.findMany({ where: { kind: 'RETURN', createdAt: within } }),
     db.pharmacySupplierLedger.findMany({ where: { kind: { in: ['PAYMENT', 'REVERSAL'] }, method: 'CASH', createdAt: within } }),
-    db.$queryRawUnsafe<Array<{ type: string; amount: number; method: string; userId: string | null; userName: string | null }>>(
-      `SELECT "type", "amount", "method", "userId", "userName" FROM "CashTransaction" WHERE "createdAt" BETWEEN ? AND ?`,
+    db.$queryRawUnsafe<Array<{ type: string; amount: number; method: string; userId: string | null; userName: string | null; testTokenId: string | null }>>(
+      `SELECT "type", "amount", "method", "userId", "userName", "testTokenId" FROM "CashTransaction" WHERE "createdAt" BETWEEN ? AND ?`,
       dayStart.getTime(),
       dayEnd.getTime(),
     ),
@@ -62,7 +63,7 @@ export async function cashDay(input: { date: string }, actor: ActorContext): Pro
     const known = people.get(userId);
     if (known) return known;
     const person: CashPerson = {
-      userId, name: name || 'Not recorded', sales: 0, fees: 0, returns: 0, suppliers: 0, notCash: 0,
+      userId, name: name || 'Not recorded', sales: 0, fees: 0, tests: 0, returns: 0, suppliers: 0, notCash: 0,
       opening: 0, counted: null, note: '', countedAt: null, countedBy: null, expected: 0,
     };
     people.set(userId, person);
@@ -85,8 +86,9 @@ export async function cashDay(input: { date: string }, actor: ActorContext): Pro
     const amount = Number(f.amount) * (f.type === 'REFUND' ? -1 : 1);
     if (!amount) continue;
     const person = personOf(f.userId, f.userName);
-    if (f.method === 'CASH') person.fees += amount;
-    else person.notCash += amount;
+    if (f.method !== 'CASH') person.notCash += amount;
+    else if (f.testTokenId) person.tests += amount;
+    else person.fees += amount;
   }
   if (date === todayPK() && !people.has(actor.userId ?? '')) {
     const me = await db.user.findUnique({ where: { id: actor.userId ?? '' }, select: { role: true } });
@@ -106,6 +108,7 @@ export async function cashDay(input: { date: string }, actor: ActorContext): Pro
     person.countedAt = saved.at ?? null;
     person.countedBy = saved.by ?? null;
     if (!person.fees) person.fees = Number(saved.fees ?? 0);
+    if (!person.tests) person.tests = Number(saved.tests ?? 0);
   }
 
   const list = [...people.values()]
@@ -115,10 +118,11 @@ export async function cashDay(input: { date: string }, actor: ActorContext): Pro
       name: names.get(p.userId) ?? p.name,
       sales: roundMoney(p.sales),
       fees: roundMoney(p.fees),
+      tests: roundMoney(p.tests),
       returns: roundMoney(p.returns),
       suppliers: roundMoney(p.suppliers),
       notCash: roundMoney(p.notCash),
-      expected: roundMoney(p.opening + p.sales + p.fees - p.returns - p.suppliers),
+      expected: roundMoney(p.opening + p.sales + p.fees + p.tests - p.returns - p.suppliers),
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
   return { people: list };
@@ -136,9 +140,9 @@ export async function saveCash(input: PharmacyOpInput<'cash.save'>, actor: Actor
   const opening = roundMoney(requireAmount(input.opening, 'Cash at the start'));
   const counted = input.counted === null ? null : roundMoney(requireAmount(input.counted, 'Cash counted'));
   const now = await cashDay({ date }, actor);
-  const fees = now.people.find((p) => p.userId === user.id)?.fees ?? 0;
+  const person = now.people.find((p) => p.userId === user.id);
   const saved: SavedCount = {
-    opening, counted, fees, note: cleanText(input.note) ?? '', at: new Date().toISOString(), by: actor.userName ?? '',
+    opening, counted, fees: person?.fees ?? 0, tests: person?.tests ?? 0, note: cleanText(input.note) ?? '', at: new Date().toISOString(), by: actor.userName ?? '',
   };
   await writeTx((tx) => writeRow(tx, idOf(date, user.id), saved));
   return { ok: true };

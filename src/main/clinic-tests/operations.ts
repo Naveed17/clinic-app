@@ -5,7 +5,7 @@ import type { AppRole } from '../backend/types';
 import { isLicenseModuleEnabled } from '../license/license.ipc';
 import type { ActorContext } from '../utils/audit';
 import { listDueTests, listPatientRequests, removeTestRequests, requestTests } from './requests.service';
-import { cancelTestToken, createTestToken, listTests, listTestTokens, refundTestToken, saveTest } from './tests.service';
+import { cancelTestToken, createTestToken, listTests, listTestTokens, refundTestToken, saveTest, testsReport } from './tests.service';
 
 type Operation<K extends TestOp> = {
   roles: AppRole[];
@@ -21,6 +21,7 @@ const OPERATIONS: { [K in TestOp]: Operation<K> } = {
   'list.get': { roles: ['admin', 'receptionist', 'doctor'], run: () => listTests() },
   'list.save': { roles: ['admin'], writes: true, run: saveTest },
   'tokens.list': { roles: ['receptionist'], run: listTestTokens },
+  'report.get': { roles: ['admin', 'receptionist'], run: testsReport },
   'tokens.create': { roles: ['receptionist'], writes: true, run: createTestToken },
   'tokens.refund': { roles: ['receptionist'], writes: true, run: refundTestToken },
   'tokens.cancel': { roles: ['receptionist'], writes: true, run: cancelTestToken },

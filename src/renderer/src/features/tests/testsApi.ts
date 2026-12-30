@@ -12,6 +12,6 @@ export async function testsCall<K extends TestOp>(operation: K, input: TestOpInp
 }
 
 /** All keys start with 'tests', which the realtime hook reloads after any change. */
-export function useTestsQuery<K extends TestOp>(operation: K, input: TestOpInput<K>): UseQueryResult<TestOpOutput<K>> {
-  return useQuery({ queryKey: ['tests', operation, input ?? null], queryFn: () => testsCall(operation, input) });
+export function useTestsQuery<K extends TestOp>(operation: K, input: TestOpInput<K>, enabled = true): UseQueryResult<TestOpOutput<K>> {
+  return useQuery({ queryKey: ['tests', operation, input ?? null], queryFn: () => testsCall(operation, input), enabled });
 }

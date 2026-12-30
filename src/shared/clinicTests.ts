@@ -77,11 +77,32 @@ export interface DueTests {
 /** An unpaid request leaves the desk's list after this. */
 export const TEST_REQUEST_DAYS = 7;
 
+/** The test tokens of a period. Money given back is counted on the day of its token. */
+export interface TestsReport {
+  dateFrom: string;
+  dateTo: string;
+  /** The newest first. */
+  rows: TestTokenRow[];
+  /** Fees of the list, before discount. Cancelled tokens are left out of all figures but `cancelled`. */
+  billed: number;
+  discount: number;
+  refunded: number;
+  /** What stays with the clinic. */
+  received: number;
+  count: number;
+  outside: number;
+  cancelled: number;
+  /** How often each test was done, with its fees before discount and refunds. */
+  byTest: Array<{ name: string; count: number; billed: number }>;
+}
+
 /** Every operation with its input and output. */
 export interface TestOperations {
   'list.get': { in: undefined; out: ClinicTest[] };
   'list.save': { in: { id?: string; name: string; price: number; isActive: boolean }; out: ClinicTest };
   'tokens.list': { in: { date: string }; out: TestTokenRow[] };
+  /** With `doctorId` only what this doctor of the clinic asked for. */
+  'report.get': { in: { dateFrom: string; dateTo: string; doctorId?: string }; out: TestsReport };
   'tokens.create': { in: TestTokenInput; out: TestTokenRow };
   'tokens.refund': { in: { id: string; amount: number; reason: string; method: string }; out: TestTokenRow };
   /** Gives back what is still held of the fee. */
@@ -97,6 +118,28 @@ export type TestOpOutput<K extends TestOp> = TestOperations[K]['out'];
 
 /** The T keeps it apart from the numbers of the doctors' tokens. */
 export const testTokenNumber = (n: number): string => `T-${String(n).padStart(3, '0')}`;
+
+export function summarizeTests(rows: TestTokenRow[]): Omit<TestsReport, 'dateFrom' | 'dateTo' | 'rows'> {
+  const done = rows.filter((t) => t.status === 'ACTIVE');
+  const sum = (of: (t: TestTokenRow) => number): number => roundMoney(done.reduce((total, t) => total + of(t), 0));
+  const byTest = new Map<string, { name: string; count: number; billed: number }>();
+  for (const item of done.flatMap((t) => t.items)) {
+    const test = byTest.get(item.name) ?? { name: item.name, count: 0, billed: 0 };
+    test.count += 1;
+    test.billed = roundMoney(test.billed + item.price);
+    byTest.set(item.name, test);
+  }
+  return {
+    billed: sum((t) => t.subtotal),
+    discount: sum((t) => t.discount),
+    refunded: sum((t) => t.refunded),
+    received: sum(testFeeHeld),
+    count: done.length,
+    outside: done.filter((t) => t.source === 'OUTSIDE').length,
+    cancelled: rows.length - done.length,
+    byTest: [...byTest.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+  };
+}
 
 /** Money of the fee that is still with the clinic. */
 export const testFeeHeld = (t: { total: number; refunded: number }): number => roundMoney(Math.max(0, t.total - t.refunded));

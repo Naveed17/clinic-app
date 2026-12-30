@@ -122,7 +122,7 @@ export function CashPage(): React.JSX.Element {
               <NameCell name={p.name} sub={p.notCash !== 0 && `Card and bank ${money(p.notCash)}, not in the cash`} />
             </TableCell>
             <TableCell align="right"><Figure value={money(p.opening)} /></TableCell>
-            <TableCell align="right"><Figure value={money(p.sales + p.fees)} sub={parts([['Bills', p.sales], ['Fees', p.fees]])} /></TableCell>
+            <TableCell align="right"><Figure value={money(p.sales + p.fees + p.tests)} sub={parts([['Bills', p.sales], ['Fees', p.fees], ['Tests', p.tests]])} /></TableCell>
             <TableCell align="right"><Figure value={money(p.returns + p.suppliers)} sub={parts([['Returns', p.returns], ['Suppliers', p.suppliers]])} /></TableCell>
             <TableCell align="right"><Figure value={money(p.expected)} color="primary.main" /></TableCell>
             <TableCell align="right">

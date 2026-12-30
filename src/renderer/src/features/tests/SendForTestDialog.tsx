@@ -1,7 +1,7 @@
 import CloseOutlinedIcon from '@mui/icons-material/CloseOutlined';
 import MonitorHeartOutlinedIcon from '@mui/icons-material/MonitorHeartOutlined';
 import {
-  Alert, Box, Button, Checkbox, Chip, Dialog, DialogActions, DialogContent, FormControlLabel, Stack, Typography,
+  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, Stack, Typography,
 } from '@mui/material';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -11,8 +11,8 @@ import {
 } from '@/components/DialogUI';
 import { chipSx } from '@/components/TableUI';
 import { useAuth } from '@/features/auth/AuthContext';
-import { money } from '@/features/pharmacy/pharmacyApi';
 import { RowAction } from '@/features/pharmacy/PharmacyTable';
+import { TestPicker } from './TestPicker';
 import { testsCall, useTestsQuery } from './testsApi';
 
 function RequestChip({ request: r }: { request: TestRequest }): React.JSX.Element {
@@ -57,23 +57,7 @@ export function SendForTestDialog({
         <Stack spacing={2.5} sx={{ pt: 0.5 }}>
           {problem && <Alert severity="error">{problem.message}</Alert>}
           {list && tests.length === 0 && <Alert severity="info">No tests to choose yet. The admin adds them in Settings, Tests.</Alert>}
-          <Box>
-            {tests.map((t) => (
-              <Box key={t.id} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <FormControlLabel
-                  label={t.name}
-                  disabled={isDue(t.id)}
-                  control={
-                    <Checkbox
-                      checked={chosen.includes(t.id)}
-                      onChange={(_, on) => setChosen(on ? [...chosen, t.id] : chosen.filter((id) => id !== t.id))}
-                    />
-                  }
-                />
-                <Typography fontSize={13.5} fontWeight={700} color="text.secondary">{isDue(t.id) ? 'Already sent' : money(t.price)}</Typography>
-              </Box>
-            ))}
-          </Box>
+          <TestPicker tests={tests} value={chosen} onChange={setChosen} isSent={isDue} />
           {requests.length > 0 && (
             <Box>
               <Typography variant="body2" fontWeight={700} sx={{ mb: 1 }}>Last {TEST_REQUEST_DAYS} days</Typography>

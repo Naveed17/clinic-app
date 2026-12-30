@@ -3,6 +3,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
+import MonitorHeartOutlinedIcon from '@mui/icons-material/MonitorHeartOutlined';
 import LocalHospitalOutlinedIcon from '@mui/icons-material/LocalHospitalOutlined';
 import UndoOutlinedIcon from '@mui/icons-material/UndoOutlined';
 import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined';
@@ -50,7 +51,11 @@ import {
   TableHead,
   TableRow,
 } from '@/components/TableUI';
+import { summarizeTests, testFeeHeld, testTokenNumber, type TestsReport } from '@shared/clinicTests';
 import { DoctorAvatar } from '@/components/DoctorAvatar';
+import { useLicense } from '@/features/auth/LicenseModulesContext';
+import { TestsByNameCard, TestsReportTable } from '@/features/tests/TestsReportTables';
+import { useTestsQuery } from '@/features/tests/testsApi';
 import { reportsService } from '@/services/reports.service';
 import type { OpdDailyReport } from '@/types/report';
 import type { TokenPerson } from '@/types/token';
@@ -178,6 +183,8 @@ function formatInvoiceWhen(iso: string): string {
   return new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short' });
 }
 
+type ReportTab = 'invoices' | 'fees' | 'tests';
+
 function exportToCsv<T extends object>(filename: string, rows: T[], headers: { key: string; label: string }[]) {
   if (!rows || rows.length === 0) return;
   const headerLine = headers.map(h => `"${h.label.replace(/"/g, '""')}"`).join(',');
@@ -202,7 +209,7 @@ export function OpdReportsPage(): React.JSX.Element {
   const [dateFrom, setDateFrom] = useState(todayYmd);
   const [dateTo, setDateTo] = useState(todayYmd);
   const [doctorId, setDoctorId] = useState('');
-  const [tab, setTab] = useState<'invoices' | 'fees'>('invoices');
+  const [tab, setTab] = useState<ReportTab>('invoices');
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 300);
   const [feeTypeFilter, setFeeTypeFilter] = useState('ALL');
@@ -210,7 +217,7 @@ export function OpdReportsPage(): React.JSX.Element {
   const [page, setPage] = useState(0);
   const [rowsPerPage] = useState(10);
   const [isPageChanging, setIsPageChanging] = useState(false);
-  const [preview, setPreview] = useState<{ report: OpdDailyReport; section: OpdPrintSection } | null>(null);
+  const [preview, setPreview] = useState<{ report: OpdDailyReport; tests?: TestsReport; section: OpdPrintSection } | null>(null);
 
   // Remember which preset was clicked: on a Monday "This Week" and on the 1st "This Month" have the same
   // range as "Today", so matching by dates alone would always highlight "Today".
@@ -262,6 +269,11 @@ export function OpdReportsPage(): React.JSX.Element {
     refetchOnMount: 'always',
   });
 
+  const { can } = useLicense();
+  const withTests = can('testTokens');
+  const testsQuery = useTestsQuery('report.get', { dateFrom, dateTo, ...(doctorId ? { doctorId } : {}) }, withTests);
+  const tests = withTests ? testsQuery.data : undefined;
+
   const data = report.data;
   const q = debouncedSearch.trim().toLowerCase();
   const activeStatus = statusFilter.trim().toUpperCase();
@@ -290,9 +302,40 @@ export function OpdReportsPage(): React.JSX.Element {
     });
   }, [data, q, feeTypeFilter, activeStatus]);
 
+  const testRows = useMemo(
+    () => (tests?.rows ?? []).filter((t) => {
+      const status = t.status === 'CANCELLED' ? 'CANCELLED' : t.refunded > 0 ? 'REFUNDED' : 'PAID';
+      if (activeStatus !== 'ALL' && status !== activeStatus) return false;
+      return !q || [testTokenNumber(t.tokenNumber), t.patient.name, t.patient.mrNumber, t.doctorName ?? '', t.source === 'OUTSIDE' ? 'outside' : '', ...t.items.map((i) => i.name)]
+        .some((v) => v.toLowerCase().includes(q));
+    }),
+    [tests, q, activeStatus],
+  );
+  const testTotals = useMemo(() => summarizeTests(testRows), [testRows]);
+
+  // What the parts shared by all sections say for the chosen one.
+  const view = {
+    invoices: {
+      title: 'Invoices & Billing', icon: <ReceiptLongOutlinedIcon sx={{ fontSize: 19 }} />, count: invoiceRows.length, countLabel: 'Invoices',
+      print: 'Print Invoices', search: 'Search invoice or patient...', one: 'Bills', none: 'No bills yet', ready: Boolean(data),
+    },
+    fees: {
+      title: 'Doctor Fees (Tokens)', icon: <LocalHospitalOutlinedIcon sx={{ fontSize: 19 }} />, count: feeRows.length, countLabel: 'Tokens',
+      print: 'Print Doctor Fees', search: 'Search token, patient or MR#...', one: 'Patients', none: 'No visits yet', ready: Boolean(data),
+    },
+    tests: {
+      title: 'Tests', icon: <MonitorHeartOutlinedIcon sx={{ fontSize: 19 }} />, count: testRows.length, countLabel: 'Test tokens',
+      print: 'Print Tests', search: 'Search token, patient or test...', one: 'Tokens', none: 'No tests yet', ready: Boolean(data && tests),
+    },
+  }[tab];
+  // A full print must not leave the tests out without a word.
+  const allReady = Boolean(data) && (!withTests || Boolean(tests));
+
   const paginatedInvoiceRows = useMemo(() => {
     return invoiceRows.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
   }, [invoiceRows, page, rowsPerPage]);
+
+  const paginatedTestRows = useMemo(() => testRows.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage), [testRows, page, rowsPerPage]);
 
   const paginatedFeeRows = useMemo(() => {
     return feeRows.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
@@ -377,6 +420,40 @@ export function OpdReportsPage(): React.JSX.Element {
           { key: 'refunded', label: 'Refunded (Rs)' },
         ]
       );
+    } else if (tab === 'tests') {
+      exportToCsv(
+        `OPD_Tests_${dateFrom}_${dateTo}`,
+        testRows.map((t) => ({
+          token: testTokenNumber(t.tokenNumber),
+          date: t.date,
+          patient: t.patient.name,
+          mrNumber: t.patient.mrNumber,
+          tests: t.items.map((i) => i.name).join(' + '),
+          source: t.source === 'OUTSIDE' ? 'Outside' : 'Clinic',
+          doctor: t.doctorName ?? '',
+          status: t.status === 'CANCELLED' ? 'Cancelled' : t.refunded > 0 ? 'Refunded' : 'Paid',
+          method: t.method,
+          fee: t.subtotal,
+          discount: t.discount,
+          refunded: t.refunded,
+          received: testFeeHeld(t),
+        })),
+        [
+          { key: 'token', label: 'Token #' },
+          { key: 'date', label: 'Date' },
+          { key: 'patient', label: 'Patient Name' },
+          { key: 'mrNumber', label: 'MR Number' },
+          { key: 'tests', label: 'Tests' },
+          { key: 'source', label: 'Asked From' },
+          { key: 'doctor', label: 'Doctor' },
+          { key: 'status', label: 'Status' },
+          { key: 'method', label: 'Paid By' },
+          { key: 'fee', label: 'Fee (Rs)' },
+          { key: 'discount', label: 'Discount (Rs)' },
+          { key: 'refunded', label: 'Refunded (Rs)' },
+          { key: 'received', label: 'Received (Rs)' },
+        ]
+      );
     } else {
       exportToCsv(
         `OPD_Doctor_Fees_${dateFrom}_${dateTo}`,
@@ -409,7 +486,43 @@ export function OpdReportsPage(): React.JSX.Element {
     setDoctorId('');
   };
 
-  const summaryCards = tab === 'invoices'
+  const cardColors = (color: string) => ({ color, bg: alpha(color, 0.08), borderColor: alpha(color, 0.25) });
+  const summaryCards = tab === 'tests'
+    ? [
+      {
+        label: 'Test Tokens',
+        value: String(tests?.count ?? 0),
+        subText: `${tests?.outside ?? 0} outside · ${(tests?.count ?? 0) - (tests?.outside ?? 0)} doctors here`,
+        badge: `${tests?.cancelled ?? 0} cancelled`,
+        icon: <MonitorHeartOutlinedIcon fontSize="medium" />,
+        ...cardColors(theme.palette.primary.main),
+      },
+      {
+        label: 'Test Fees',
+        value: money(tests?.billed ?? 0),
+        subText: 'Before discount and refunds',
+        badge: 'Billed',
+        icon: <AssessmentOutlinedIcon fontSize="medium" />,
+        ...cardColors(theme.palette.info.main),
+      },
+      {
+        label: 'Discount & Refunds',
+        value: money((tests?.discount ?? 0) + (tests?.refunded ?? 0)),
+        subText: `${money(tests?.discount ?? 0)} off · ${money(tests?.refunded ?? 0)} back`,
+        badge: 'Relief',
+        icon: <UndoOutlinedIcon fontSize="medium" />,
+        ...cardColors(theme.palette.warning.main),
+      },
+      {
+        label: 'Received',
+        value: money(tests?.received ?? 0),
+        subText: 'What stays with the clinic',
+        badge: 'Net',
+        icon: <AccountBalanceWalletOutlinedIcon fontSize="medium" />,
+        ...cardColors(theme.palette.success.main),
+      },
+    ]
+    : tab === 'invoices'
     ? [
       {
         label: 'Total Invoices',
@@ -515,7 +628,7 @@ export function OpdReportsPage(): React.JSX.Element {
 
   function handlePrint(section: OpdPrintSection): void {
     if (!data) return;
-    setPreview({ report: data, section });
+    setPreview({ report: data, tests, section });
   }
 
   // ── Look & feel (shared with the Dashboard cards) ──
@@ -590,8 +703,13 @@ export function OpdReportsPage(): React.JSX.Element {
       { label: 'Refunded / Void', count: counts.closed, color: theme.palette.text.disabled },
     ];
   })();
-  const donutItems = tab === 'invoices' ? invoiceStatusLegend : feeLegend;
-  const donutTotal = tab === 'invoices' ? (data?.invoices.rows.length ?? 0) : (data?.fees.count ?? 0);
+  const testLegend = [
+    { label: 'From outside', count: tests?.outside ?? 0, color: theme.palette.primary.main },
+    { label: 'Doctors here', count: (tests?.count ?? 0) - (tests?.outside ?? 0), color: theme.palette.info.main },
+    { label: 'Cancelled', count: tests?.cancelled ?? 0, color: theme.palette.text.disabled },
+  ];
+  const donutItems = tab === 'tests' ? testLegend : tab === 'invoices' ? invoiceStatusLegend : feeLegend;
+  const donutTotal = tab === 'tests' ? (tests?.rows.length ?? 0) : tab === 'invoices' ? (data?.invoices.rows.length ?? 0) : (data?.fees.count ?? 0);
   const donutBackground = (() => {
     if (donutTotal <= 0) return `conic-gradient(${donutTrack} 0 100%)`;
     let start = 0;
@@ -635,6 +753,15 @@ export function OpdReportsPage(): React.JSX.Element {
       count: feeRows.length,
       icon: <LocalHospitalOutlinedIcon sx={{ fontSize: 18 }} />,
     },
+    ...(withTests
+      ? [{
+        value: 'tests' as const,
+        label: 'Tests',
+        hint: 'ECG, ultrasound and others',
+        count: testRows.length,
+        icon: <MonitorHeartOutlinedIcon sx={{ fontSize: 18 }} />,
+      }]
+      : []),
   ];
   const datePresets: { key: 'today' | 'yesterday' | 'week' | 'month'; label: string }[] = [
     { key: 'today', label: 'Today' },
@@ -852,7 +979,7 @@ export function OpdReportsPage(): React.JSX.Element {
 
                 <Button
                   variant="outlined"
-                  disabled={!data || (tab === 'invoices' ? invoiceRows.length === 0 : feeRows.length === 0)}
+                  disabled={!view.ready || view.count === 0}
                   startIcon={<FileDownloadOutlinedIcon />}
                   onClick={handleExportCsv}
                   sx={{
@@ -872,7 +999,7 @@ export function OpdReportsPage(): React.JSX.Element {
                 </Button>
                 <Button
                   variant="contained"
-                  disabled={!data}
+                  disabled={!allReady}
                   startIcon={<PrintOutlinedIcon />}
                   onClick={() => handlePrint('all')}
                   sx={{
@@ -911,7 +1038,7 @@ export function OpdReportsPage(): React.JSX.Element {
         >
           <Tabs
             value={tab}
-            onChange={(_e, next: 'invoices' | 'fees') => {
+            onChange={(_e, next: ReportTab) => {
               setTab(next);
               setSearch('');
               setStatusFilter('ALL');
@@ -980,13 +1107,13 @@ export function OpdReportsPage(): React.JSX.Element {
               );
             })}
           </Tabs>
-          <Typography fontSize={12} color="text.secondary" sx={{ px: 1.5, display: { xs: 'none', md: 'block' } }}>
+          <Typography fontSize={12} color="text.secondary" sx={{ px: 1.5, display: { xs: 'none', [withTests ? 'xl' : 'md']: 'block' } }}>
             Cards, summary and table below follow this selection
           </Typography>
         </Paper>
 
         {/* ── Cards row: Doctor card · Donut card · KPI cards ── */}
-        {report.isLoading ? (
+        {report.isLoading || (tab === 'tests' && testsQuery.isLoading) ? (
           <StatCardsSkeleton count={summaryCards.length} />
         ) : (
           <Box
@@ -1039,7 +1166,9 @@ export function OpdReportsPage(): React.JSX.Element {
                   {selectedDoctor ? `Dr. ${doctorLabel(selectedDoctor).replace(/^Dr\.?\s*/i, '')}` : 'All Doctors'}
                 </Typography>
                 <Typography fontSize={12} color="text.secondary">
-                  {selectedDoctorRow
+                  {tab === 'tests' && selectedDoctor
+                    ? `${tests?.count ?? 0} test tokens · Received ${money(tests?.received ?? 0)}`
+                    : selectedDoctorRow
                     ? `${selectedDoctorRow.tokens} tokens · Net ${money(selectedDoctorRow.net)}`
                     : 'Use the arrows to pick a doctor'}
                 </Typography>
@@ -1048,7 +1177,7 @@ export function OpdReportsPage(): React.JSX.Element {
               <Stack direction="row" spacing={1} justifyContent="center">
                 <Tooltip title="Print all">
                   <span>
-                    <IconButton aria-label="Print all" onClick={() => handlePrint('all')} disabled={!data} sx={squareBtnSx}>
+                    <IconButton aria-label="Print all" onClick={() => handlePrint('all')} disabled={!allReady} sx={squareBtnSx}>
                       <PrintOutlinedIcon fontSize="small" />
                     </IconButton>
                   </span>
@@ -1058,7 +1187,7 @@ export function OpdReportsPage(): React.JSX.Element {
                     <IconButton
                       aria-label="Export CSV"
                       onClick={handleExportCsv}
-                      disabled={!data || (tab === 'invoices' ? invoiceRows.length === 0 : feeRows.length === 0)}
+                      disabled={!view.ready || view.count === 0}
                       sx={squareBtnSx}
                     >
                       <FileDownloadOutlinedIcon fontSize="small" />
@@ -1080,21 +1209,23 @@ export function OpdReportsPage(): React.JSX.Element {
               <Stack direction="row" alignItems="flex-start" justifyContent="space-between" spacing={1}>
                 <Box sx={{ minWidth: 0 }}>
                   <Typography fontWeight={800} fontSize={15} noWrap>
-                    {tab === 'invoices' ? 'Bill Status' : 'OPD Checkup Distribution'}
+                    {tab === 'tests' ? 'Who Asked for the Test' : tab === 'invoices' ? 'Bill Status' : 'OPD Checkup Distribution'}
                   </Typography>
                   <Typography fontSize={11.5} color="text.secondary" noWrap>
-                    {tab === 'invoices'
+                    {tab === 'tests'
+                      ? `Received: ${money(tests?.received ?? 0)}`
+                      : tab === 'invoices'
                       ? `Collected: ${money(totalCollected)} of ${money(totalBilled)}`
                       : `${data?.fees.byDoctor.length ?? 0} Active Doctors · Net: ${money(data?.fees.net ?? 0)}`}
                   </Typography>
                 </Box>
-                <Tooltip title={tab === 'invoices' ? 'Print invoices' : 'Print doctor fees'}>
+                <Tooltip title={view.print}>
                   <span>
                     <IconButton
                       size="small"
-                      aria-label={tab === 'invoices' ? 'Print invoices' : 'Print doctor fees'}
-                      onClick={() => handlePrint(tab === 'invoices' ? 'invoices' : 'fees')}
-                      disabled={!data}
+                      aria-label={view.print}
+                      onClick={() => handlePrint(tab)}
+                      disabled={!view.ready}
                       sx={roundBtnSx}
                     >
                       <PrintOutlinedIcon sx={{ fontSize: 16 }} />
@@ -1106,7 +1237,7 @@ export function OpdReportsPage(): React.JSX.Element {
               <Box sx={{ display: 'grid', placeItems: 'center', py: 1.75 }}>
                 <Box
                   role="img"
-                  aria-label={tab === 'invoices' ? `${donutTotal} bills` : `${donutTotal} patients`}
+                  aria-label={`${donutTotal} ${view.one.toLowerCase()}`}
                   sx={{ width: 150, height: 150, borderRadius: '50%', background: donutBackground, display: 'grid', placeItems: 'center' }}
                 >
                   <Box sx={{ width: 112, height: 112, borderRadius: '50%', bgcolor: 'background.paper', display: 'grid', placeItems: 'center', textAlign: 'center' }}>
@@ -1115,9 +1246,7 @@ export function OpdReportsPage(): React.JSX.Element {
                         {donutTotal}
                       </Typography>
                       <Typography fontSize={11} color="text.secondary" fontWeight={600} sx={{ mt: 0.4 }}>
-                        {donutTotal > 0
-                          ? (tab === 'invoices' ? 'Bills' : 'Patients')
-                          : (tab === 'invoices' ? 'No bills yet' : 'No visits yet')}
+                        {donutTotal > 0 ? view.one : view.none}
                       </Typography>
                     </Box>
                   </Box>
@@ -1375,6 +1504,10 @@ export function OpdReportsPage(): React.JSX.Element {
           </Paper>
         ) : null}
 
+        {tab === 'tests' && tests && tests.byTest.length > 0 ? (
+          <TestsByNameCard byTest={tests.byTest} sx={{ ...cardSx, overflow: 'hidden' }} />
+        ) : null}
+
         {/* Main List & Table Paper */}
         <Paper
           elevation={0}
@@ -1384,7 +1517,7 @@ export function OpdReportsPage(): React.JSX.Element {
             position: 'relative',
           }}
         >
-          <FetchingBar show={(report.isFetching && !report.isLoading) || isPageChanging} />
+          <FetchingBar show={(report.isFetching && !report.isLoading) || (tab === 'tests' && testsQuery.isFetching && !testsQuery.isLoading) || isPageChanging} />
 
           {/* Table Header Controls */}
           <Box
@@ -1414,12 +1547,12 @@ export function OpdReportsPage(): React.JSX.Element {
                   bgcolor: alpha(theme.palette.primary.main, isDark ? 0.16 : 0.1),
                 }}
               >
-                {tab === 'invoices' ? <ReceiptLongOutlinedIcon sx={{ fontSize: 19 }} /> : <LocalHospitalOutlinedIcon sx={{ fontSize: 19 }} />}
+                {view.icon}
               </Box>
               <Typography fontWeight={800} fontSize={15} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                {tab === 'invoices' ? 'Invoices & Billing' : 'Doctor Fees (Tokens)'}
+                {view.title}
                 <Chip
-                  label={String(tab === 'invoices' ? invoiceRows.length : feeRows.length)}
+                  label={String(view.count)}
                   size="small"
                   color="primary"
                   sx={{ fontWeight: 700, height: 20, fontSize: 11, borderRadius: 99 }}
@@ -1473,6 +1606,12 @@ export function OpdReportsPage(): React.JSX.Element {
                       <MenuItem key="IN_PROGRESS" value="IN_PROGRESS">In Progress</MenuItem>,
                       <MenuItem key="SKIPPED" value="SKIPPED">Skipped</MenuItem>,
                     ]
+                    : tab === 'tests'
+                    ? [
+                      <MenuItem key="PAID" value="PAID">Paid</MenuItem>,
+                      <MenuItem key="REFUNDED" value="REFUNDED">Refunded</MenuItem>,
+                      <MenuItem key="CANCELLED" value="CANCELLED">Cancelled</MenuItem>,
+                    ]
                     : [
                       <MenuItem key="PAID" value="PAID">Paid</MenuItem>,
                       <MenuItem key="PARTIALLY_PAID" value="PARTIALLY_PAID">Partial</MenuItem>,
@@ -1486,7 +1625,7 @@ export function OpdReportsPage(): React.JSX.Element {
               <SearchField
                 value={search}
                 onChange={setSearch}
-                placeholder={tab === 'invoices' ? 'Search invoice or patient...' : 'Search token, patient or MR#...'}
+                placeholder={view.search}
                 sx={{ width: { xs: '100%', sm: 240 }, '& .MuiOutlinedInput-root': { borderRadius: 99 } }}
               />
 
@@ -1500,9 +1639,9 @@ export function OpdReportsPage(): React.JSX.Element {
 
               <Button
                 variant="contained"
-                disabled={!data || (tab === 'invoices' ? invoiceRows.length === 0 : feeRows.length === 0)}
+                disabled={!view.ready || view.count === 0}
                 startIcon={<PrintOutlinedIcon />}
-                onClick={() => handlePrint(tab === 'invoices' ? 'invoices' : 'fees')}
+                onClick={() => handlePrint(tab)}
                 sx={{
                   borderRadius: 999,
                   fontWeight: 800,
@@ -1513,7 +1652,7 @@ export function OpdReportsPage(): React.JSX.Element {
                   boxShadow: (th) => `0 4px 14px ${alpha(th.palette.primary.main, 0.4)}`,
                 }}
               >
-                {tab === 'invoices' ? 'Print Invoices' : 'Print Doctor Fees'}
+                {view.print}
               </Button>
             </Stack>
           </Box>
@@ -1524,9 +1663,15 @@ export function OpdReportsPage(): React.JSX.Element {
             </Alert>
           ) : null}
 
+          {testsQuery.error && withTests ? (
+            <Alert severity="error" sx={{ m: 2, borderRadius: '14px' }}>The tests were not loaded: {testsQuery.error.message}</Alert>
+          ) : null}
+
           {/* Table Container */}
           <Box sx={{ px: 2, py: 1.5, maxHeight: 'calc(100vh - 300px)', overflow: 'auto' }}>
-            {tab === 'invoices' ? (
+            {tab === 'tests' ? (
+              <TestsReportTable rows={paginatedTestRows} loading={testsQuery.isLoading} withDate={isRange} />
+            ) : tab === 'invoices' ? (
               <Table stickyHeader sx={{ borderCollapse: 'separate', borderSpacing: '0 6px' }}>
                 <TableHead sx={tableSx.head}>
                   <TableRow>
@@ -1765,7 +1910,7 @@ export function OpdReportsPage(): React.JSX.Element {
           </Box>
 
           {/* Dynamic Table Footer Summary Bar */}
-          {((tab === 'invoices' ? invoiceRows.length : feeRows.length) > 0) && (
+          {(view.count > 0) && (
             <Box
               sx={{
                 px: 2.5,
@@ -1781,10 +1926,22 @@ export function OpdReportsPage(): React.JSX.Element {
               }}
             >
               <Typography variant="caption" fontWeight={700} color="text.secondary">
-                Filtered Total: {tab === 'invoices' ? `${invoiceRows.length} Invoices` : `${feeRows.length} Tokens`}
+                Filtered Total: {view.count} {view.countLabel}
               </Typography>
 
-              {tab === 'invoices' ? (
+              {tab === 'tests' ? (
+                <Stack direction="row" spacing={3} alignItems="center" flexWrap="wrap">
+                  <Typography fontSize={13} color="text.secondary">
+                    Fees: <strong style={{ color: theme.palette.text.primary }}>{money(testTotals.billed)}</strong>
+                  </Typography>
+                  <Typography fontSize={13} color="warning.main">
+                    Discount & Refunds: <strong>{money(testTotals.discount + testTotals.refunded)}</strong>
+                  </Typography>
+                  <Typography fontSize={13} color="success.main">
+                    Received: <strong>{money(testTotals.received)}</strong>
+                  </Typography>
+                </Stack>
+              ) : tab === 'invoices' ? (
                 <Stack direction="row" spacing={3} alignItems="center" flexWrap="wrap">
                   <Typography fontSize={13} color="text.secondary">
                     Total Billed: <strong style={{ color: theme.palette.text.primary }}>{money(invoiceTotals.total)}</strong>
@@ -1818,12 +1975,12 @@ export function OpdReportsPage(): React.JSX.Element {
           )}
 
           {/* Pagination */}
-          {(tab === 'invoices' ? invoiceRows.length : feeRows.length) > rowsPerPage ? (
+          {view.count > rowsPerPage ? (
             <Box sx={{ borderTop: '1px solid', borderColor: 'divider' }}>
               <TablePager
                 page={page}
                 rowsPerPage={rowsPerPage}
-                total={tab === 'invoices' ? invoiceRows.length : feeRows.length}
+                total={view.count}
                 onPageChange={handlePageChange}
               />
             </Box>
@@ -1835,6 +1992,7 @@ export function OpdReportsPage(): React.JSX.Element {
       {preview ? (
         <OpdReportPrint
           report={preview.report}
+          tests={preview.tests}
           section={preview.section}
           onClose={() => setPreview(null)}
         />

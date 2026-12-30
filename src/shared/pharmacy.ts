@@ -815,6 +815,8 @@ export interface CashPerson {
   sales: number;
   /** Consultation fees and old balances. */
   fees: number;
+  /** Fees of the test tokens, such as an ECG. */
+  tests: number;
   /** Given back to patients. */
   returns: number;
   /** Paid to suppliers. */

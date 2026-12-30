@@ -3,7 +3,9 @@ import { getPrisma } from '../database/client';
 import { cleanText, requireAmount, writeTx, type Tx } from '../pharmacy/stock';
 import type { ActorContext } from '../utils/audit';
 import { todayPK } from '../utils/date';
-import { testFeeHeld, testTokenNumber, type ClinicTest, type TestOpInput, type TestTokenInput, type TestTokenRow } from '../../shared/clinicTests';
+import {
+  summarizeTests, testFeeHeld, testTokenNumber, type ClinicTest, type TestOpInput, type TestsReport, type TestTokenInput, type TestTokenRow,
+} from '../../shared/clinicTests';
 import { dateOfBirthToAgeParts } from '../../shared/patientAge';
 import { PAYMENT_METHODS } from '../../shared/pharmacy';
 import { roundMoney } from '../../shared/tokenFee';
@@ -45,6 +47,12 @@ async function rowsOf(db: Tx, tokens: TokenTable[]): Promise<TestTokenRow[]> {
   ]);
   const patientById = new Map(patients.map((p) => [p.id, p]));
   const doctorById = new Map(doctors.map((d) => [d.id, `Dr. ${d.firstName} ${d.lastName}`.trim()]));
+  const itemsByToken = new Map<string, TestTokenRow['items']>();
+  for (const i of items) {
+    const list = itemsByToken.get(i.testTokenId) ?? [];
+    list.push({ name: i.name, price: Number(i.price) });
+    itemsByToken.set(i.testTokenId, list);
+  }
   return tokens.map((t) => {
     const p = patientById.get(t.patientId);
     return {
@@ -61,7 +69,7 @@ async function rowsOf(db: Tx, tokens: TokenTable[]): Promise<TestTokenRow[]> {
       },
       source: t.source === 'CLINIC' ? 'CLINIC' : 'OUTSIDE',
       doctorName: t.doctorId ? (doctorById.get(t.doctorId) ?? null) : t.outsideDoctor,
-      items: items.filter((i) => i.testTokenId === t.id).map((i) => ({ name: i.name, price: Number(i.price) })),
+      items: itemsByToken.get(t.id) ?? [],
       subtotal: Number(t.subtotal),
       discount: Number(t.discount),
       total: Number(t.total),
@@ -76,10 +84,30 @@ async function rowsOf(db: Tx, tokens: TokenTable[]): Promise<TestTokenRow[]> {
 
 const rowOf = async (db: Tx, token: TokenTable): Promise<TestTokenRow> => (await rowsOf(db, [token]))[0]!;
 
+function requireDate(date: unknown): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) throw new Error('Choose a date.');
+  return String(date);
+}
+
 export async function listTestTokens(input: { date: string }): Promise<TestTokenRow[]> {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(input.date))) throw new Error('Choose a date.');
+  const date = requireDate(input.date);
   const db = getPrisma();
-  return rowsOf(db, await db.testToken.findMany({ where: { date: input.date }, orderBy: { tokenNumber: 'desc' } }));
+  return rowsOf(db, await db.testToken.findMany({ where: { date }, orderBy: { tokenNumber: 'desc' } }));
+}
+
+export async function testsReport(input: TestOpInput<'report.get'>): Promise<TestsReport> {
+  const dateFrom = requireDate(input.dateFrom);
+  const dateTo = requireDate(input.dateTo);
+  if (dateFrom > dateTo) throw new Error('The first day is after the last day.');
+  const db = getPrisma();
+  const tokens = await db.testToken.findMany({
+    where: { date: { gte: dateFrom, lte: dateTo }, ...(input.doctorId ? { doctorId: input.doctorId } : {}) },
+    orderBy: [{ date: 'desc' }, { tokenNumber: 'desc' }],
+  });
+  // In parts: a long period has more tokens than one query may name.
+  const rows: TestTokenRow[] = [];
+  for (let i = 0; i < tokens.length; i += 500) rows.push(...(await rowsOf(db, tokens.slice(i, i + 500))));
+  return { dateFrom, dateTo, rows, ...summarizeTests(rows) };
 }
 
 function requireMethod(method: unknown): string {

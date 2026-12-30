@@ -1,7 +1,6 @@
 import MonitorHeartOutlinedIcon from '@mui/icons-material/MonitorHeartOutlined';
 import {
-  Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, FormControlLabel, FormHelperText, MenuItem, Stack, ToggleButton,
-  ToggleButtonGroup, Typography,
+  Alert, Box, Button, Dialog, DialogActions, DialogContent, MenuItem, Stack, ToggleButton, ToggleButtonGroup, Typography,
 } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -14,9 +13,10 @@ import {
 } from '@/components/DialogUI';
 import { PatientAutocomplete } from '@/components/PatientAutocomplete';
 import { FormNumber, FormText } from '@/features/pharmacy/FormFields';
-import { money, num } from '@/features/pharmacy/pharmacyApi';
+import { num } from '@/features/pharmacy/pharmacyApi';
 import { amountText, onSubmit, requiredText, useZodForm } from '@/features/pharmacy/zodForm';
 import type { TokenPerson } from '@/types/token';
+import { TestPicker } from './TestPicker';
 import { testsCall, useTestsQuery } from './testsApi';
 
 /** With `due` it starts from what a doctor asked for. */
@@ -92,24 +92,7 @@ export function IssueTestTokenDialog({
               error={Boolean(errors.patientId)}
               helperText={errors.patientId?.message}
             />
-            <Box>
-              <Typography variant="body2" fontWeight={700} sx={{ mb: 0.5 }}>Tests</Typography>
-              {tests.map((t) => (
-                <Box key={t.id} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <FormControlLabel
-                    label={t.name}
-                    control={
-                      <Checkbox
-                        checked={testIds.includes(t.id)}
-                        onChange={(_, on) => form.setValue('testIds', on ? [...testIds, t.id] : testIds.filter((id) => id !== t.id))}
-                      />
-                    }
-                  />
-                  <Typography fontSize={13.5} fontWeight={700} color="text.secondary">{money(t.price)}</Typography>
-                </Box>
-              ))}
-              {errors.testIds && <FormHelperText error>{errors.testIds.message}</FormHelperText>}
-            </Box>
+            <TestPicker tests={tests} value={testIds} onChange={(ids) => form.setValue('testIds', ids)} error={errors.testIds?.message} />
             <Box>
               <Typography variant="body2" fontWeight={700} sx={{ mb: 1 }}>Who asked for the test?</Typography>
               <ToggleButtonGroup exclusive fullWidth size="small" color="primary" value={source} onChange={(_, v) => v && form.setValue('source', v)}>

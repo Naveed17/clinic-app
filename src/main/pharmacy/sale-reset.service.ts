@@ -216,12 +216,14 @@ async function noteExactTimes(tx: Tx, now: number): Promise<void> {
   );
 }
 
-/** The daily counts of the drawer. The fees in them belong to the consultations and stay. */
+/** The daily counts of the drawer. The fees in them belong to the consultations and tests and stay. */
 async function clearCashCounts(tx: Tx): Promise<void> {
   const rows = await tx.pharmacyProduct.findMany({ where: { id: { startsWith: CASH_ID }, packUnits: { not: null } } });
   for (const row of rows) {
-    const fees = Number(readJson<{ fees: number }>(row.packUnits).fees ?? 0);
-    await tx.pharmacyProduct.update({ where: { id: row.id }, data: { packUnits: fees ? JSON.stringify({ fees }) : null } });
+    const saved = readJson<{ fees: number; tests: number }>(row.packUnits);
+    const fees = Number(saved.fees ?? 0);
+    const tests = Number(saved.tests ?? 0);
+    await tx.pharmacyProduct.update({ where: { id: row.id }, data: { packUnits: fees || tests ? JSON.stringify({ fees, tests }) : null } });
   }
 }
 

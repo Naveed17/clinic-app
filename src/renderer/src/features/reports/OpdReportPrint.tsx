@@ -2,6 +2,7 @@ import { Alert, Box, Button, Dialog, DialogContent, Stack, Typography } from '@m
 import CloseOutlinedIcon from '@mui/icons-material/CloseOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import { useEffect, useMemo, useState } from 'react';
+import type { TestsReport } from '@shared/clinicTests';
 import type { OpdDailyReport } from '@/types/report';
 import { getClinicLogoDataUrl } from '@/utils/clinicBrandLogo';
 import { PdfBlobPreview } from '@/utils/PdfBlobPreview';
@@ -10,10 +11,12 @@ import { OpdReportDocument, type OpdPrintSection } from '@/features/reports/OpdR
 
 export function OpdReportPrint({
   report,
+  tests,
   section = 'all',
   onClose,
 }: {
   report: OpdDailyReport;
+  tests?: TestsReport;
   section?: OpdPrintSection;
   onClose: () => void;
 }): React.JSX.Element {
@@ -60,6 +63,9 @@ export function OpdReportPrint({
     report.fees.net,
     report.fees.unpaid ?? 0,
     report.fees.discounted,
+    tests?.rows.length ?? '',
+    tests?.received ?? '',
+    tests?.refunded ?? '',
     clinic.clinicName,
     clinic.clinicPhone,
     logoSrc.slice(0, 48),
@@ -69,6 +75,7 @@ export function OpdReportPrint({
     () => (
       <OpdReportDocument
         report={report}
+        tests={tests}
         clinic={clinic}
         logoSrc={logoSrc}
         section={section}
@@ -79,7 +86,7 @@ export function OpdReportPrint({
   );
 
   const title =
-    section === 'invoices' ? 'OPD invoices PDF' : section === 'fees' ? 'Doctor fees PDF' : 'OPD report PDF';
+    section === 'invoices' ? 'OPD invoices PDF' : section === 'fees' ? 'Doctor fees PDF' : section === 'tests' ? 'Tests PDF' : 'OPD report PDF';
 
   async function handlePrint(): Promise<void> {
     setPrinting(true);
