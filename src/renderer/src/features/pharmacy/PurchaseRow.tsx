@@ -269,7 +269,7 @@ function Row({ control, at, line, product, products, active, onActive, onChoose,
           <FormNumber control={control} name={`lines.${at}.discount`} size="small" fullWidth sx={fieldSx} placeholder="0" slotProps={PERCENT} />
         </Box>
         <Box>
-          <FieldLabel>Tax (Rs.)</FieldLabel>
+          <FieldLabel>{`Tax / ${product?.baseUnit ?? 'unit'}`}</FieldLabel>
           <FormNumber control={control} name={`lines.${at}.tax`} size="small" fullWidth sx={fieldSx} placeholder="0" slotProps={rupees('Tax')} />
         </Box>
         <Box>

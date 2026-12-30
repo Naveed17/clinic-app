@@ -349,7 +349,7 @@ export interface PurchaseLineInput {
   freeQuantity: number;
   /** Per entered unit, before the bill's discount and tax. */
   unitCost: number;
-  /** Per entered unit vendor tax (optional, defaults to 0). */
+  /** Per base unit vendor tax (optional, defaults to 0). */
   unitTax?: number;
   /** New sale price per entered unit. 0 keeps the current price. */
   salePrice: number;
@@ -416,7 +416,7 @@ export interface PurchaseDetail extends PurchaseSummary {
     unitCost: number;
     unitTax?: number;
     lineTotal: number;
-    /** What one base unit really cost, after discount, tax and free goods. */
+    /** What was paid for one base unit, after discount, tax and free goods. */
     baseCost: number;
     /** Base units that can still go back: not returned yet and still in stock. */
     returnable: number;
@@ -620,8 +620,10 @@ export interface PosProduct {
   controlled: boolean;
   /** Per base unit. */
   salePrice: number;
-  /** Per base unit vendor tax (defaults to 0). */
+  /** Per base unit vendor tax of the batch that is sold first. */
   unitTax?: number;
+  /** The batches in the order they are sold, each with its own tax. Missing from an older main PC. */
+  taxBatches?: TaxBatch[];
   /** The smallest unit: what stock and prices are counted in. */
   baseUnit: string;
   packs: PackUnit[];
@@ -671,6 +673,8 @@ export interface SaleInput {
   discount: number;
   /** The percent on the screen. Saving stops when the admin has changed it since. */
   taxRate?: number;
+  /** The item tax on the screen. Saving stops when it has changed since. */
+  itemTax?: number;
   notes?: string | null;
   /** Who prescribed the controlled medicines of the bill. */
   doctor?: string | null;
@@ -714,6 +718,38 @@ export function saleTotals(
   const subtotal = lines.reduce((sum, l) => sum + lineAmount(l.quantity, l.unitPrice), 0);
   const tax = roundMoney((Math.max(0, subtotal - discount) * taxRate) / 100);
   return { subtotal, tax, total: Math.round(roundMoney(subtotal - discount + tax)) };
+}
+
+/** Base units of a batch on the shelf, and the tax on each of them. */
+export interface TaxBatch {
+  quantity: number;
+  unitTax: number;
+}
+
+/**
+ * Item tax of every line: the same sums on the screen and when saving. The batches are used up in
+ * the order they are sold, over all lines of the bill, and each has its own tax. What the shelf
+ * does not cover is taken from the last batch.
+ */
+export function itemTaxes(
+  lines: Array<{ medicineId: string | null; baseQuantity: number }>,
+  batchesOf: (medicineId: string) => TaxBatch[],
+): number[] {
+  const shelves = new Map<string, TaxBatch[]>();
+  return lines.map(({ medicineId, baseQuantity }) => {
+    if (!medicineId || !(baseQuantity > 0)) return 0;
+    const shelf = shelves.get(medicineId) ?? batchesOf(medicineId).map((b) => ({ ...b }));
+    shelves.set(medicineId, shelf);
+    let rest = baseQuantity;
+    let tax = 0;
+    for (const b of shelf) {
+      const take = Math.min(rest, Math.max(0, b.quantity));
+      tax += take * b.unitTax;
+      b.quantity -= take;
+      rest -= take;
+    }
+    return roundMoney(tax + rest * (shelf.at(-1)?.unitTax ?? 0));
+  });
 }
 
 /** Share whole rupees by weight: the parts are whole too and always add up to the amount. */

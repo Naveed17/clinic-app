@@ -8,7 +8,6 @@ import PercentOutlinedIcon from '@mui/icons-material/PercentOutlined';
 import PointOfSaleOutlinedIcon from '@mui/icons-material/PointOfSaleOutlined';
 import { TableRowsSkeleton } from '@/components/LoadingUI';
 import { TablePager, TablePageShell, chipSx, tableSx } from '@/components/TableUI';
-import { useAuth } from '@/features/auth/AuthContext';
 import { ColorTile } from './ColorTile';
 import { PeriodPicker } from './PeriodPicker';
 import { billCount, money, saveCsv, thisMonth, usePharmacyQuery } from './pharmacyApi';
@@ -22,7 +21,6 @@ const rateText = (rate: number | null): string => (rate === null ? '—' : `${ra
 /** The sales tax of a period, bill by bill. Tax given back with a return is a line of its own, with a minus. */
 export function TaxPage(): React.JSX.Element {
   const { palette } = useTheme();
-  const { user } = useAuth();
   const [range, setRange] = useState(thisMonth);
   const [page, setPage] = useState(0);
   const { data, isLoading, isFetching, error } = usePharmacyQuery('reports.tax', range);

@@ -49,6 +49,30 @@ function purchaseMoment(day: string): Date {
 }
 
 /**
+ * What one base unit of every line cost, and what was paid for it. The bill's discount and tax are
+ * shared over the lines by value, but the tax of a line stays with that line. That tax is paid by
+ * the patient on top of the price, so it is no cost: the supplier gives it back on a return.
+ */
+function unitCosts(
+  bill: { subtotal: unknown; discount: unknown; tax: unknown },
+  lines: Array<{ quantity: number; unitSize: number; baseQuantity: number; unitTax: unknown; lineTotal: unknown }>,
+): Array<{ cost: number; paid: number }> {
+  const [subtotal, discount, tax] = [Number(bill.subtotal), Number(bill.discount), Number(bill.tax)];
+  const lineTaxes = lines.map((l) => roundMoney(l.quantity * l.unitSize * Number(l.unitTax)));
+  const all = lineTaxes.reduce((sum, t) => sum + t, 0);
+  // The tax of the bill can be typed over, also with less than the lines add up to.
+  const part = all > 0 ? Math.min(1, tax / all) : 0;
+  const factor = subtotal > 0 ? (subtotal - discount + tax - all * part) / subtotal : 0;
+  return lines.map((l, i) => {
+    const net = Number(l.lineTotal) * factor;
+    return {
+      cost: roundUnitPrice(net / l.baseQuantity),
+      paid: roundUnitPrice((net + (lineTaxes[i] ?? 0) * part) / l.baseQuantity),
+    };
+  });
+}
+
+/**
  * Receive a supplier's bill. The bill, batches, stock, supplier balance and new sale prices are
  * saved together or not at all.
  */
@@ -149,12 +173,10 @@ export async function savePurchase(
       },
     });
 
-    // The bill's discount and tax are shared over the lines by value.
-    const factor = subtotal > 0 ? total / subtotal : 0;
-    for (const l of lines) {
+    const unitCostOf = unitCosts({ subtotal, discount, tax }, lines);
+    for (const [i, l] of lines.entries()) {
       const batch = await ensureBatch(tx, l.medicine.id, l.label, l.batchNumber, l.expiry, priceOf(l.medicine.batches));
       const itemId = randomUUID();
-      const baseCost = roundUnitPrice((l.lineTotal * factor) / l.baseQuantity);
       await tx.pharmacyPurchaseItem.create({
         data: {
           id: itemId,
@@ -188,7 +210,7 @@ export async function savePurchase(
           batchId: batch.id,
           kind: 'PURCHASE',
           quantity: l.baseQuantity,
-          unitCost: baseCost,
+          unitCost: unitCostOf[i]?.cost ?? 0,
           purchaseItemId: itemId,
           ...actorFields(actor),
         },
@@ -249,6 +271,7 @@ export async function returnPurchase(
     const items = await tx.pharmacyPurchaseItem.findMany({ where: { purchaseId: purchase.id } });
     const returned = await returnedByItem(tx, purchase.id);
     const costs = await costByItem(tx, items.map((i) => i.id));
+    const paidOf = unitCosts(purchase, items);
     const stock = await stockByBatch(tx, { batchId: { in: items.map((i) => i.batchId) } });
     const now = new Date();
     const purchaseNumber = newNumber('PRT', now);
@@ -265,7 +288,7 @@ export async function returnPurchase(
       if (quantity > inStock) throw new Error(`${item.name}: only ${Math.max(0, inStock)} left in batch ${item.batchNumber}.`);
       stock.set(item.batchId, inStock - quantity);
 
-      const unitCost = costs.get(item.id) ?? 0;
+      const unitCost = paidOf[items.indexOf(item)]?.paid ?? 0;
       const lineTotal = roundMoney(quantity * unitCost);
       total = roundMoney(total + lineTotal);
       const id = randomUUID();
@@ -296,7 +319,7 @@ export async function returnPurchase(
           batchId: item.batchId,
           kind: 'SUPPLIER_RETURN',
           quantity: -quantity,
-          unitCost,
+          unitCost: costs.get(item.id) ?? 0,
           purchaseItemId: id,
           reason,
           ...actorFields(actor),
@@ -377,7 +400,7 @@ export async function getPurchase(id: string): Promise<PurchaseDetail> {
     db.pharmacyPurchaseItem.findMany({ where: { purchaseId: p.id }, orderBy: { createdAt: 'asc' } }),
   ]);
   const returned = await returnedByItem(db, p.id);
-  const costs = await costByItem(db, items.map((i) => i.id));
+  const paidOf = unitCosts(p, items);
   const stock = await stockByBatch(db, { batchId: { in: items.map((i) => i.batchId) } });
   return {
     ...toSummary(p, supplier?.name ?? '—', items.length),
@@ -385,7 +408,7 @@ export async function getPurchase(id: string): Promise<PurchaseDetail> {
     discount: Number(p.discount),
     tax: Number(p.tax),
     notes: p.notes,
-    items: items.map((i) => ({
+    items: items.map((i, n) => ({
       id: i.id,
       name: i.name,
       batchNumber: i.batchNumber,
@@ -397,7 +420,7 @@ export async function getPurchase(id: string): Promise<PurchaseDetail> {
       baseQuantity: i.baseQuantity,
       unitCost: Number(i.unitCost),
       lineTotal: Number(i.lineTotal),
-      baseCost: costs.get(i.id) ?? 0,
+      baseCost: p.kind === 'RETURN' ? Number(i.unitCost) : (paidOf[n]?.paid ?? 0),
       returnable:
         p.kind === 'PURCHASE'
           ? Math.max(0, Math.min(i.baseQuantity - (returned.get(i.id) ?? 0), stock.get(i.batchId) ?? 0))

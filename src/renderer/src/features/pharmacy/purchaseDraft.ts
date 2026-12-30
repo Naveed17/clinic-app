@@ -15,7 +15,7 @@ const lineFields = z.object({
   cost: z.string(),
   /** Percent off the cost. */
   discount: z.string(),
-  /** Per-unit vendor tax in Rs. */
+  /** Vendor tax of one base unit in Rs. */
   tax: z.string(),
   price: z.string(),
 });

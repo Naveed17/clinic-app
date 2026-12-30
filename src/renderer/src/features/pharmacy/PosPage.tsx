@@ -31,7 +31,7 @@ import { NumberField } from './PharmacyFields';
 import { RowAction } from './PharmacyTable';
 import { PosCart, ProductSearch } from './PosCart';
 import { SavedDialog, ShortageDialog, type SavedBill } from './PosDialogs';
-import { useHeldBills,
+import { useHeldBills, hasControlled,
   billOf, draftFromPrescription, medicineLine, newDraft, serviceLine, useDraft, type CartLine, type Draft,
 } from './posDraft';
 import { PrescriptionTable } from './PrescriptionTable';
@@ -150,7 +150,7 @@ export function PosPage(): React.JSX.Element {
   });
 
   // ── Money ──
-  const { priced, subtotal, discount, itemTax, tax, total, first, second, cash } = billOf(draft, byId, taxRate);
+  const { priced, subtotal, discount, lineTaxes, itemTax, tax, total, first, second, cash } = billOf(draft, byId, taxRate);
   const received = num(draft.received);
   const change = cash > 0 && received > cash ? roundMoney(received - cash) : 0;
 
@@ -164,6 +164,7 @@ export function PosPage(): React.JSX.Element {
         prescriptionId: draft.prescriptionId,
         discount,
         taxRate,
+        itemTax,
         notes: draft.notes,
         doctor: draft.doctor,
         allowShort,
@@ -279,6 +280,7 @@ export function PosPage(): React.JSX.Element {
             <PosCart
               lines={draft.lines}
               products={byId}
+              taxes={lineTaxes}
               errors={errors.lines}
               onChange={patchLine}
               onRemove={(key) => setDraft((d) => ({ lines: d.lines.filter((l) => l.key !== key) }))}
@@ -314,6 +316,9 @@ export function PosPage(): React.JSX.Element {
               />
               {draft.prescriptionId && (
                 <Chip color="info" size="small" label="From the doctor's prescription" sx={{ ...chipSx, alignSelf: 'flex-start' }} />
+              )}
+              {hasControlled(draft.lines, byId) && (
+                <FormText control={control} name="doctor" size="small" label="Prescribed by (doctor)" required fullWidth />
               )}
             </Stack>
 

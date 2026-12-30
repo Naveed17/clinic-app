@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { UseFormReturn } from 'react-hook-form';
 import { z } from 'zod';
-import { prescribedQuantity, roundMoney, saleTotals, type PosProduct, type PosServiceOrder, type PrescriptionItem, unitPriceOf } from '@shared/pharmacy';
+import { itemTaxes, prescribedQuantity, roundMoney, saleTotals, type PosProduct, type PosServiceOrder, type PrescriptionItem, unitPriceOf } from '@shared/pharmacy';
 import type { TokenPerson } from '@/types/token';
 import { money, num, readSaved } from './pharmacyApi';
 import { isCount, setFields, useZodForm } from './zodForm';
@@ -54,19 +54,21 @@ export function billOf(draft: Draft, products: Map<string, PosProduct>, taxRate:
   const typed = num(draft.discount) || 0;
   const discount = draft.discountIn === 'percent' ? Math.round(roundMoney((subtotal * typed) / 100)) : roundMoney(typed);
   const { tax: percentTax } = saleTotals(priced, discount, taxRate);
-  const itemTax = roundMoney(
-    draft.lines.reduce(
-      (sum, l) =>
-        sum + (l.type === 'MEDICINE' ? (num(l.quantity) || 0) * Number(products.get(l.medicineId)?.unitTax ?? 0) * l.size : 0),
-      0,
-    ),
+  /** Of each line, in their order. */
+  const lineTaxes = itemTaxes(
+    draft.lines.map((l) => ({ medicineId: l.type === 'MEDICINE' ? l.medicineId : null, baseQuantity: (num(l.quantity) || 0) * l.size })),
+    (id) => {
+      const p = products.get(id);
+      return p?.taxBatches ?? [{ quantity: 0, unitTax: Number(p?.unitTax ?? 0) }];
+    },
   );
+  const itemTax = roundMoney(lineTaxes.reduce((sum, t) => sum + t, 0));
   const tax = roundMoney(percentTax + itemTax);
   const total = Math.round(roundMoney(subtotal - discount + tax));
   const second = draft.secondMethod ? roundMoney(num(draft.secondAmount) || 0) : 0;
   const first = roundMoney(total - second);
   const cash = (draft.method === 'CASH' ? first : 0) + (draft.secondMethod === 'CASH' ? second : 0);
-  return { priced, subtotal, discount, itemTax, tax, total, first, second, cash };
+  return { priced, subtotal, discount, lineTaxes, itemTax, tax, total, first, second, cash };
 }
 
 export const hasControlled = (lines: CartLine[], products: Map<string, PosProduct>): boolean =>
@@ -82,6 +84,7 @@ const schemaOf = (products: Map<string, PosProduct>, taxRate: number) =>
       if (l.type === 'SERVICE' && !(num(l.price) > 0)) issue(['lines', i, 'price'], 'Enter the price.');
       if (!isCount(num(l.quantity))) issue(['lines', i, 'quantity'], 'Enter the quantity.');
     }
+    if (hasControlled(d.lines, products) && !d.doctor.trim()) issue(['doctor'], 'Enter the doctor who prescribed it.');
     const { subtotal, discount, total, second, cash } = billOf(d, products, taxRate);
     if (!(num(d.discount) >= 0)) issue(['discount'], 'Enter 0 or more.');
     else if (!Number.isInteger(discount)) issue(['discount'], 'Enter whole rupees.');

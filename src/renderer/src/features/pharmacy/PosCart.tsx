@@ -138,10 +138,12 @@ export function Stepper({
 }
 
 export function PosCart({
-  lines, products, errors, onChange, onRemove,
+  lines, products, taxes, errors, onChange, onRemove,
 }: {
   lines: CartLine[];
   products: Map<string, PosProduct>;
+  /** Item tax of each line, in their order. */
+  taxes: number[];
   /** By the place of the line, or one for the bill without lines. */
   errors: FieldErrors<{ lines: CartLine[] }>['lines'];
   onChange: (key: string, patch: Partial<CartLine>) => void;
@@ -217,12 +219,7 @@ export function PosCart({
                         {p.nextExpiry && ` · Exp ${formatExpiry(p.nextExpiry)}`}
                         {p.rack && ` · Rack ${p.rack}`}
                         {price <= 0 && <Box sx={{ color: 'error.main' }}>No sale price is set</Box>}
-                        {Number(p.unitTax ?? 0) > 0 && (
-                          <Box sx={{ color: 'text.secondary' }}>
-                            Tax: {money(Number(p.unitTax) * l.size)} / {unitOptions(p.baseUnit, p.packs).find((u) => u.size === l.size)?.unit ?? p.baseUnit}
-                            {quantity > 0 ? ` (+${money(Number(p.unitTax) * l.size * quantity)})` : ''}
-                          </Box>
-                        )}
+                        {(taxes[i] ?? 0) > 0 && <Box sx={{ color: 'text.secondary' }}>Tax: {money(taxes[i] ?? 0)}</Box>}
                         {l.note && <Box sx={{ color: 'info.main' }}>Doctor: {l.note}</Box>}
                       </>
                     }

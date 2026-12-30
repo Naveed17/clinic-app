@@ -1,6 +1,5 @@
 import { TAX_UNIT, requireTaxRate } from '../../shared/pharmacy';
-import { getPrisma } from '../database/client';
-import { writeTx, type Tx } from './stock';
+import { writeTx } from './stock';
 
 /**
  * The clinic's sales tax, set by the admin. Like a category it is a PharmacyProduct row without a
@@ -10,7 +9,7 @@ import { writeTx, type Tx } from './stock';
 const TAX_ID = 'setting:tax';
 
 /** Global percentage tax is disabled; per-item vendor tax (unitTax) is used instead. */
-export async function readTaxRate(_tx?: Pick<Tx, 'pharmacyProduct'>): Promise<number> {
+export async function readTaxRate(): Promise<number> {
   return 0;
 }
 

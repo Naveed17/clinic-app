@@ -54,7 +54,7 @@ const LOCAL_COLUMNS: Record<string, string[]> = {
     'isDeleted', 'deletedAt', 'createdAt', 'updatedAt',
   ],
   MedicineBatch: [
-    'id', 'medicineId', 'batchNumber', 'expiryDate', 'purchasePrice', 'salePrice', 'quantity',
+    'id', 'medicineId', 'batchNumber', 'expiryDate', 'purchasePrice', 'salePrice', 'unitTax', 'quantity',
     'createdAt', 'updatedAt',
   ],
   Appointment: [
@@ -111,7 +111,8 @@ function toSqlite(value: unknown): string | number | null {
 async function insertRow(table: string, row: JsonRow): Promise<void> {
   const allowed = LOCAL_COLUMNS[table];
   if (!allowed || !row.id) return;
-  const use = allowed.filter((col) => row[col] !== undefined);
+  // An empty tax takes the default: the column does not allow null, and the row would be skipped.
+  const use = allowed.filter((col) => row[col] !== undefined && !(col === 'unitTax' && row[col] === null));
   if (!use.includes('id')) use.unshift('id');
   const values = use.map((col) => toSqlite(row[col]));
   const cols = use.map((col) => `"${col}"`).join(', ');

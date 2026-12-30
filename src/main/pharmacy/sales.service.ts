@@ -6,6 +6,7 @@ import {
   TAX_UNIT,
   hasExpiry,
   isExpired,
+  itemTaxes,
   parsePacks,
   productBaseUnit,
   roundMoney,
@@ -18,16 +19,29 @@ import {
   type SaleInput,
   type SaleResult,
   type SaleShortage,
+  type TaxBatch,
 } from '../../shared/pharmacy';
 import type { ActorContext } from '../utils/audit';
 import { todayPK } from '../utils/date';
 import { listPharmacyQueue, type PharmacyQueueItem } from '../tokens/token.service';
 import { actorFields, cleanText, ensureBatch, priceOf, requireAmount, requireInt, stockByBatch, writeTx, type Tx } from './stock';
-import { readTaxRate } from './tax.service';
 import { controlledIds, controlledIn } from './clinic-rows';
 
 /** How far back unpaid lab orders are offered. Older ones were settled before the module came. */
 const LAB_ORDER_DAYS = 30;
+
+/** The batches in the order `takeFromBatches` uses them, each with its tax. */
+function taxBatchesOf(
+  batches: Array<{ id: string; expiryDate: Date; createdAt: Date; unitTax: unknown }>,
+  stock: Map<string, number>,
+): TaxBatch[] {
+  const known = batches.filter((b) => stock.has(b.id));
+  const usable = known
+    .filter((b) => !isExpired(b.expiryDate))
+    .sort((a, b) => a.expiryDate.getTime() - b.expiryDate.getTime() || a.createdAt.getTime() - b.createdAt.getTime());
+  if (usable.length > 0) return usable.map((b) => ({ quantity: stock.get(b.id) ?? 0, unitTax: Number(b.unitTax) }));
+  return known.slice(-1).map((b) => ({ quantity: 0, unitTax: Number(b.unitTax) }));
+}
 
 /** What the counter may see: no cost, no supplier, only what can be sold now. */
 export async function listPosProducts(): Promise<PosProduct[]> {
@@ -47,11 +61,7 @@ export async function listPosProducts(): Promise<PosProduct[]> {
       const onShelf = usable
         .filter((b) => (stock.get(b.id) ?? 0) > 0 && hasExpiry(b.expiryDate))
         .sort((a, b) => a.expiryDate.getTime() - b.expiryDate.getTime());
-      const taxedBatch =
-        onShelf.find((b) => Number((b as { unitTax?: unknown }).unitTax ?? 0) > 0) ??
-        usable.find((b) => Number((b as { unitTax?: unknown }).unitTax ?? 0) > 0) ??
-        onShelf[0] ??
-        usable[0];
+      const taxBatches = taxBatchesOf(m.batches, stock);
       return {
         id: m.id,
         name: formatMedicineDisplayName(m.name, m.mg),
@@ -64,7 +74,8 @@ export async function listPosProducts(): Promise<PosProduct[]> {
         barcode: m.barcode,
         controlled: controlled.has(m.id),
         salePrice: priceOf(m.batches),
-        unitTax: Number((taxedBatch as { unitTax?: unknown } | undefined)?.unitTax ?? 0),
+        unitTax: (taxBatches.find((b) => b.quantity > 0) ?? taxBatches.at(-1))?.unitTax ?? 0,
+        taxBatches,
         baseUnit: productBaseUnit(m.unit, d?.packUnits),
         packs: parsePacks(d?.packUnits),
         stock: usable.reduce((sum, b) => sum + (stock.get(b.id) ?? 0), 0),
@@ -207,6 +218,7 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
         throw new Error('One of the medicines is no longer sold.');
       }
       const label = formatMedicineDisplayName(medicine.name, medicine.mg);
+      if (controlled.has(medicine.id) && !doctor) throw new Error(`${label} is a controlled medicine. Enter the doctor who prescribed it.`);
       const unitSize = requireInt(l.unitSize, `${label}: unit`, 1);
       const baseUnit = productBaseUnit(medicine.unit, details?.packUnits);
       const packs = parsePacks(details?.packUnits);
@@ -233,41 +245,19 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
     const medicineIds = [...new Set(lines.flatMap((l) => (l.type === 'MEDICINE' ? [l.medicine.id] : [])))];
     const stock = await stockByBatch(tx, { medicineId: { in: medicineIds } });
 
-    const stockSim = new Map(stock);
-    let itemTax = 0;
-    for (const l of lines) {
-      if (l.type !== 'MEDICINE') continue;
-      const usable = l.medicine.batches
-        .filter((b) => stockSim.has(b.id) && !isExpired(b.expiryDate))
-        .sort((a, b) => a.expiryDate.getTime() - b.expiryDate.getTime() || a.createdAt.getTime() - b.createdAt.getTime());
-      const fallbackTax = Number(
-        (usable.find((b) => Number((b as { unitTax?: unknown }).unitTax ?? 0) > 0) as { unitTax?: unknown } | undefined)
-          ?.unitTax ?? 0,
-      );
-      let rest = l.quantity * l.unitSize;
-      for (const b of usable) {
-        const take = Math.min(rest, stockSim.get(b.id) ?? 0);
-        if (take <= 0) continue;
-        const batchTax = Number((b as { unitTax?: unknown }).unitTax ?? 0) || fallbackTax;
-        itemTax += take * batchTax;
-        stockSim.set(b.id, (stockSim.get(b.id) ?? 0) - take);
-        rest -= take;
-        if (rest === 0) break;
-      }
-      if (rest > 0) {
-        const fallback = usable.at(-1) ?? l.medicine.batches.filter((b) => stockSim.has(b.id)).at(-1);
-        if (fallback) {
-          const batchTax = Number((fallback as { unitTax?: unknown }).unitTax ?? 0) || fallbackTax;
-          itemTax += rest * batchTax;
-        }
-      }
+    const batchesById = new Map(lines.flatMap((l) => (l.type === 'MEDICINE' ? [[l.medicine.id, l.medicine.batches] as const] : [])));
+    const tax = roundMoney(
+      itemTaxes(
+        lines.map((l) => (l.type === 'MEDICINE' ? { medicineId: l.medicine.id, baseQuantity: l.quantity * l.unitSize } : { medicineId: null, baseQuantity: 0 })),
+        (id) => taxBatchesOf(batchesById.get(id) ?? [], stock),
+      ).reduce((sum, t) => sum + t, 0),
+    );
+    if (input.itemTax !== undefined && Math.abs(Number(input.itemTax) - tax) > 0.004) {
+      throw new Error(`The tax of this bill is now Rs. ${tax}. Check the bill and save again.`);
     }
-    itemTax = roundMoney(itemTax);
 
     // ── Money: the bill is only saved fully paid ──
-    const taxRate = 0;
-    const { subtotal } = saleTotals(lines, discount, taxRate);
-    const tax = roundMoney(itemTax);
+    const { subtotal } = saleTotals(lines, discount);
     const total = Math.round(roundMoney(subtotal - discount + tax));
     if (!Number.isInteger(discount)) throw new Error('Enter the discount in whole rupees.');
     if (discount > subtotal) throw new Error('The discount is more than the bill.');
@@ -404,14 +394,12 @@ export async function saveSale(input: SaleInput, actor: ActorContext): Promise<S
     }
 
     if (tax > 0) {
-      const taxName =
-        taxRate > 0 && itemTax > 0 ? `Tax ${taxRate}% + Item Tax` : taxRate > 0 ? `Tax ${taxRate}%` : 'Item Tax';
       await tx.pharmacySaleLine.create({
         data: {
           saleId: input.id,
           kind: 'SALE',
           lineType: 'SERVICE',
-          name: taxName,
+          name: 'Item Tax',
           unit: TAX_UNIT,
           quantity: 1,
           baseQuantity: 1,

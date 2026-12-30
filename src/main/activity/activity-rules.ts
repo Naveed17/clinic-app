@@ -131,6 +131,7 @@ const pharmacy = (title: string, text?: ActivityRule['text'], more?: Partial<Act
 const PHARMACY: Record<string, ActivityRule> = {
   'products.save': pharmacy('Saved a product', ([i]) => words(i?.input?.name), { id: made }),
   'products.addOpening': pharmacy('Entered opening stock', async ([i]) => words(await medicine(i?.id), i?.opening?.quantity)),
+  'products.remove': pharmacy('Deleted a product', (_a, _r, before) => before, { before: ([i]) => medicine(i?.id), id: ([i]) => i?.id }),
   'products.import': pharmacy('Imported products', (_, r) => words(`${r?.created ?? 0} new`, `${r?.updated ?? 0} updated`)),
   'categories.add': pharmacy('Added a category', ([i]) => String(i?.name ?? '')),
   'categories.update': pharmacy('Changed a category', ([i]) => String(i?.name ?? '')),
