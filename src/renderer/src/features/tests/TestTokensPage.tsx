@@ -3,7 +3,7 @@ import BlockOutlinedIcon from '@mui/icons-material/BlockOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import UndoOutlinedIcon from '@mui/icons-material/UndoOutlined';
 import { Alert, Button, Stack, Typography } from '@mui/material';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { testFeeHeld, testTokenNumber, type DueTests, type TestTokenRow } from '@shared/clinicTests';
 import { TableRowsSkeleton } from '@/components/LoadingUI';
@@ -11,11 +11,11 @@ import { SearchField, TableBody, TableCell, TableHead, TablePageShell, TableRow,
 import { DateField } from '@/features/pharmacy/DateFields';
 import { money, todayYmd } from '@/features/pharmacy/pharmacyApi';
 import { EmptyRow, Figure, RowAction } from '@/features/pharmacy/PharmacyTable';
-import { printTestTokenSlip } from '@/utils/printTestTokenSlip';
 import { DueTestsCard } from './DueTestsCard';
 import { GiveBackDialog } from './GiveBackDialog';
 import { IssueTestTokenDialog } from './IssueTestTokenDialog';
 import { TestStatusChip } from './TestStatusChip';
+import { TestTokenPreview } from './TestTokenPreview';
 import { useTestsQuery } from './testsApi';
 
 const COLUMNS = 7;
@@ -28,10 +28,7 @@ export function TestTokensPage(): React.JSX.Element {
   const [issuing, setIssuing] = useState<DueTests | 'new' | null>(null);
   const [giveBack, setGiveBack] = useState<{ token: TestTokenRow; cancel: boolean } | null>(null);
   const { data: tokens, error, isFetching } = useTestsQuery('tokens.list', { date: date || todayYmd() });
-  const print = useMutation({
-    mutationFn: printTestTokenSlip,
-    meta: { errorToast: 'The slip was not printed. Check the printer and press Print again.' },
-  });
+  const [slip, setSlip] = useState<{ token: TestTokenRow; isNew: boolean } | null>(null);
 
   const q = search.trim().toLowerCase();
   const shown = (tokens ?? []).filter(
@@ -55,7 +52,7 @@ export function TestTokensPage(): React.JSX.Element {
         toolbar={
           <>
             <SearchField value={search} onChange={setSearch} placeholder="Name, phone, MR# or token" />
-            <DateField label="Date" value={date} onChange={setDate} disableFuture />
+            <DateField size="small" label="Date" value={date} onChange={setDate} disableFuture sx={{ width: 170 }} />
             <Typography fontSize={13} color="text.secondary" sx={{ ml: 'auto' }}>
               {count} {count === 1 ? 'token' : 'tokens'} · <b>{money(held)}</b> received
             </Typography>
@@ -97,7 +94,7 @@ export function TestTokensPage(): React.JSX.Element {
               <TableCell><TestStatusChip token={t} /></TableCell>
               <TableCell align="right">
                 <Stack direction="row" spacing={0.75} justifyContent="flex-end">
-                  <RowAction label="Print" icon={<PrintOutlinedIcon />} disabled={print.isPending} onClick={() => print.mutate(t)} />
+                  <RowAction label="Print" icon={<PrintOutlinedIcon />} onClick={() => setSlip({ token: t, isNew: false })} />
                   <RowAction
                     label="Refund"
                     icon={<UndoOutlinedIcon />}
@@ -124,10 +121,11 @@ export function TestTokensPage(): React.JSX.Element {
           onIssued={(token) => {
             setDate(token.date);
             void qc.invalidateQueries({ queryKey: ['tests'] });
-            print.mutate(token);
+            setSlip({ token, isNew: true });
           }}
         />
       )}
+      {slip && <TestTokenPreview token={slip.token} autoPrint={slip.isNew} onClose={() => setSlip(null)} />}
       {giveBack && <GiveBackDialog token={giveBack.token} cancel={giveBack.cancel} onClose={() => setGiveBack(null)} />}
     </>
   );

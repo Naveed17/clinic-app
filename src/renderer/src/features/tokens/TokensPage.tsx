@@ -6,7 +6,6 @@ import SkipNextOutlinedIcon from '@mui/icons-material/SkipNextOutlined';
 import ConfirmationNumberOutlinedIcon from '@mui/icons-material/ConfirmationNumberOutlined';
 import PaymentsOutlinedIcon from '@mui/icons-material/PaymentsOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
-import CloseOutlinedIcon from '@mui/icons-material/CloseOutlined';
 import HourglassEmptyOutlinedIcon from '@mui/icons-material/HourglassEmptyOutlined';
 import DoneAllOutlinedIcon from '@mui/icons-material/DoneAllOutlined';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
@@ -18,7 +17,6 @@ import {
   Box,
   Button,
   Chip,
-  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -42,7 +40,7 @@ import { LocalizationProvider, DatePicker } from '@mui/x-date-pickers';
 import { alpha, darken, useTheme } from '@mui/material/styles';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useEffect, useState, useRef, useCallback } from 'react';
-import { Document, Page, Text, View, StyleSheet, Font, Image } from '@react-pdf/renderer';
+import { Text, View } from '@react-pdf/renderer';
 import { DEFAULT_CLINIC_LOGO, useClinicBrandLogo } from '@/utils/clinicBrandLogo';
 import type { Token, TokenInput, TokenPerson, TokenStatus, PrescriptionInput, PrescriptionMedicine } from '@/types/token';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -59,9 +57,10 @@ import {
   ConfirmDialog, FormDialogTitle, SubmitButton, dialogActionsSx, dialogCancelBtnSx, dialogContentSx,
   dialogPaperProps, telInputDialogProps,
 } from '@/components/DialogUI';
-import { PdfBlobPreview } from '@/utils/PdfBlobPreview';
+import { SlipDocument, SlipPreviewDialog } from '@/features/tokens/SlipPreview';
+import { slipClinicKey, slipStyles as ts, useSlipClinic } from '@/features/tokens/slipClinic';
 import { printTokenSlip } from '@/utils/printTokenSlip';
-import { POS_PAPER, POS_RECEIPT, resolveTokenSlipShade } from '@shared/invoicePaper';
+import { resolveTokenSlipShade } from '@shared/invoicePaper';
 import { labResultPreview } from '@/features/lab/labReportPayload';
 import { DoctorAvatar } from '@/components/DoctorAvatar';
 import { AmountSummary } from '@/components/AmountSummary';
@@ -442,32 +441,6 @@ function CollectFeeDialog({ token, onClose }: { token: Token; onClose: () => voi
   );
 }
 
-const ts = StyleSheet.create({
-  page: {
-    backgroundColor: '#fff',
-    color: POS_RECEIPT.ink,
-    paddingTop: POS_PAPER.pdfPaddingTop,
-    paddingBottom: POS_PAPER.pdfPaddingBottom,
-    paddingLeft: POS_PAPER.pdfPaddingLeft,
-    paddingRight: POS_PAPER.pdfPaddingRight,
-    fontFamily: POS_PAPER.pdfFontFamily,
-  },
-  logo: { width: 36, height: 36, alignSelf: 'center', marginBottom: 6 },
-  shopName: { fontSize: 14, fontWeight: 'bold', textAlign: 'center', marginBottom: 2, color: '#000' },
-  shopSub: { fontSize: 10, textAlign: 'center', marginBottom: 1 },
-  stars: { fontSize: 9, textAlign: 'center', color: '#000', marginVertical: 5 },
-  title: { fontSize: 11, fontWeight: 'bold', textAlign: 'center', marginVertical: 2, letterSpacing: 1, color: '#000' },
-  tokenBox: { borderWidth: 2, borderColor: '#000', marginVertical: 8, paddingVertical: 8, alignItems: 'center' },
-  tokenLabel: { fontSize: 9, letterSpacing: 2, color: '#000', fontWeight: 'bold' },
-  tokenNum: { fontSize: 48, fontWeight: 'bold', lineHeight: 1, letterSpacing: 3, color: '#000' },
-  row: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 3 },
-  lbl: { fontSize: 10, color: '#000', fontWeight: 'bold', flexShrink: 0 },
-  val: { fontSize: 10, textAlign: 'right', flex: 1, marginLeft: 8 },
-  valDark: { fontSize: 10, color: '#000000', fontWeight: 'bold', textAlign: 'right', flex: 1, marginLeft: 8 },
-  footer: { fontSize: 9, textAlign: 'center', marginTop: 10 },
-  brand: { fontSize: 8, color: '#000', textAlign: 'center', marginTop: 8, fontWeight: 'bold', letterSpacing: 0.5 },
-});
-
 export function TokenSlipDocument({
   token,
   clinicName,
@@ -495,38 +468,13 @@ export function TokenSlipDocument({
     flex: 1,
     marginLeft: 8,
   };
-  const subStyle = {
-    fontSize: 10,
-    textAlign: 'center' as const,
-    color: shade.hex,
-    fontWeight: shade.pdfWeight,
-    marginBottom: 1,
-  };
-  const footerStyle = {
-    fontSize: 9,
-    color: shade.hex,
-    fontWeight: shade.pdfWeight,
-    textAlign: 'center' as const,
-    marginTop: 2,
-    marginBottom: 2,
-  };
   const date = new Date(token.createdAt).toLocaleDateString([], { day: '2-digit', month: 'short', year: 'numeric' });
   const time = new Date(token.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   return (
-    <Document>
-      <Page size={[POS_PAPER.pdfPageWidth, POS_PAPER.pdfPageHeightToken]} style={ts.page} wrap={false}>
-        <Image src={logoSrc} style={ts.logo} />
-        <Text style={ts.shopName}>{clinicName || POS_RECEIPT.clinicFallback}</Text>
-        {clinicAddress ? <Text style={subStyle}>{clinicAddress}</Text> : null}
-        {clinicPhone ? <Text style={subStyle}>Tel: {clinicPhone}</Text> : null}
-        <Text style={ts.stars}>{POS_RECEIPT.starLine}</Text>
-        <Text style={ts.title}>PATIENT TOKEN SLIP</Text>
-        <Text style={ts.stars}>{POS_RECEIPT.starLine}</Text>
-        <View style={ts.tokenBox}>
-          <Text style={ts.tokenLabel}>TOKEN NO.</Text>
-          <Text style={ts.tokenNum}>{String(token.tokenNumber).padStart(3, '0')}</Text>
-        </View>
-        <Text style={ts.stars}>{POS_RECEIPT.starLine}</Text>
+    <SlipDocument
+      title="PATIENT TOKEN SLIP" number={String(token.tokenNumber).padStart(3, '0')}
+      clinic={{ clinicName, clinicAddress, clinicPhone }} logoSrc={logoSrc} shade={shade}
+    >
         {token.patient.mrNumber ? <View style={ts.row}><Text style={ts.lbl}>MR #</Text><Text style={valStyle}>{token.patient.mrNumber}</Text></View> : null}
         <View style={ts.row}><Text style={ts.lbl}>Patient</Text><Text style={valStyle}>{[token.patient.firstName, token.patient.lastName].filter(Boolean).join(' ')}</Text></View>
         {token.patient.age != null ? <View style={ts.row}><Text style={ts.lbl}>Age</Text><Text style={valStyle}>{String(token.patient.age)}</Text></View> : null}
@@ -575,14 +523,7 @@ export function TokenSlipDocument({
         <View style={ts.row}><Text style={ts.lbl}>Time</Text><Text style={valStyle}>{time}</Text></View>
         {token.notes ? <View style={ts.row}><Text style={ts.lbl}>Note</Text><Text style={valStyle}>{token.notes}</Text></View> : null}
         {token.reason ? <View style={ts.row}><Text style={ts.lbl}>Reason</Text><Text style={valStyle}>{token.reason}</Text></View> : null}
-        <Text style={ts.stars}>{POS_RECEIPT.starLine}</Text>
-        <View style={{ marginTop: 8, marginBottom: 2, alignItems: 'center' }}>
-          <Text style={footerStyle}>Please wait for your token to be called.</Text>
-          <Text style={footerStyle}>{POS_RECEIPT.thankYou}</Text>
-        </View>
-        <Text style={ts.brand}>{POS_RECEIPT.poweredBy}</Text>
-      </Page>
-    </Document>
+    </SlipDocument>
   );
 }
 
@@ -736,41 +677,15 @@ export function PrescriptionDialog({ token, onClose }: { token: Token; onClose: 
 }
 
 
-export function TokenPrintPreview({
-  token,
-  onClose,
-  autoPrint = false,
-}: {
+export function TokenPrintPreview({ token, onClose, autoPrint }: {
   token: Token;
   onClose: () => void;
   /** Walk-in: open preview and silently print to the POS printer */
   autoPrint?: boolean;
 }) {
   const brandLogo = useClinicBrandLogo();
-  const [clinic, setClinic] = useState<{ clinicName: string; clinicAddress: string; clinicPhone: string; tokenSlipContrast?: string } | null>(null);
+  const clinic = useSlipClinic();
   const [freshToken, setFreshToken] = useState<Token>(token);
-  const [printing, setPrinting] = useState(false);
-  const [printError, setPrintError] = useState<string | null>(null);
-  const autoPrintDone = useRef(false);
-
-  useEffect(() => {
-    const refreshClinic = () => {
-      const cached = typeof window !== 'undefined' ? localStorage.getItem('careflow_token_slip_contrast') : null;
-      void window.clinic?.settings.get().then((s) => setClinic({
-        clinicName: s.clinicName ?? '',
-        clinicAddress: s.clinicAddress ?? '',
-        clinicPhone: s.clinicPhone ?? '',
-        tokenSlipContrast: cached || s.tokenSlipContrast || 'gray-900',
-      }));
-    };
-    refreshClinic();
-    window.addEventListener('careflow-settings-changed', refreshClinic);
-    window.addEventListener('storage', refreshClinic);
-    return () => {
-      window.removeEventListener('careflow-settings-changed', refreshClinic);
-      window.removeEventListener('storage', refreshClinic);
-    };
-  }, []);
 
   useEffect(() => {
     // Always fetch fresh token data from DB so prescription is always included
@@ -779,8 +694,6 @@ export function TokenPrintPreview({
     });
   }, [token.id]);
 
-  const activeContrast = (typeof window !== 'undefined' ? localStorage.getItem('careflow_token_slip_contrast') : null) || clinic?.tokenSlipContrast || 'gray-900';
-
   const documentKey = [
     freshToken.id,
     freshToken.tokenNumber,
@@ -788,107 +701,20 @@ export function TokenPrintPreview({
     freshToken.patient.gender ?? '',
     freshToken.patient.weight ?? '',
     freshToken.patient.address ?? '',
-    clinic?.clinicName ?? '',
-    clinic?.clinicAddress ?? '',
-    clinic?.clinicPhone ?? '',
-    activeContrast,
+    slipClinicKey(clinic),
     brandLogo,
   ].join('|');
 
-  const pdfDocument = useMemo(() => {
-    if (!clinic) return null;
-    return <TokenSlipDocument token={freshToken} logoSrc={brandLogo} contrast={activeContrast} {...clinic} />;
-  }, [clinic, freshToken, brandLogo, activeContrast]);
-
-  async function handlePrint(): Promise<void> {
-    setPrinting(true);
-    setPrintError(null);
-    try {
-      await printTokenSlip(freshToken, { silent: true });
-    } catch (err) {
-      setPrintError(err instanceof Error ? err.message : 'Print failed');
-    } finally {
-      setPrinting(false);
-    }
-  }
-
-  useEffect(() => {
-    if (!autoPrint || autoPrintDone.current) return;
-    autoPrintDone.current = true;
-    void handlePrint();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoPrint]);
+  const pdfDocument = useMemo(
+    () => clinic && <TokenSlipDocument token={freshToken} logoSrc={brandLogo} contrast={clinic.tokenSlipContrast} {...clinic} />,
+    [clinic, freshToken, brandLogo],
+  );
 
   return (
-    <Dialog
-      open
-      onClose={onClose}
-      maxWidth="xs"
-      fullWidth
-      PaperProps={{
-        sx: {
-          borderRadius: 1,
-          overflow: 'hidden',
-          display: 'flex',
-          flexDirection: 'column',
-          maxHeight: '90vh',
-        },
-      }}
-    >
-      <Box
-        sx={{
-          px: 2.5,
-          py: 1.5,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          borderBottom: '1px solid',
-          borderColor: 'divider',
-          flexShrink: 0,
-        }}
-      >
-        <Typography fontWeight={700} fontSize={15}>
-          Token Slip PDF
-        </Typography>
-        <Tooltip title="Close">
-          <IconButton size="small" onClick={onClose} aria-label="Close">
-            <CloseOutlinedIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-      </Box>
-      <DialogContent sx={{ p: 0, flex: '1 1 auto', minHeight: 0, overflow: 'auto', bgcolor: '#f1f5f9' }}>
-        {pdfDocument ? (
-          <PdfBlobPreview documentKey={documentKey} pdfDocument={pdfDocument} height={560} />
-        ) : (
-          <Box sx={{ height: 560, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Typography color="text.secondary">Loading...</Typography>
-          </Box>
-        )}
-      </DialogContent>
-      <Box sx={{ px: 2, py: 1, display: 'flex', flexDirection: 'column', gap: 1, borderTop: '1px solid', borderColor: 'divider' }}>
-        {printError && <Alert severity="error">{printError}</Alert>}
-        <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }}>
-          <Tooltip title="Close">
-            <IconButton onClick={onClose} aria-label="Close" size="small">
-              <CloseOutlinedIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title={printing ? 'Printing...' : 'Print'}>
-            <span>
-              <IconButton
-                color="primary"
-                disabled={printing || !pdfDocument}
-                onClick={() => void handlePrint()}
-                aria-label="Print"
-                size="small"
-              >
-                {printing ? <CircularProgress size={18} /> : <PrintOutlinedIcon fontSize="small" />}
-              </IconButton>
-            </span>
-          </Tooltip>
-        </Box>
-      </Box>
-    </Dialog>
+    <SlipPreviewDialog
+      title="Token Slip PDF" documentKey={documentKey} pdfDocument={pdfDocument} autoPrint={autoPrint}
+      onPrint={() => printTokenSlip(freshToken, { silent: true })} onClose={onClose}
+    />
   );
 }
 
