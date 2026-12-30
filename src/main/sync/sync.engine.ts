@@ -5,6 +5,8 @@ import { recordAuditLog } from '../utils/audit';
 import { queueFailedRow, retryQueuedRows } from './sync-retry';
 import { resolveDocPath } from '../backup/docs-paths';
 import { isPharmacyOn } from '../pharmacy/pharmacy-access';
+import { lastItemTax } from '../pharmacy/stock';
+import { deleteTestsOfPatient } from '../clinic-tests/tests.service';
 import {
   SYNC_TABLES,
   SYNC_COLUMNS,
@@ -350,6 +352,15 @@ async function keepPharmacyRecord(db: Db, table: SyncTableName, row: Record<stri
 }
 
 /**
+ * A PC that got a batch without its item tax sends 0 for it. The purchase knows better. When the tax
+ * really became 0, the purchase that says so comes right after and corrects the batch.
+ */
+async function keepItemTax(db: Db, table: SyncTableName, row: Record<string, unknown>): Promise<void> {
+  if (table !== 'MedicineBatch' || row.unitTax == null || Number(row.unitTax) !== 0) return;
+  row.unitTax = (await lastItemTax(db, String(row.id))) ?? 0;
+}
+
+/**
  * Two PCs that could not reach each other may have given one barcode to two medicines. Barcodes are
  * unique, so the second medicine would be refused, and its stock with it. The one saved last keeps
  * the barcode, the other goes on without: every PC picks the same one.
@@ -419,6 +430,7 @@ export async function applyIncomingChanges(
         await renumberOnConflict(db, table, row);
         await keepPharmacyRecord(db, table, row);
         await freeBarcodeOnConflict(db, table, row);
+        await keepItemTax(db, table, row);
 
         const colsPresent = Object.keys(row).filter((c) => allowedCols.includes(c));
         if (colsPresent.length === 0) continue;
@@ -526,6 +538,7 @@ export async function applyIncomingChanges(
               .catch(() => []);
             docFile = found[0]?.filePath ?? null;
           }
+          if (validTable === 'Patient') await deleteTestsOfPatient(db, del.id);
           const removed = await db.$executeRawUnsafe(`DELETE FROM "${validTable}" WHERE id = ?`, del.id);
           if (removed === 0) continue; // already gone here — nothing to apply
           if (docFile) {

@@ -226,3 +226,11 @@ export async function cancelTestToken(input: TestOpInput<'tokens.cancel'>, actor
     return rowOf(tx, updated);
   });
 }
+
+/** The records of a patient who was deleted for good. */
+export async function deleteTestsOfPatient(db: Tx, patientId: string): Promise<void> {
+  const tokens = await db.testToken.findMany({ where: { patientId }, select: { id: true } });
+  await db.testTokenItem.deleteMany({ where: { testTokenId: { in: tokens.map((t) => t.id) } } });
+  await db.testToken.deleteMany({ where: { patientId } });
+  await db.testRequest.deleteMany({ where: { patientId } });
+}

@@ -12,6 +12,7 @@ import {
   type MigrateProgress,
 } from './migrate-to-cloud.ipc';
 import { syncPharmacyWithCloud, type CloudPharmacyStatus } from '../sync/pharmacy-sync';
+import { syncTestsWithCloud, type CloudTestsStatus } from '../sync/test-sync';
 
 const BATCH = 40;
 
@@ -85,7 +86,7 @@ type ExportStatus = {
   tables: Record<string, number>;
   files: { patient: number; lab: number };
   empty: boolean;
-} & CloudPharmacyStatus;
+} & CloudPharmacyStatus & CloudTestsStatus;
 
 type FileListItem = {
   kind: 'patient' | 'lab';
@@ -340,6 +341,7 @@ export async function migrateCloudToLocal(onProgress?: ProgressCb): Promise<Migr
 
   // Not wiped above: these rows are only ever added, so both sides are put together.
   await syncPharmacyWithCloud(status, { all: true });
+  await syncTestsWithCloud(status, { all: true });
 
   const files = { uploaded: 0, skipped: 0, failed: 0 };
   let fileDone = 0;

@@ -116,7 +116,9 @@ export interface SyncManifest {
   totalRows: number;
   deletionsCount: number;
   /** Main PC's pharmacy ON/OFF answer. Missing on versions before the module existed. */
-  pharmacyModule?: { enabled: boolean; checkedAt: number } | null;
+  pharmacyModule?: { enabled: boolean; checkedAt: number; /** The same for the test tokens. */ testTokens?: boolean } | null;
   /** State of its pharmacy log (see pharmacy-sync.ts). Missing on versions before the module. */
   pharmacy?: { epoch: string; seq: number };
+  /** The same for the test tokens (see test-sync.ts). */
+  tests?: { epoch: string; seq: number };
 }

@@ -128,6 +128,24 @@ export async function refreshBatchCost(tx: Tx, batchId: string): Promise<void> {
   await tx.medicineBatch.update({ where: { id: batchId }, data: { purchasePrice } });
 }
 
+/** Tax of one unit on the last purchase of this batch that is known here. Null without a purchase. */
+export async function lastItemTax(tx: Tx, batchId: string): Promise<number | null> {
+  const item = await tx.pharmacyPurchaseItem.findFirst({
+    where: { batchId, returnOfItemId: null },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { unitTax: true },
+  });
+  return item ? roundUnitPrice(Number(item.unitTax ?? 0)) : null;
+}
+
+/** After a purchase came from another PC: the batch itself may have come without its tax. */
+export async function refreshBatchTax(tx: Tx, batchId: string): Promise<void> {
+  const unitTax = await lastItemTax(tx, batchId);
+  const batch = await tx.medicineBatch.findUnique({ where: { id: batchId }, select: { unitTax: true } });
+  if (unitTax === null || !batch || Number(batch.unitTax) === unitTax) return;
+  await tx.medicineBatch.update({ where: { id: batchId }, data: { unitTax } });
+}
+
 /** The same batch the simple Medicines screen takes its price from. */
 export function priceOf(batches: Array<{ salePrice: unknown; expiryDate: Date; quantity: number }>): number {
   const sorted = [...batches].sort(

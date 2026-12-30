@@ -171,6 +171,7 @@ const WRITTEN: Record<string, { area: string; title: string; text: (details: Any
   TOKEN_CANCELLED: { area: 'Tokens', title: 'Cancelled a token', text: (d) => words(d?.tokenNumber && `Token #${String(d.tokenNumber).padStart(3, '0')}`, d?.date, d?.reason) },
   RESET_PHARMACY_SALES: { area: 'Pharmacy', title: 'Reset the sale data', text: (d) => words(`${d?.bills ?? 0} bills`, rs(d?.total), d?.backup) },
   SYNC_MR_RENUMBERED: { area: 'Sync', title: 'Gave a patient a new MR number', text: (d) => `${d?.oldMr} is now ${d?.newMr}` },
+  SYNC_TEST_TOKEN_RENUMBERED: { area: 'Sync', title: 'Gave a test token a new number', text: (d) => words(d?.date, `${testTokenNumber(Number(d?.oldToken))} is now ${testTokenNumber(Number(d?.newToken))}`) },
   SYNC_TOKEN_RENUMBERED: { area: 'Sync', title: 'Gave a token a new number', text: (d) => words(d?.date, `${d?.oldToken} is now ${d?.newToken}`) },
 };
 

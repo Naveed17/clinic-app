@@ -18,8 +18,9 @@ import type {
   SyncDeletedItem,
 } from '../../sync/sync.types';
 import { emitDataChange } from '../realtime';
-import { lanPharmacyFlag } from '../../license/license.ipc';
+import { lanModuleFlags } from '../../license/license.ipc';
 import { pharmacyLogState, readPharmacyChunk, receivePharmacyChunk, type PharmacyChunk } from '../../sync/pharmacy-sync';
+import { readTestsChunk, receiveTestsChunk, testsLogState, type TestsChunk } from '../../sync/test-sync';
 import { requireLanAuth } from '../../sync/lan-auth';
 import { docFileAbsPath, findMissingDocFiles, isDocTable, saveDocFile } from '../../sync/lan-files';
 
@@ -54,8 +55,9 @@ export function createSyncRouter(io?: SocketIOServer): Router {
         tables: manifest.tables,
         totalRows: manifest.totalRows,
         deletionsCount: manifest.deletionsCount,
-        pharmacyModule: lanPharmacyFlag(),
+        pharmacyModule: lanModuleFlags(),
         pharmacy: await pharmacyLogState().catch(() => undefined),
+        tests: await testsLogState().catch(() => undefined),
       });
     }),
   );
@@ -71,6 +73,22 @@ export function createSyncRouter(io?: SocketIOServer): Router {
     '/pharmacy',
     asyncHandler(async (req, res) => {
       const applied = await receivePharmacyChunk(req.body as PharmacyChunk);
+      if (applied.changed > 0 && io) emitDataChange(io, 'all', 'sync');
+      res.json(applied);
+    }),
+  );
+
+  // Test tokens: the same way.
+  router.get(
+    '/tests',
+    asyncHandler(async (req, res) => {
+      res.json(await readTestsChunk(Number(req.query.since) || 0));
+    }),
+  );
+  router.post(
+    '/tests',
+    asyncHandler(async (req, res) => {
+      const applied = await receiveTestsChunk(req.body as TestsChunk);
       if (applied.changed > 0 && io) emitDataChange(io, 'all', 'sync');
       res.json(applied);
     }),

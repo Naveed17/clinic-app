@@ -172,7 +172,7 @@ export const PHARMACY_TABLES = [
  * - Log: every pharmacy row this PC wrote or received, in that order. Sync sends "everything after
  *   number N". Going by time instead, a bill made on a PC that was offline would arrive with an
  *   old time and never reach the other PCs, and their stock would stay wrong.
- * - Meta: the id of this log ("epoch") and how far each peer has it ("sent:" / "got:").
+ * - Meta: the id of this database ("epoch") and how far each peer has it ("sent:" / "got:").
  */
 export const PHARMACY_SYNC_LOG = '_PharmacySyncLog';
 export const PHARMACY_SYNC_META = '_PharmacySyncMeta';
@@ -183,34 +183,39 @@ export function forgetPharmacySyncState(): void {
   databaseReplaced = true;
 }
 
-async function ensureSyncLog(database: PrismaClient): Promise<void> {
+/** `alsoWatch`: a column of which a change also counts when `updatedAt` stays the same. */
+export async function ensureSyncLog(
+  database: PrismaClient, log: string, tables: readonly string[], alsoWatch: Record<string, string> = {},
+): Promise<void> {
   const known = await database.$queryRawUnsafe<{ name: string }[]>(
-    `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${PHARMACY_SYNC_LOG}'`,
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${log}'`,
   );
   await database.$transaction(async (tx) => {
     await tx.$executeRawUnsafe(
-      `CREATE TABLE IF NOT EXISTS "${PHARMACY_SYNC_LOG}" (
+      `CREATE TABLE IF NOT EXISTS "${log}" (
         "seq" INTEGER PRIMARY KEY AUTOINCREMENT, "tableName" TEXT NOT NULL, "id" TEXT NOT NULL)`,
     );
     await tx.$executeRawUnsafe(
-      `CREATE UNIQUE INDEX IF NOT EXISTS "${PHARMACY_SYNC_LOG}_row_idx" ON "${PHARMACY_SYNC_LOG}"("tableName", "id")`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS "${log}_row_idx" ON "${log}"("tableName", "id")`,
     );
     await tx.$executeRawUnsafe(
       `CREATE TABLE IF NOT EXISTS "${PHARMACY_SYNC_META}" ("key" TEXT NOT NULL PRIMARY KEY, "value" TEXT NOT NULL)`,
     );
-    for (const table of PHARMACY_TABLES) {
+    for (const table of tables) {
       const write = `BEGIN
-        DELETE FROM "${PHARMACY_SYNC_LOG}" WHERE "tableName" = '${table}' AND "id" = NEW."id";
-        INSERT INTO "${PHARMACY_SYNC_LOG}" ("tableName", "id") VALUES ('${table}', NEW."id");
+        DELETE FROM "${log}" WHERE "tableName" = '${table}' AND "id" = NEW."id";
+        INSERT INTO "${log}" ("tableName", "id") VALUES ('${table}', NEW."id");
       END`;
       await tx.$executeRawUnsafe(`CREATE TRIGGER IF NOT EXISTS "trig_${table}_log_insert" AFTER INSERT ON "${table}" ${write}`);
       await tx.$executeRawUnsafe(
         `CREATE TRIGGER IF NOT EXISTS "trig_${table}_log_update" AFTER UPDATE ON "${table}"
-         WHEN OLD."updatedAt" IS NOT NEW."updatedAt" ${write}`,
+         WHEN OLD."updatedAt" IS NOT NEW."updatedAt"${
+           alsoWatch[table] ? ` OR OLD."${alsoWatch[table]}" IS NOT NEW."${alsoWatch[table]}"` : ''
+         } ${write}`,
       );
       if (known.length === 0) {
         await tx.$executeRawUnsafe(
-          `INSERT INTO "${PHARMACY_SYNC_LOG}" ("tableName", "id") SELECT '${table}', "id" FROM "${table}" ORDER BY "createdAt"`,
+          `INSERT INTO "${log}" ("tableName", "id") SELECT '${table}', "id" FROM "${table}" ORDER BY "createdAt"`,
         );
       }
     }
@@ -256,5 +261,5 @@ export async function ensurePharmacyTables(database: PrismaClient): Promise<void
       `CREATE INDEX IF NOT EXISTS "${table}_${columns.join('_')}_idx" ON "${table}"(${columns.map((c) => `"${c}"`).join(', ')})`,
     );
   }
-  await ensureSyncLog(database);
+  await ensureSyncLog(database, PHARMACY_SYNC_LOG, PHARMACY_TABLES);
 }

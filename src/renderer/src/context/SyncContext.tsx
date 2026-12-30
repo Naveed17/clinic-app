@@ -42,6 +42,7 @@ export function SyncProvider({ children }: PropsWithChildren): React.JSX.Element
     void queryClient.invalidateQueries({ queryKey: ['medicines'] });
     void queryClient.invalidateQueries({ queryKey: ['reports'] });
     void queryClient.invalidateQueries({ queryKey: ['lab-orders'] });
+    void queryClient.invalidateQueries({ queryKey: ['tests'] });
   }, [queryClient]);
 
   useEffect(() => {

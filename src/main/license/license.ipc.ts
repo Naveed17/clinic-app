@@ -220,7 +220,7 @@ const DEFAULT_MODULE_FALLBACKS: Record<string, boolean> = {
   whatsapp: false,
   ai: false,
   chat: true,
-  // Until the license server sends it: off for clinics, on while developing.
+  // Off unless the license server says so; on while developing.
   testTokens: !app.isPackaged,
 };
 
@@ -387,28 +387,33 @@ function normalizeModulesPayload(modules?: Record<string, boolean> | null): Reco
 }
 
 /**
- * The main PC's answer about the pharmacy module, received over LAN sync. A PC without internet
- * cannot ask the license server, so it follows the main PC when that PC's answer is newer.
+ * The main PC's answer about the on-demand modules (pharmacy, test tokens), received over LAN sync.
+ * A PC without internet cannot ask the license server, so it follows the main PC when that PC's
+ * answer is newer.
  */
-export function adoptLanPharmacyFlag(flag?: { enabled?: unknown; checkedAt?: unknown } | null): void {
+export function adoptLanModuleFlags(flag?: { enabled?: unknown; checkedAt?: unknown; testTokens?: unknown } | null): void {
   const key = getSavedKey();
   const checkedAt = Math.min(Number(flag?.checkedAt), Date.now());
   if (!key || typeof flag?.enabled !== 'boolean' || !Number.isFinite(checkedAt)) return;
   const cache = readCachedJson<ModulesCache>(getModulesCacheFilePath());
   const own = getCachedModules(key);
   // Never got its own answer yet: do not invent the other modules for it.
-  if (!own || own.pharmacy === flag.enabled) return;
+  if (!own) return;
+  // Not sent by a main PC with an older version.
+  const testTokens = typeof flag.testTokens === 'boolean' ? flag.testTokens : own.testTokens;
+  if (own.pharmacy === flag.enabled && own.testTokens === testTokens) return;
   if (checkedAt <= (Date.parse(cache?.updatedAt ?? '') || 0)) return;
-  saveModulesCache(key, { ...normalizeModulesPayload(own), pharmacy: flag.enabled }, checkedAt);
+  const next = { ...normalizeModulesPayload(own), pharmacy: flag.enabled };
+  saveModulesCache(key, testTokens === undefined ? next : { ...next, testTokens }, checkedAt);
 }
 
 /** This PC's last confirmed answer, for other PCs on the LAN. Null when it never got one. */
-export function lanPharmacyFlag(): { enabled: boolean; checkedAt: number } | null {
+export function lanModuleFlags(): { enabled: boolean; checkedAt: number; testTokens: boolean } | null {
   const key = getSavedKey();
   const modules = key ? getCachedModules(key) : null;
   const checkedAt = Date.parse(readCachedJson<ModulesCache>(getModulesCacheFilePath())?.updatedAt ?? '');
   if (!modules || !Number.isFinite(checkedAt)) return null;
-  return { enabled: modules.pharmacy === true, checkedAt };
+  return { enabled: modules.pharmacy === true, checkedAt, testTokens: modules.testTokens === true };
 }
 
 export async function getLicenseModules(): Promise<Record<string, boolean> | null> {

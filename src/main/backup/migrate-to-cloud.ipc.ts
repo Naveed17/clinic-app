@@ -5,6 +5,7 @@ import { getPrisma } from '../database/client';
 import { getSettings, isOnlineDatabaseMode, resolveOnlineApiOrigin } from '../config/settings';
 import { getLicenseRuntimeMeta } from '../license/license.ipc';
 import { syncPharmacyWithCloud, type CloudPharmacyStatus } from '../sync/pharmacy-sync';
+import { syncTestsWithCloud, type CloudTestsStatus } from '../sync/test-sync';
 import { getDocsDir, getDocumentsRoot, resolveDocPath } from './docs-paths';
 import { putPresignedObject } from './documents.ipc';
 
@@ -413,7 +414,9 @@ export async function migrateLocalToCloud(onProgress?: ProgressCb): Promise<Migr
     }
   }
 
-  await syncPharmacyWithCloud(await api<CloudPharmacyStatus>('/api/clinic/migrate/export/status'), { all: true });
+  const logStatus = await api<CloudPharmacyStatus & CloudTestsStatus>('/api/clinic/migrate/export/status');
+  await syncPharmacyWithCloud(logStatus, { all: true });
+  await syncTestsWithCloud(logStatus, { all: true });
 
   const files = { uploaded: 0, skipped: 0, failed: 0 };
   let fileDone = 0;

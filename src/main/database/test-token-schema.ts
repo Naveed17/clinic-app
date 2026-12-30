@@ -1,4 +1,9 @@
 import type { PrismaClient } from '@prisma/client';
+import { ensureSyncLog } from './pharmacy-schema';
+
+export const TEST_TABLES = ['ClinicTest', 'TestToken', 'TestTokenItem', 'TestRequest'] as const;
+/** What still has to go to the other PCs. Works like the log of the pharmacy tables. */
+export const TEST_SYNC_LOG = '_TestSyncLog';
 
 const STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS "ClinicTest" (
@@ -65,5 +70,11 @@ export async function ensureTestTokenTables(database: PrismaClient): Promise<voi
   const cash = await database.$queryRawUnsafe<{ name: string }[]>('PRAGMA table_info("CashTransaction")');
   if (!cash.some((c) => c.name === 'testTokenId')) {
     await database.$executeRawUnsafe('ALTER TABLE "CashTransaction" ADD COLUMN "testTokenId" TEXT');
+  }
+  try {
+    await ensureSyncLog(database, TEST_SYNC_LOG, TEST_TABLES, { TestToken: 'tokenNumber' });
+  } catch (err) {
+    // Without it the tests are only not synced. That must not stop a clinic from opening the app.
+    console.error('[Database] Could not create the sync log of the test tokens:', err);
   }
 }
