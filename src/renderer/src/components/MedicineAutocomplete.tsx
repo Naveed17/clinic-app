@@ -44,8 +44,9 @@ export function MedicineAutocomplete({ value, onChange, label = 'Medicine', plac
 
   const filtered = useMemo(() => {
     const q = debouncedInput.trim().toLowerCase();
-    if (!q) return medicines.slice(0, 50);
-    return medicines.filter((m) => {
+    const offered = medicines.filter((m) => !m.surgical);
+    if (!q) return offered.slice(0, 50);
+    return offered.filter((m) => {
       const labelText = formatMedicineDisplayName(m.name, m.mg).toLowerCase();
       return labelText.includes(q) || m.name.toLowerCase().includes(q);
     }).slice(0, 50);

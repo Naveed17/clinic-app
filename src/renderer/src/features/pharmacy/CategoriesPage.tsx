@@ -24,7 +24,7 @@ import { NO_CATEGORY, pharmacyCall, useCategories, usePharmacyQuery } from './ph
 import { NameCell, RowAction } from './PharmacyTable';
 
 type Open = { what: 'name' | 'medicines' | 'delete'; category?: string };
-const medicines = (n: number): string => `${n} ${n === 1 ? 'medicine' : 'medicines'}`;
+const counted = (n: number, surgical?: boolean): string => `${n} ${surgical ? 'item' : 'medicine'}${n === 1 ? '' : 's'}`;
 
 export function CategoriesPage(): React.JSX.Element {
   const navigate = useNavigate();
@@ -34,6 +34,7 @@ export function CategoriesPage(): React.JSX.Element {
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState<Open | null>(null);
   const close = (): void => setOpen(null);
+  const opened = categories.find((c) => c.name === open?.category);
   const problem = error ?? saved.error;
 
   const inCategory = (name: string) => products.filter((p) => categoryKey(p.category) === categoryKey(name));
@@ -51,7 +52,7 @@ export function CategoriesPage(): React.JSX.Element {
     void navigate(`/pharmacy/products?${new URLSearchParams({ category: value }).toString()}`);
   };
 
-  const renderRow = (name: string, value: string, units: string[], medCount: number, actions?: React.ReactNode): React.JSX.Element => (
+  const renderRow = (name: string, value: string, units: string[], medCount: number, surgical?: boolean, actions?: React.ReactNode): React.JSX.Element => (
     <TableRow
       key={value}
       hover
@@ -61,6 +62,7 @@ export function CategoriesPage(): React.JSX.Element {
       <TableCell>
         <NameCell
           name={name}
+          sub={surgical && 'Surgical / general items'}
           icon={<CategoryOutlinedIcon />}
           tone={value === NO_CATEGORY ? 'warning' : 'primary'}
         />
@@ -85,7 +87,7 @@ export function CategoriesPage(): React.JSX.Element {
       </TableCell>
       <TableCell>
         <Typography fontSize={13.5} fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>
-          {medicines(medCount)}
+          {counted(medCount, surgical)}
         </Typography>
       </TableCell>
       <TableCell align="right" onClick={(e) => e.stopPropagation()}>
@@ -100,7 +102,7 @@ export function CategoriesPage(): React.JSX.Element {
     <>
       <TablePageShell
         title="Categories"
-        subtitle="Click a category to see its medicines."
+        subtitle="Click a category to see its products."
         action={
           <Button variant="contained" startIcon={<AddOutlinedIcon />} onClick={() => setOpen({ what: 'name' })}>
             New category
@@ -121,7 +123,7 @@ export function CategoriesPage(): React.JSX.Element {
           <TableRow>
             <TableCell>Category</TableCell>
             <TableCell>Units</TableCell>
-            <TableCell>Medicines</TableCell>
+            <TableCell>Products</TableCell>
             <TableCell align="right">Actions</TableCell>
           </TableRow>
         </TableHead>
@@ -156,10 +158,10 @@ export function CategoriesPage(): React.JSX.Element {
             </TableRow>
           ) : (
             <>
-              {filtered.map(({ name: c, units }) =>
-                renderRow(c, c, units, count(c), (
+              {filtered.map(({ name: c, units, surgical }) =>
+                renderRow(c, c, units, count(c), surgical, (
                   <>
-                    <RowAction label="Add medicines" icon={<PlaylistAddOutlinedIcon />} onClick={() => setOpen({ what: 'medicines', category: c })} />
+                    <RowAction label={surgical ? 'Add items' : 'Add medicines'} icon={<PlaylistAddOutlinedIcon />} onClick={() => setOpen({ what: 'medicines', category: c })} />
                     <RowAction label="Edit" icon={<EditOutlinedIcon />} onClick={() => setOpen({ what: 'name', category: c })} />
                     <RowAction label="Delete" danger icon={<DeleteOutlineIcon />} onClick={() => setOpen({ what: 'delete', category: c })} />
                   </>
@@ -174,11 +176,12 @@ export function CategoriesPage(): React.JSX.Element {
         <CategoryDialog category={open.category} count={open.category ? inCategory(open.category).length : 0} onClose={close} />
       )}
       {open?.what === 'medicines' && open.category && (
-        <CategoryMedicinesDialog category={open.category} products={products} onClose={close} />
+        <CategoryMedicinesDialog category={open.category} surgical={opened?.surgical} products={products} onClose={close} />
       )}
       {open?.what === 'delete' && open.category && (
         <DeleteCategoryDialog
           category={open.category}
+          surgical={opened?.surgical}
           count={inCategory(open.category).length}
           others={categories.map((c) => c.name).filter((c) => c !== open.category)}
           onClose={close}
@@ -190,14 +193,15 @@ export function CategoriesPage(): React.JSX.Element {
 
 /** A category with medicines is deleted only after choosing where they go. */
 function DeleteCategoryDialog({
-  category, count, others, onClose,
-}: { category: string; count: number; others: string[]; onClose: () => void }): React.JSX.Element {
+  category, surgical, count, others, onClose,
+}: { category: string; surgical?: boolean; count: number; others: string[]; onClose: () => void }): React.JSX.Element {
   const qc = useQueryClient();
   const [target, setTarget] = useState('');
   const mutation = useMutation({
     mutationFn: () => pharmacyCall('categories.remove', { name: category, moveTo: target && target !== NO_CATEGORY ? target : null }),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ['pharmacy'] });
+      // Doctors are offered medicines only, which depends on the category.
+      await Promise.all(['pharmacy', 'medicines'].map((key) => qc.invalidateQueries({ queryKey: [key] })));
       onClose();
     },
     meta: { toast: 'Category deleted', errorToast: false },
@@ -209,10 +213,10 @@ function DeleteCategoryDialog({
         <Stack spacing={2} sx={{ pt: 0.5 }}>
           {mutation.error && <Alert severity="error">{mutation.error.message}</Alert>}
           <Typography variant="body2">
-            {count === 0 ? 'It has no medicines.' : `It has ${medicines(count)}. Nothing in it is deleted, only moved.`}
+            {count === 0 ? `It has no ${surgical ? 'items' : 'medicines'}.` : `It has ${counted(count, surgical)}. Nothing in it is deleted, only moved.`}
           </Typography>
           {count > 0 && (
-            <TextField select required fullWidth label="Move medicines to" value={target} onChange={(e) => setTarget(e.target.value)}>
+            <TextField select required fullWidth label={surgical ? 'Move items to' : 'Move medicines to'} value={target} onChange={(e) => setTarget(e.target.value)}>
               <MenuItem value={NO_CATEGORY}>No category</MenuItem>
               {others.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
             </TextField>

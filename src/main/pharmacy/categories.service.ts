@@ -1,5 +1,6 @@
-import { categoryKey, type PharmacyCategory, type PharmacyOpInput } from '../../shared/pharmacy';
+import { UNITS, categoryKey, sameUnit, type PackUnit, type PharmacyCategory, type PharmacyOpInput } from '../../shared/pharmacy';
 import { getPrisma } from '../database/client';
+import { setSurgical, surgicalCategories } from './clinic-rows';
 import { cleanText, writeTx, type Tx } from './stock';
 
 /**
@@ -17,8 +18,14 @@ const CHUNK = 500;
 type Done = Promise<{ ok: true }>;
 
 export async function listCategories(): Promise<PharmacyCategory[]> {
-  const rows = await getPrisma().pharmacyProduct.findMany({ where: { ...onlyCategories, isActive: true } });
-  return rows.flatMap((r) => (r.category ? [{ name: r.category, units: readUnits(r.packUnits) }] : []));
+  const db = getPrisma();
+  const [rows, surgical] = await Promise.all([
+    db.pharmacyProduct.findMany({ where: { ...onlyCategories, isActive: true } }),
+    surgicalCategories(db),
+  ]);
+  return rows.flatMap((r) =>
+    r.category ? [{ name: r.category, units: readUnits(r.packUnits), surgical: surgical.has(categoryKey(r.category)) }] : [],
+  );
 }
 
 function readUnits(raw: string | null): string[] {
@@ -79,6 +86,7 @@ export async function addCategory(input: PharmacyOpInput<'categories.add'>): Don
     await refuseTaken(tx, name);
     await keepCategory(tx, name);
     await tx.pharmacyProduct.update({ where: { id: idOf(name) }, data: { packUnits } });
+    await setSurgical(tx, name, input.surgical === true);
   });
   return { ok: true };
 }
@@ -92,7 +100,12 @@ export async function updateCategory(input: PharmacyOpInput<'categories.update'>
     if (name !== input.from) await moveTo(tx, await membersOf(tx, input.from), name);
     await keepCategory(tx, name);
     await tx.pharmacyProduct.update({ where: { id: idOf(name) }, data: { category: name, packUnits } });
-    if (!sameRow) await tx.pharmacyProduct.updateMany({ where: { id: idOf(input.from) }, data: { isActive: false } });
+    const surgical = input.surgical ?? (await surgicalCategories(tx)).has(categoryKey(input.from));
+    await setSurgical(tx, name, surgical);
+    if (!sameRow) {
+      await tx.pharmacyProduct.updateMany({ where: { id: idOf(input.from) }, data: { isActive: false } });
+      await setSurgical(tx, input.from, false);
+    }
   });
   return { ok: true };
 }
@@ -123,6 +136,75 @@ export async function removeCategory(input: PharmacyOpInput<'categories.remove'>
     await moveTo(tx, await membersOf(tx, input.name), target);
     await keepCategory(tx, target);
     await tx.pharmacyProduct.updateMany({ where: { id: idOf(input.name) }, data: { isActive: false } });
+    await setSurgical(tx, input.name, false);
+  });
+  return { ok: true };
+}
+
+// ── Units the clinic added itself ──
+
+function ownUnit(raw: string): string {
+  const name = cleanText(raw);
+  if (!name) throw new Error('Enter the unit.');
+  if (UNITS.some((u) => sameUnit(u, name))) throw new Error(`${name} is a standard unit and cannot be changed.`);
+  return name;
+}
+
+async function categoriesWith(tx: Tx, unit: string) {
+  const rows = await tx.pharmacyProduct.findMany({ where: { ...onlyCategories, packUnits: { not: null } } });
+  return rows.map((r) => ({ ...r, units: readUnits(r.packUnits) })).filter((r) => r.units.some((u) => sameUnit(u, unit)));
+}
+
+/** Products that are counted or sold in this unit. Those in the recycle bin too, they can come back. */
+async function productsWith(tx: Tx, unit: string): Promise<Array<{ id: string; name: string; units: PackUnit[] }>> {
+  const rows = await tx.pharmacyProduct.findMany({ where: { packUnits: { startsWith: '[{' } }, select: { id: true, packUnits: true } });
+  const used = rows
+    .map((r) => ({ id: r.id, units: JSON.parse(r.packUnits ?? '[]') as PackUnit[] }))
+    .filter((r) => r.units.some((u) => sameUnit(u.unit, unit)));
+  const names = new Map<string, string>();
+  for (let i = 0; i < used.length; i += CHUNK) {
+    const id = { in: used.slice(i, i + CHUNK).map((r) => r.id) };
+    for (const m of await tx.medicine.findMany({ where: { id }, select: { id: true, name: true } })) names.set(m.id, m.name);
+  }
+  return used.flatMap((r) => (names.has(r.id) ? [{ ...r, name: names.get(r.id)! }] : []));
+}
+
+/** Changes the word only: the sizes, prices and stock of the products stay as they are. */
+export async function renameUnit(input: PharmacyOpInput<'units.rename'>): Done {
+  const from = ownUnit(input.from);
+  const typed = cleanText(input.to);
+  if (!typed) throw new Error('Enter the unit.');
+  const to = UNITS.find((u) => sameUnit(u, typed)) ?? typed;
+  await writeTx(async (tx) => {
+    const products = await productsWith(tx, from);
+    const both = !sameUnit(from, to) && products.find((p) => p.units.some((u) => sameUnit(u.unit, to)));
+    if (both) throw new Error(`${both.name} has ${from} and ${to}. Change its units first.`);
+    for (const p of products) {
+      const units = p.units.map((u) => (sameUnit(u.unit, from) ? { ...u, unit: to } : u));
+      await tx.pharmacyProduct.update({ where: { id: p.id }, data: { packUnits: JSON.stringify(units) } });
+    }
+    for (const c of await categoriesWith(tx, from)) {
+      const packUnits = cleanUnits(c.units.map((u) => (sameUnit(u, from) ? to : u)));
+      await tx.pharmacyProduct.update({ where: { id: c.id }, data: { packUnits } });
+    }
+  });
+  return { ok: true };
+}
+
+export async function removeUnit(input: PharmacyOpInput<'units.remove'>): Done {
+  const name = ownUnit(input.name);
+  await writeTx(async (tx) => {
+    const [product, ...more] = await productsWith(tx, name);
+    if (product) {
+      const others = more.length > 0 ? ` and ${more.length} more` : '';
+      throw new Error(`${name} is used by ${product.name}${others}. Rename it, or change the unit there first.`);
+    }
+    const categories = await categoriesWith(tx, name);
+    const only = categories.find((c) => c.isActive && c.units.length === 1);
+    if (only) throw new Error(`${only.category} has no other unit. Choose another one for it first.`);
+    for (const c of categories) {
+      await tx.pharmacyProduct.update({ where: { id: c.id }, data: { packUnits: cleanUnits(c.units.filter((u) => !sameUnit(u, name))) } });
+    }
   });
   return { ok: true };
 }

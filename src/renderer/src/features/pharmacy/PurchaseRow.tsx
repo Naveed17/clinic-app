@@ -31,6 +31,7 @@ const count = (label: string) => ({ htmlInput: { min: 0, step: 1, 'aria-label': 
 const rupees = (label: string) => ({ htmlInput: { min: 0, step: 'any', 'aria-label': label } });
 
 const fieldSx = {
+  '&&& .MuiAutocomplete-input': { fontSize: '13px !important' },
   '& .MuiOutlinedInput-root': {
     height: 40,
     minHeight: 40,
@@ -270,7 +271,7 @@ function Row({ control, at, line, product, products, active, onActive, onChoose,
         </Box>
         <Box>
           <FieldLabel>{`Tax / ${product?.baseUnit ?? 'unit'}`}</FieldLabel>
-          <FormNumber control={control} name={`lines.${at}.tax`} size="small" fullWidth sx={fieldSx} placeholder="0" slotProps={rupees('Tax')} />
+          <FormNumber control={control} name={`lines.${at}.tax`} money size="small" fullWidth sx={fieldSx} placeholder="0.00" slotProps={rupees('Tax')} />
         </Box>
         <Box>
           <FieldLabel>Sale</FieldLabel>

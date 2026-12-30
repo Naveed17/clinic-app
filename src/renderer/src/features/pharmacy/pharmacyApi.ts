@@ -2,6 +2,8 @@ import { errorText } from '@/utils/errorText';
 import { useMemo } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import {
+  PACK_UNITS,
+  UNITS,
   categoryKey,
   expiryDateOf,
   isExpired,
@@ -78,10 +80,7 @@ export function formatExpiry(iso: string | null): string {
   return iso ? expiryText(iso) : 'No expiry';
 }
 
-/** Units that usually hold several of a smaller one. */
-export const PACK_UNITS = ['Strip', 'Roll', 'Bag', 'Pack', 'Box', 'Carton'];
-/** Smallest first: the first one a category has is offered as the smallest unit of its products. */
-export const UNITS = ['Tablet', 'Capsule', 'Piece', 'Bottle', 'Injection', 'Vial', 'Ampoule', 'Tube', 'Sachet', ...PACK_UNITS];
+export { PACK_UNITS, UNITS };
 
 export function unitOptions(baseUnit: string, packs: PackUnit[]): PackUnit[] {
   return [{ unit: baseUnit, size: 1 }, ...packs];

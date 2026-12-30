@@ -372,7 +372,8 @@ export function PurchaseForm({ held, onHold, onDone }: {
                   borderColor: (t: Theme) => alpha(t.palette.primary.main, 0.32),
                   bgcolor: (t: Theme) => alpha(t.palette.primary.main, 0.015),
                   p: 1.75,
-                  '& .MuiOutlinedInput-root': {
+                  '&&& .MuiAutocomplete-input': { fontSize: '13px !important' },
+                  '& .MuiOutlinedInput-root, & .MuiPickersOutlinedInput-root': {
                     height: 40,
                     minHeight: 40,
                     borderRadius: '10px',
@@ -425,7 +426,7 @@ export function PurchaseForm({ held, onHold, onDone }: {
                     <Typography fontSize={10.5} fontWeight={800} color="text.secondary" sx={{ textTransform: 'uppercase', letterSpacing: '0.07em', mb: 0.5, pl: 0.25 }}>
                       Bill date
                     </Typography>
-                    <FormDate control={control} name="date" label="" disableFuture />
+                    <FormDate control={control} name="date" size="small" label="" disableFuture />
                   </Box>
                   <Box>
                     <Typography fontSize={10.5} fontWeight={800} color="text.secondary" sx={{ textTransform: 'uppercase', letterSpacing: '0.07em', mb: 0.5, pl: 0.25 }}>

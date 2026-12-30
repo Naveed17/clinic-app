@@ -1,4 +1,5 @@
 import { getPrisma } from '../database/client';
+import { surgicalProducts } from '../pharmacy/clinic-rows';
 import { assertSimpleMedicines } from '../pharmacy/pharmacy-access';
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_MEDICINE_TYPE } from '../../shared/medicineTypes';
@@ -107,7 +108,7 @@ async function ensurePriceBatch(medicineId: string, price: number) {
   });
 }
 
-function toCatalog(m: any) {
+function toCatalog(m: any, surgical: Set<string>) {
   const priced = (m.batches ?? []).find((b: any) => Number(b.salePrice) > 0) ?? m.batches?.[0];
   return {
     id: m.id,
@@ -115,6 +116,7 @@ function toCatalog(m: any) {
     mg: normalizeMedicineMg(m.mg),
     price: Number(priced?.salePrice ?? 0),
     type: m.unit ?? DEFAULT_MEDICINE_TYPE,
+    ...(surgical.has(m.id) ? { surgical: true } : {}),
     createdAt: m.createdAt,
     updatedAt: m.updatedAt,
   };
@@ -147,7 +149,8 @@ export async function searchCatalogMedicines(query: string) {
     return (normalizeMedicineMg(a.mg) ?? -1) - (normalizeMedicineMg(b.mg) ?? -1);
   });
 
-  if (!q) return sorted.map(toCatalog);
+  const surgical = await surgicalProducts(getPrisma());
+  if (!q) return sorted.map((m) => toCatalog(m, surgical));
 
   return sorted
     .filter((m: any) => {
@@ -159,7 +162,7 @@ export async function searchCatalogMedicines(query: string) {
         label.toLowerCase().includes(q)
       );
     })
-    .map(toCatalog);
+    .map((m) => toCatalog(m, surgical));
 }
 
 export async function listCatalogMedicines() {

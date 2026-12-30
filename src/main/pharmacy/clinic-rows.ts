@@ -1,3 +1,4 @@
+import { categoryKey } from '../../shared/pharmacy';
 import type { Tx } from './stock';
 
 /**
@@ -31,6 +32,29 @@ export async function readLicence(tx: Pick<Tx, 'pharmacyProduct'>): Promise<stri
 
 export const writeLicence = (tx: Tx, number: string): Promise<void> => writeRow(tx, LICENCE_ID, { number });
 
+// ── Surgical categories ──
+
+/** Kept apart from the category, so that an older version saving the category does not drop it. */
+const SURGICAL_ID = 'surgical:';
+
+/** The keys of the categories whose products are no medicines. */
+export async function surgicalCategories(tx: Pick<Tx, 'pharmacyProduct'>): Promise<Set<string>> {
+  const rows = await tx.pharmacyProduct.findMany({ where: { id: { startsWith: SURGICAL_ID }, isActive: true }, select: { id: true } });
+  return new Set(rows.map((r) => r.id.slice(SURGICAL_ID.length)));
+}
+
+export async function setSurgical(tx: Tx, category: string, isActive: boolean): Promise<void> {
+  await setMark(tx, SURGICAL_ID + categoryKey(category), isActive);
+}
+
+/** Products that doctors are not offered, by the category they are in. */
+export async function surgicalProducts(tx: Pick<Tx, 'pharmacyProduct'>): Promise<Set<string>> {
+  const surgical = await surgicalCategories(tx);
+  if (surgical.size === 0) return new Set();
+  const rows = await tx.pharmacyProduct.findMany({ where: { category: { not: null } }, select: { id: true, category: true } });
+  return new Set(rows.filter((r) => surgical.has(categoryKey(r.category))).map((r) => r.id));
+}
+
 // ── Controlled medicines ──
 
 /** Kept apart from the product, so that an older version saving the product does not drop it. */
@@ -43,7 +67,25 @@ export async function controlledIds(tx: Pick<Tx, 'pharmacyProduct'>): Promise<Se
 }
 
 export async function setControlled(tx: Tx, medicineId: string, isActive: boolean): Promise<void> {
-  const id = CONTROLLED_ID + medicineId;
+  await setMark(tx, CONTROLLED_ID + medicineId, isActive);
+}
+
+// ── Deleted products ──
+
+/**
+ * A PC that did not hear of a reset yet still sees the history of a product and takes it out of
+ * the recycle bin again. With this row it deletes the product once more when the reset arrives.
+ */
+const REMOVED_ID = 'removed:';
+
+export const setRemoved = (tx: Tx, medicineId: string, isActive: boolean): Promise<void> => setMark(tx, REMOVED_ID + medicineId, isActive);
+
+/** The medicine this row says is deleted, if it is such a row. */
+export const removedIn = (row: Record<string, unknown>): string | null =>
+  String(row.id).startsWith(REMOVED_ID) && row.isActive ? String(row.id).slice(REMOVED_ID.length) : null;
+
+/** A row that says yes by being active. */
+async function setMark(tx: Tx, id: string, isActive: boolean): Promise<void> {
   if (isActive) await tx.pharmacyProduct.upsert({ where: { id }, create: { id }, update: { isActive } });
   else await tx.pharmacyProduct.updateMany({ where: { id, isActive: true }, data: { isActive } });
 }

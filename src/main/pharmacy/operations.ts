@@ -3,7 +3,7 @@ import type { AppRole } from '../backend/types';
 import type { ActorContext } from '../utils/audit';
 import { PHARMACY_ROLES } from './pharmacy-access';
 import { getBill, listBills, returnSale } from './bills.service';
-import { addCategory, assignCategory, listCategories, removeCategory, updateCategory } from './categories.service';
+import { addCategory, assignCategory, listCategories, removeCategory, removeUnit, renameUnit, updateCategory } from './categories.service';
 import { countStock } from './count.service';
 import { getPharmacyOverview } from './overview.service';
 import { addProductOpening, importProducts, listProducts, listStock, removeProduct, saveProduct } from './products.service';
@@ -22,6 +22,7 @@ import { cashDay, saveCash } from './cash.service';
 import { controlledRegister } from './controlled.service';
 import { getLicence, saveLicence } from './licence.service';
 import { resetSales, saleResetInfo } from './sale-reset.service';
+import { resetStock, stockResetInfo } from './stock-reset.service';
 import { readTaxRate, saveTaxRate } from './tax.service';
 
 type Operation<K extends PharmacyOp> = {
@@ -49,12 +50,16 @@ export const PHARMACY_OPERATIONS: { [K in PharmacyOp]: Operation<K> } = {
   'categories.update': { roles: manage, writes: true, run: updateCategory },
   'categories.assign': { roles: manage, writes: true, run: assignCategory },
   'categories.remove': { roles: manage, writes: true, run: removeCategory },
+  'units.rename': { roles: manage, writes: true, run: renameUnit },
+  'units.remove': { roles: manage, writes: true, run: removeUnit },
   'tax.get': { roles: [...settings, ...counter], run: () => readTaxRate() },
   'tax.save': { roles: settings, writes: true, run: saveTaxRate },
   'licence.get': { roles: settings, run: () => getLicence() },
   'licence.save': { roles: settings, writes: true, run: saveLicence },
   'sales.resetInfo': { roles: settings, run: () => saleResetInfo() },
   'sales.reset': { roles: settings, writes: true, run: resetSales },
+  'stock.resetInfo': { roles: settings, run: () => stockResetInfo() },
+  'stock.reset': { roles: settings, writes: true, run: resetStock },
   'cash.day': { roles: [...settings, ...counter], run: cashDay },
   'cash.save': { roles: [...settings, ...counter], writes: true, run: saveCash },
   'pos.products': { roles: counter, run: () => listPosProducts() },

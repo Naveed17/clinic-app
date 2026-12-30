@@ -10,9 +10,16 @@ import {
   type OpeningStockInput,
   type PackUnit,
 } from '../../shared/pharmacy';
+import { STOCK_RESET_ID } from '../database/stock-reset-note';
 import type { ActorContext } from '../utils/audit';
+import { readJson } from './clinic-rows';
 
 export type Tx = Prisma.TransactionClient;
+
+/** A row taken away by a reset is emptied and gets the time 0. Nothing real is older than this (1973). */
+export const REAL = 100_000_000_000;
+/** For `where`: only the rows that were not taken away by a reset. */
+export const isReal = { createdAt: { gt: new Date(REAL) } };
 
 /** The pharmacy write that is running, if any. */
 let lastWrite: Promise<unknown> = Promise.resolve();
@@ -131,7 +138,7 @@ export async function refreshBatchCost(tx: Tx, batchId: string): Promise<void> {
 /** Tax of one unit on the last purchase of this batch that is known here. Null without a purchase. */
 export async function lastItemTax(tx: Tx, batchId: string): Promise<number | null> {
   const item = await tx.pharmacyPurchaseItem.findFirst({
-    where: { batchId, returnOfItemId: null },
+    where: { batchId, returnOfItemId: null, ...isReal },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: { unitTax: true },
   });
@@ -215,6 +222,28 @@ export async function addOpeningStock(
 export async function stockByBatch(tx: Tx, where: Prisma.PharmacyStockMovementWhereInput = {}): Promise<Map<string, number>> {
   const rows = await tx.pharmacyStockMovement.groupBy({ by: ['batchId'], where, _sum: { quantity: true } });
   return new Map(rows.map((r) => [r.batchId, r._sum.quantity ?? 0]));
+}
+
+/**
+ * The medicines that have stock, purchases or sales, of all or of one. What a reset took away does
+ * not count: emptied rows, and movements from before a reset of the stock in a batch that is at 0.
+ */
+export async function withHistory(tx: Pick<Tx, '$queryRawUnsafe' | 'pharmacyProduct'>, medicineId?: string): Promise<Set<string>> {
+  const mark = await tx.pharmacyProduct.findUnique({ where: { id: STOCK_RESET_ID }, select: { packUnits: true } });
+  const resetAt = Date.parse(readJson<{ at: string }>(mark?.packUnits).at ?? '') || 0;
+  const one = medicineId === undefined ? [] : [medicineId];
+  const only = one.length > 0 ? 'AND "medicineId" = ?' : '';
+  const rows = await tx.$queryRawUnsafe<Array<{ id: string }>>(
+    `SELECT "medicineId" AS id FROM "PharmacyStockMovement" WHERE 1 ${only} GROUP BY "medicineId", "batchId"
+       HAVING SUM("quantity") <> 0 OR MAX(CASE WHEN "quantity" <> 0 AND "kind" <> 'RESET' THEN "createdAt" ELSE 0 END) > ?
+     UNION SELECT "medicineId" FROM "PharmacyPurchaseItem" WHERE "createdAt" > ${REAL} ${only}
+     UNION SELECT "medicineId" FROM "PharmacySaleLine" WHERE "medicineId" IS NOT NULL AND "createdAt" > ${REAL} ${only}`,
+    ...one,
+    resetAt,
+    ...one,
+    ...one,
+  );
+  return new Set(rows.map((r) => r.id));
 }
 
 /** New price of a pack that has its own. */

@@ -70,7 +70,7 @@ export function TestListSettings(): React.JSX.Element {
   const { data: tests, error } = useTestsQuery('list.get', undefined);
   const [editing, setEditing] = useState<ClinicTest | 'new' | null>(null);
   return (
-    <Paper elevation={0} sx={{ ...softCardSx, p: 2.5, maxWidth: 720 }}>
+    <Paper elevation={0} sx={{ ...softCardSx, p: 2.5 }}>
       <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={2} sx={{ mb: 1.5 }}>
         <Box>
           <Typography fontWeight={700}>Tests done in the clinic</Typography>

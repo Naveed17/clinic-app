@@ -1,6 +1,7 @@
 import { getPrisma } from '../database/client';
 import { deleteTestsOfPatient } from '../clinic-tests/tests.service';
 import { fullName } from '../../shared/fullName';
+import { setRemoved } from '../pharmacy/clinic-rows';
 
 export type RecycleBinEntityType = 'patient' | 'appointment' | 'invoice' | 'medicine';
 
@@ -159,9 +160,12 @@ export async function restoreItem(entityType: RecycleBinEntityType, id: string):
       break;
 
     case 'medicine':
-      await db.medicine.update({
-        where: { id },
-        data: { isDeleted: false, deletedAt: null, updatedAt: now },
+      await db.$transaction(async (tx) => {
+        await tx.medicine.update({
+          where: { id },
+          data: { isDeleted: false, deletedAt: null, updatedAt: now },
+        });
+        await setRemoved(tx, id, false);
       });
       break;
 

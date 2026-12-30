@@ -28,7 +28,6 @@ export function TaxPage(): React.JSX.Element {
   const rows = data?.rows ?? [];
   // The table can get shorter behind the page that is open.
   const current = Math.min(page, Math.max(0, Math.ceil(rows.length / PER_PAGE) - 1));
-  const last = current >= Math.ceil(rows.length / PER_PAGE) - 1;
   const returns = rows.filter((r) => r.returned).length;
 
   function download(): void {
@@ -96,12 +95,12 @@ export function TaxPage(): React.JSX.Element {
               <TableCell align="right"><Figure value={money(r.tax)} color={r.returned ? 'warning.main' : undefined} /></TableCell>
             </TableRow>
           ))}
-          {data && rows.length > 1 && last && (
+          {data && rows.length > 0 && (
             <TableRow sx={{ '& td': { fontWeight: 800, borderTop: '1px solid', borderColor: 'divider', whiteSpace: 'nowrap' } }}>
-              <TableCell colSpan={3}>Total</TableCell>
+              <TableCell colSpan={3}>{rows.length > PER_PAGE ? `Total tax, all ${rows.length} rows` : 'Total tax'}</TableCell>
               <TableCell align="right">{money(data.net)}</TableCell>
               <TableCell />
-              <TableCell align="right">{money(data.due)}</TableCell>
+              <TableCell align="right" sx={{ color: 'primary.main' }}>{money(data.due)}</TableCell>
             </TableRow>
           )}
         </TableBody>

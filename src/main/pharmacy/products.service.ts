@@ -23,7 +23,7 @@ import {
 } from '../../shared/pharmacy';
 import { getSavedKey } from '../license/license.ipc';
 import type { ActorContext } from '../utils/audit';
-import { controlledIn, setControlled } from './clinic-rows';
+import { controlledIn, setControlled, setRemoved } from './clinic-rows';
 import { keepCategory } from './categories.service';
 import {
   addOpeningStock,
@@ -34,13 +34,14 @@ import {
   setSalePrice,
   stableId,
   stockByBatch,
+  withHistory,
   writeTx,
   type Tx,
 } from './stock';
 
 export async function listProducts(): Promise<PharmacyProduct[]> {
   const db = getPrisma();
-  const [medicines, details, movements, purchaseItems, saleLines] = await Promise.all([
+  const [medicines, details, movements, historyIds] = await Promise.all([
     db.medicine.findMany({
       where: { isDeleted: false },
       include: { batches: { select: { salePrice: true, expiryDate: true, quantity: true } } },
@@ -48,21 +49,16 @@ export async function listProducts(): Promise<PharmacyProduct[]> {
     }),
     db.pharmacyProduct.findMany(),
     db.pharmacyStockMovement.groupBy({ by: ['medicineId', 'kind'], _sum: { quantity: true } }),
-    db.pharmacyPurchaseItem.findMany({ distinct: ['medicineId'], select: { medicineId: true } }),
-    db.pharmacySaleLine.findMany({ where: { medicineId: { not: null } }, distinct: ['medicineId'], select: { medicineId: true } }),
+    withHistory(db),
   ]);
   const detailById = new Map(details.map((d) => [d.id, d]));
   const controlled = controlledIn(details);
   const stock = new Map<string, number>();
   const traded = new Set<string>();
-  const historyIds = new Set<string>();
   for (const m of movements) {
     stock.set(m.medicineId, (stock.get(m.medicineId) ?? 0) + (m._sum.quantity ?? 0));
-    historyIds.add(m.medicineId);
     if (m.kind !== 'OPENING') traded.add(m.medicineId);
   }
-  for (const p of purchaseItems) historyIds.add(p.medicineId);
-  for (const s of saleLines) if (s.medicineId) historyIds.add(s.medicineId);
   return medicines.map((m) => {
     const d = detailById.get(m.id);
     return {
@@ -186,6 +182,7 @@ async function writeProduct(tx: Tx, id: string | undefined, input: ProductInput)
     // Deleted earlier: bring the same row back, with its stock history.
     productId = same.id;
     await tx.medicine.update({ where: { id: productId }, data: { ...p.medicine, isDeleted: false, deletedAt: null } });
+    await setRemoved(tx, productId, false);
   } else {
     productId = await newMedicineId(tx, p.medicine.name, p.medicine.mg);
     await tx.medicine.create({ data: { id: productId, ...p.medicine } });
@@ -224,26 +221,28 @@ export async function addProductOpening(
   return { ok: true };
 }
 
-/** Soft-delete a product into the Recycle Bin only if it has no stock, purchase, or sales history. */
+/** Soft-delete a product into the Recycle Bin only if it has no stock, purchase, or sales history left. */
 export async function removeProduct(id: string): Promise<{ ok: true }> {
   const medicineId = String(id ?? '');
   await writeTx(async (tx) => {
     const medicine = await tx.medicine.findUnique({ where: { id: medicineId } });
     if (!medicine || medicine.isDeleted) throw new Error('This product no longer exists.');
-    const [hasMovement, hasPurchase, hasSale] = await Promise.all([
-      tx.pharmacyStockMovement.findFirst({ where: { medicineId }, select: { id: true } }),
-      tx.pharmacyPurchaseItem.findFirst({ where: { medicineId }, select: { id: true } }),
-      tx.pharmacySaleLine.findFirst({ where: { medicineId }, select: { id: true } }),
-    ]);
-    if (hasMovement || hasPurchase || hasSale) {
+    if ((await withHistory(tx, medicineId)).size > 0) {
       throw new Error('This product has stock, purchase, or sales history and cannot be deleted. Make it inactive instead.');
     }
     await tx.medicine.update({
       where: { id: medicineId },
       data: { isDeleted: true, deletedAt: new Date() },
     });
+    await setRemoved(tx, medicineId, true);
   });
   return { ok: true };
+}
+
+/** After a sync: products that were deleted elsewhere, but came in before the reset that allowed it. */
+export async function removeAgain(tx: Tx, medicineId: string): Promise<void> {
+  if ((await withHistory(tx, medicineId)).size > 0) return;
+  await tx.medicine.updateMany({ where: { id: medicineId, isDeleted: false }, data: { isDeleted: true, deletedAt: new Date() } });
 }
 
 /** Values of the existing product, so an empty cell in the file keeps them. */

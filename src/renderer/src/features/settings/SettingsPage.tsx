@@ -65,6 +65,7 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { LicenceSettings } from '@/features/pharmacy/LicenceSettings';
 import { TestListSettings } from '@/features/tests/TestListSettings';
 import { SaleReset } from '@/features/pharmacy/SaleReset';
+import { StockReset } from '@/features/pharmacy/StockReset';
 import { useLicense, useRefreshLicenseModules } from '@/features/auth/LicenseModulesContext';
 import { ConfirmDialog, FormDialogTitle, dialogActionsSx, dialogContentSx, dialogPaperProps } from '@/components/DialogUI';
 import { PhoneInputField } from '@/components/PhoneInputField';
@@ -111,6 +112,9 @@ interface Settings {
   whatsappDisplayNumber?: string;
   tokenSlipContrast?: string;
 }
+
+/** Two cards side by side, one below the other in a small window. */
+const cardPairSx = { display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2.5 };
 
 /** What the Save button stores. The rest of the page saves as soon as it is changed. */
 const FORM_KEYS = ['clinicName', 'clinicAddress', 'clinicPhone', 'clinicLogo', 'serverMode', 'lanPort', 'clientApiUrl'] as const;
@@ -1435,7 +1439,7 @@ export function SettingsPage(): React.JSX.Element {
             )}
 
             {settingsTab === 'ai' && can('ai') && (
-              <Paper elevation={0} sx={{ ...cardSx, maxWidth: 560 }}>
+              <Paper elevation={0} sx={cardSx}>
                 <SectionTitle icon={<AutoAwesomeOutlinedIcon />} title="AI Assist" text="Prescription drafts and history summaries. Included in this clinic's license." />
                 <Stack spacing={2}>
                   <Stack direction="row" spacing={1} alignItems="center">
@@ -1457,7 +1461,7 @@ export function SettingsPage(): React.JSX.Element {
             )}
 
             {settingsTab === 'whatsapp' && can('whatsapp') && (
-              <Stack spacing={2.5} sx={{ maxWidth: 560 }}>
+              <Box sx={cardPairSx}>
                 <Paper elevation={0} sx={cardSx}>
                 <SectionTitle icon={<WhatsAppIcon />} title="WhatsApp" text="Messages and documents go from CareFlow's number. Included in this clinic's license." />
                   <Stack direction="row" spacing={1} alignItems="center">
@@ -1488,13 +1492,16 @@ export function SettingsPage(): React.JSX.Element {
                   New campaign
                 </Button>
                 </Paper>
-              </Stack>
+              </Box>
             )}
 
             {settingsTab === 'pharmacy' && can('pharmacy') && (
               <Stack spacing={2.5}>
                 <LicenceSettings />
-                <SaleReset />
+                <Box sx={cardPairSx}>
+                  <SaleReset />
+                  <StockReset />
+                </Box>
               </Stack>
             )}
 
@@ -1862,7 +1869,7 @@ export function SettingsPage(): React.JSX.Element {
             )}
 
             {settingsTab === 'support' && (
-              <Stack spacing={2.5} sx={{ maxWidth: 560 }}>
+              <Box sx={cardPairSx}>
                 <Paper elevation={0} sx={cardSx}>
                 <SectionTitle icon={<SupportAgentOutlinedIcon />} title="Customer support" text={`Ask ${CAREFLOW_BRAND} about the license, billing or a problem.`} />
                 {supportLoading ? (
@@ -1938,7 +1945,7 @@ export function SettingsPage(): React.JSX.Element {
                   View Privacy Policy
                 </Button>
                 </Paper>
-              </Stack>
+              </Box>
             )}
 
             {settingsTab === 'recycle-bin' && (

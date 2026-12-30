@@ -9,7 +9,7 @@ import type { Theme } from '../types';
  */
 
 export const MuiDatePicker = {
-  defaultProps: { slots: { openPickerIcon: CalendarMonthOutlinedIcon } },
+  defaultProps: { format: 'dd/MM/yyyy', slots: { openPickerIcon: CalendarMonthOutlinedIcon } },
 } satisfies Components<Theme>['MuiDatePicker'];
 
 export const MuiTimePicker = {
@@ -39,6 +39,9 @@ export const MuiPickersOutlinedInput = {
         '& .MuiPickersOutlinedInput-notchedOutline': { borderWidth: '1px' },
       },
       '&:not(.MuiPickersInputBase-inputSizeSmall) .MuiPickersSectionList-root': { padding: '13.5px 0' },
+      // As high as the other small fields.
+      '&.MuiPickersInputBase-inputSizeSmall': { minHeight: 40 },
+      '&.MuiPickersInputBase-inputSizeSmall .MuiPickersSectionList-root': { padding: '8px 0', fontSize: '13px' },
       '& .MuiInputAdornment-root .MuiSvgIcon-root': { fontSize: 20 },
     }),
   },

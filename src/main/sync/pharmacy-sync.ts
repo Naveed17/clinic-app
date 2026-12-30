@@ -1,7 +1,10 @@
 import { getPrisma } from '../database/client';
 import { PHARMACY_SYNC_LOG, PHARMACY_TABLES } from '../database/pharmacy-schema';
 import { settleBill } from '../pharmacy/bills.service';
+import { removedIn } from '../pharmacy/clinic-rows';
+import { removeAgain } from '../pharmacy/products.service';
 import { applyIncomingReset } from '../pharmacy/sale-reset.service';
+import { noteIncomingStockReset } from '../pharmacy/stock-reset.service';
 import { refreshBatchCost, refreshBatchTax, writeTx, type Tx } from '../pharmacy/stock';
 import {
   cloudId, columnsOf, getMeta, lastSeq, logAgain, logState, newerOnly, readLog, rowsBy, setMeta, syncLogWithCloud,
@@ -110,10 +113,11 @@ async function fillTax(tx: Tx, table: PharmacyTable, row: Row): Promise<number> 
 }
 
 /** Totals that follow from the rows: worked out again when rows of several PCs came together. */
-async function settle({ sales, batches, taxed }: Touched): Promise<void> {
+async function settle({ sales, batches, taxed, removed }: Touched): Promise<void> {
   for (const id of sales) await writeTx((tx) => settleBill(tx, id));
   for (const id of batches) await writeTx((tx) => refreshBatchCost(tx, id));
   for (const id of taxed) await writeTx((tx) => refreshBatchTax(tx, id));
+  for (const id of removed) await writeTx((tx) => removeAgain(tx, id));
 }
 
 interface Touched {
@@ -121,8 +125,10 @@ interface Touched {
   batches: Set<string>;
   /** Batches of which a purchase came in that says its tax. */
   taxed: Set<string>;
+  /** Products that another PC deleted. */
+  removed: Set<string>;
 }
-const nothingYet = (): Touched => ({ sales: new Set(), batches: new Set(), taxed: new Set() });
+const nothingYet = (): Touched => ({ sales: new Set(), batches: new Set(), taxed: new Set(), removed: new Set() });
 
 async function saveChunk(chunk: PharmacyChunk, touched: Touched, peerHas?: (tx: Tx, a: Applied) => Promise<void>): Promise<Applied> {
   const parents: SyncChanges = {};
@@ -143,6 +149,8 @@ async function saveChunk(chunk: PharmacyChunk, touched: Touched, peerHas?: (tx: 
       for (const row of rows) {
         if (!row.id || ((await upsertRow(tx, table, columns, row)) || (await fillTax(tx, table, row))) === 0) continue;
         changed += 1;
+        const removed = table === 'PharmacyProduct' ? removedIn(row) : null;
+        if (removed) touched.removed.add(removed);
         if (table === 'PharmacyPurchaseItem' && row.unitTax != null) touched.taxed.add(String(row.batchId));
         if (table === 'PharmacySaleLine' && row.kind === 'RETURN') touched.sales.add(String(row.saleId));
         if (table === 'PharmacyStockMovement' && (row.kind === 'PURCHASE' || row.kind === 'OPENING')) {
@@ -151,6 +159,7 @@ async function saveChunk(chunk: PharmacyChunk, touched: Touched, peerHas?: (tx: 
       }
     }
     await applyIncomingReset(tx, chunk.rows ?? {});
+    noteIncomingStockReset(chunk.rows?.PharmacyProduct);
     const result = { changed, before, after: await lastSeq(tx, PHARMACY_SYNC_LOG) };
     await peerHas?.(tx, result);
     return result;

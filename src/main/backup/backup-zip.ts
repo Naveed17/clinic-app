@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { allowSlowQueries, disconnectPrisma, getPrisma, getClinicDbPath } from '../database/client';
 import { reviveRestoredSales } from '../database/sale-reset-note';
+import { reviveRestoredStock } from '../database/stock-reset-note';
 import { forgetPharmacySyncState } from '../database/pharmacy-schema';
 import { getDocumentsRoot } from './docs-paths';
 import createZipWorker from './zip.worker?nodeWorker';
@@ -99,6 +100,7 @@ export async function replaceClinicDatabase(sourceDb: string): Promise<void> {
     // A copy: the file the user chose is not changed.
     copyFileSync(sourceDb, staged);
     await reviveRestoredSales(staged);
+    await reviveRestoredStock(staged);
     for (let attempt = 1; ; attempt++) {
       try {
         for (const suffix of ['-wal', '-shm']) {

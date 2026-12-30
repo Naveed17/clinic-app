@@ -26,7 +26,7 @@ export function FormNumber<T extends FieldValues>({
 /** The value is "2026-12-24", or '' while the date is not complete. */
 export function FormDate<T extends FieldValues>({
   control, name, helperText, ...rest
-}: { control: Control<T>; name: FieldPath<T>; helperText?: string; label: string; disableFuture?: boolean }): React.JSX.Element {
+}: { control: Control<T>; name: FieldPath<T>; helperText?: string; label: string; size?: TextFieldProps['size']; disableFuture?: boolean }): React.JSX.Element {
   const { field, fieldState: { error } } = useController({ control, name });
   const { value, onChange, onBlur, ref } = field;
   return (

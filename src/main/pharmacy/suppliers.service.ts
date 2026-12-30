@@ -10,7 +10,7 @@ import {
   type SupplierPaymentInput,
 } from '../../shared/pharmacy';
 import type { ActorContext } from '../utils/audit';
-import { actorFields, cleanText, requireAmount, stableId, writeTx, type Tx } from './stock';
+import { actorFields, cleanText, isReal, requireAmount, stableId, writeTx, type Tx } from './stock';
 
 export function requireMethod(method: string): string {
   if (!PAYMENT_METHODS.some((m) => m.value === method)) throw new Error('Choose how it was paid.');
@@ -97,7 +97,7 @@ export async function removeSupplier(id: string): Promise<{ ok: true }> {
 export async function supplierLedger(id: string): Promise<LedgerEntry[]> {
   const db = getPrisma();
   const rows = await db.pharmacySupplierLedger.findMany({
-    where: { supplierId: String(id ?? '') },
+    where: { supplierId: String(id ?? ''), ...isReal },
     orderBy: [{ entryAt: 'asc' }, { createdAt: 'asc' }],
   });
   const purchases = await db.pharmacyPurchase.findMany({

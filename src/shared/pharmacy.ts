@@ -222,10 +222,18 @@ export interface ProductInput {
   isActive: boolean;
 }
 
+/** Units that usually hold several of a smaller one. */
+export const PACK_UNITS = ['Strip', 'Roll', 'Bag', 'Pack', 'Box', 'Carton'];
+/** The units every clinic has. Smallest first: the first one a category has is offered as the smallest unit of its products. */
+export const UNITS = ['Tablet', 'Capsule', 'Piece', 'Bottle', 'Injection', 'Vial', 'Ampoule', 'Tube', 'Sachet', ...PACK_UNITS];
+export const sameUnit = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+
 /** Its products are offered these units only. None chosen: the units of their type. */
 export interface PharmacyCategory {
   name: string;
   units: string[];
+  /** Gloves, syringes and other goods that are no medicine. Left out when saving: it stays as it is. */
+  surgical?: boolean;
 }
 /** "Antibiotic" and "antibiotic " are one category. */
 export const categoryKey = (name: string | null | undefined): string => (name ?? '').trim().toLowerCase();
@@ -881,6 +889,9 @@ export interface PharmacyOps {
   'categories.assign': [{ name: string; add: string[]; remove: string[] }, { ok: true }];
   /** The medicines go to `moveTo`, or are left without a category. */
   'categories.remove': [{ name: string; moveTo: string | null }, { ok: true }];
+  /** A unit the clinic added itself, in every category and product that has it. */
+  'units.rename': [{ from: string; to: string }, { ok: true }];
+  'units.remove': [{ name: string }, { ok: true }];
   /** Percent added to every new bill, 0 for none. */
   'tax.get': [undefined, number];
   'tax.save': [{ rate: number }, { ok: true }];
@@ -891,6 +902,10 @@ export interface PharmacyOps {
   'sales.resetInfo': [undefined, SaleResetInfo];
   /** Backup first, then every pharmacy bill goes. The numbers are the ones the admin saw. */
   'sales.reset': [{ word: string; bills: number; total: number }, { bills: number; total: number; backup: string }];
+  /** What a reset of the stock would take away. */
+  'stock.resetInfo': [undefined, StockResetInfo];
+  /** Backup first, then every batch goes to 0. The numbers are the ones the admin saw. */
+  'stock.reset': [StockResetInput, { batches: number; value: number; purchases: number; backup: string }];
   'cash.day': [{ date: string }, CashDay];
   'cash.save': [{ date: string; userId: string; opening: number; counted: number | null; note?: string }, { ok: true }];
   'pos.products': [undefined, PosProduct[]];
@@ -946,4 +961,29 @@ export interface SaleResetInfo {
   /** Of these bills, the ones made in the simple Billing. They go completely. */
   oldBills: number;
   last: { at: string; by: string; bills: number; backup: string } | null;
+}
+
+// ── Reset of the stock ──
+
+/** Not the word of the sale reset, so that one is not started for the other. */
+export const STOCK_RESET_WORD = 'RESET STOCK';
+
+export interface StockResetInfo {
+  /** Batches that are not at 0. */
+  batches: number;
+  /** What they cost, like on the Stock page. */
+  value: number;
+  /** Bills of Stock In, with the goods sent back. */
+  purchases: number;
+  /** What the clinic owes all suppliers together. */
+  owed: number;
+  last: { at: string; by: string; batches: number; backup: string } | null;
+}
+
+export interface StockResetInput {
+  word: string;
+  batches: number;
+  value: number;
+  /** Also take away the bills of Stock In and the accounts of the suppliers: what the admin saw of them. */
+  purchases?: { count: number; owed: number };
 }

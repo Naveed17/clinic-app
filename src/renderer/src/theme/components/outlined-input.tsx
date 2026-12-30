@@ -19,6 +19,8 @@ export const MuiOutlinedInput = {
         borderRadius: 8,
         transition: 'all 200ms cubic-bezier(0.4, 0, 0.2, 1)',
       },
+      // Every small field is equally high. An autocomplete has its own height.
+      '&.MuiInputBase-sizeSmall:not(.MuiAutocomplete-inputRoot)': { fontSize: '13px', minHeight: 40 },
       '&:hover': {
         backgroundColor: `color-mix(in srgb, ${theme.palette.primary.main} 2%, ${theme.palette.mode === 'dark' ? '#202823' : '#f8fafc'} 98%)`,
         '& .MuiOutlinedInput-notchedOutline': {

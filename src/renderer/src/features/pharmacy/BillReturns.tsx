@@ -102,11 +102,13 @@ export function ReturnDialog({
                   <TableCell align="right"><Figure value={money(l.lineTotal - l.discount)} /></TableCell>
                   <TableCell sx={{ width: 150 }}>
                     <NumberField
+                      size="small"
                       value={quantities[l.id] ?? ''}
                       disabled={l.left === 0}
                       error={Boolean(errors.quantities?.[l.id])}
-                      helperText={errors.quantities?.[l.id]?.message ?? (l.left > 0 ? `Up to ${l.left}` : 'All returned')}
-                      slotProps={{ htmlInput: { min: 0, step: 1, 'aria-label': `Return ${l.name}` } }}
+                      max={l.left}
+                      helperText={errors.quantities?.[l.id]?.message}
+                      slotProps={{ htmlInput: { min: 0, step: 1, 'aria-label': `Return ${l.name}, up to ${l.left}` } }}
                       onChange={(e) => form.setValue('quantities', { ...quantities, [l.id]: e.target.value })}
                     />
                   </TableCell>
@@ -129,7 +131,7 @@ export function ReturnDialog({
             <FormText control={form.control} name="method" select label="Money given back by" sx={{ minWidth: 190 }}>
               {PAYMENT_METHODS.map((m) => <MenuItem key={m.value} value={m.value}>{m.label}</MenuItem>)}
             </FormText>
-            <Box>
+            <Box sx={{ pt: 1.6 }}>
               <Typography fontWeight={800}>Give back: {money(refund)}</Typography>
               {tax > 0 && <Typography fontSize={12} color="text.secondary">With {money(tax)} tax</Typography>}
             </Box>

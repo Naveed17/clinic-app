@@ -9,7 +9,7 @@ import { money, pharmacyCall, usePharmacyQuery } from './pharmacyApi';
 
 const billsText = (n: number): string => `${n} ${n === 1 ? 'bill' : 'bills'}`;
 
-function BackupPath({ path }: { path: string }): React.JSX.Element {
+export function BackupPath({ path }: { path: string }): React.JSX.Element {
   return <Typography variant="body2" sx={{ userSelect: 'text', overflowWrap: 'anywhere' }}>{path}</Typography>;
 }
 
@@ -43,7 +43,7 @@ export function SaleReset(): React.JSX.Element {
   };
 
   return (
-    <Paper elevation={0} sx={{ ...softCardSx, p: 2.5, maxWidth: 520 }}>
+    <Paper elevation={0} sx={{ ...softCardSx, p: 2.5 }}>
       <Typography fontWeight={700}>Reset sale data</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
         Deletes all bills and puts the medicines sold in the pharmacy back into the stock. A backup is saved first.

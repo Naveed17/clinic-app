@@ -26,7 +26,7 @@ export function LicenceSettings(): React.JSX.Element {
   const problem = error ?? mutation.error;
 
   return (
-    <Paper elevation={0} sx={{ ...softCardSx, p: 2.5, maxWidth: 520 }}>
+    <Paper elevation={0} sx={{ ...softCardSx, p: 2.5 }}>
       <Typography fontWeight={700}>Drug licence</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
         Printed at the top of every pharmacy bill.
@@ -36,7 +36,7 @@ export function LicenceSettings(): React.JSX.Element {
         <Skeleton variant="rounded" height={40} />
       ) : (
         <Stack component="form" noValidate onSubmit={onSubmit(form, (values) => mutation.mutate(values))} direction="row" spacing={1.5} alignItems="flex-start">
-          <FormText control={form.control} name="number" size="small" label="Licence number" sx={{ flex: 1, maxWidth: 280 }} />
+          <FormText control={form.control} name="number" size="small" label="Licence number" sx={{ flex: 1 }} />
           <SubmitButton loading={mutation.isPending} type="submit">Save number</SubmitButton>
         </Stack>
       )}

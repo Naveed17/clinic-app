@@ -127,10 +127,10 @@ export function StockPage(): React.JSX.Element {
           {error && <Alert severity="error" sx={{ m: 2 }}>{error.message}</Alert>}
           {countId && (
             <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ px: 2.5, py: 1.5, borderBottom: '1px solid', borderColor: 'divider' }}>
-              <FormText control={form.control} name="reason" select label="Reason" sx={{ minWidth: 200 }}>
+              <FormText control={form.control} name="reason" select size="small" label="Reason" sx={{ minWidth: 200 }}>
                 {COUNT_REASONS.map((r) => <MenuItem key={r} value={r}>{r}</MenuItem>)}
               </FormText>
-              <FormText control={form.control} name="note" label="Note" required={reason === OTHER} sx={{ flex: 1, minWidth: 160 }} />
+              <FormText control={form.control} name="note" size="small" label="Note" required={reason === OTHER} sx={{ flex: 1, minWidth: 160 }} />
               <Typography variant="body2" color="text.secondary">{typed.length} entered</Typography>
               <Button onClick={() => openCount(false)} disabled={mutation.isPending}>Cancel</Button>
               <SubmitButton

@@ -14,8 +14,8 @@ const SHOWN = 100;
 
 /** Puts many medicines in a category at once, instead of opening each product. */
 export function CategoryMedicinesDialog({
-  category, products, onClose,
-}: { category: string; products: PharmacyProduct[]; onClose: () => void }): React.JSX.Element {
+  category, surgical, products, onClose,
+}: { category: string; surgical?: boolean; products: PharmacyProduct[]; onClose: () => void }): React.JSX.Element {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
   const [before] = useState(() => new Set(products.filter((p) => categoryKey(p.category) === categoryKey(category)).map((p) => p.id)));
@@ -41,20 +41,21 @@ export function CategoryMedicinesDialog({
         remove: [...before].filter((id) => !chosen.has(id)),
       }),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ['pharmacy'] });
+      // Doctors are offered medicines only, which depends on the category.
+      await Promise.all(['pharmacy', 'medicines'].map((key) => qc.invalidateQueries({ queryKey: [key] })));
       onClose();
     },
-    meta: { toast: 'Medicines saved', errorToast: false },
+    meta: { toast: surgical ? 'Items saved' : 'Medicines saved', errorToast: false },
   });
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="sm" PaperProps={dialogPaperProps}>
-      <FormDialogTitle title={`Medicines in ${category}`} subtitle="Tick the medicines that belong here." />
+      <FormDialogTitle title={`${surgical ? 'Items' : 'Medicines'} in ${category}`} subtitle={`Tick the ${surgical ? 'items' : 'medicines'} that belong here.`} />
       <DialogContent sx={dialogContentSx}>
         <Stack spacing={2} sx={{ pt: 0.5 }}>
           {mutation.error && <Alert severity="error">{mutation.error.message}</Alert>}
           <Stack direction="row" spacing={2} alignItems="center" justifyContent="space-between">
-            <SearchField value={search} onChange={setSearch} placeholder="Search medicine" sx={{ flex: 1 }} />
+            <SearchField value={search} onChange={setSearch} placeholder={surgical ? 'Search item' : 'Search medicine'} sx={{ flex: 1 }} />
             <Typography fontSize={13} fontWeight={600} color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>{chosen.size} chosen</Typography>
           </Stack>
           <List dense disablePadding sx={{ maxHeight: 360, overflowY: 'auto', border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>

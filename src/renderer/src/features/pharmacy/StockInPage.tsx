@@ -111,12 +111,14 @@ function PurchaseDialog({ id, onClose }: { id: string; onClose: () => void }): R
                   {returning && (
                     <TableCell>
                       <NumberField
+                        size="small"
                         sx={{ width: 150 }}
                         disabled={i.returnable === 0}
                         value={quantities[i.id] ?? ''}
                         onChange={(e) => form.setValue('quantities', { ...quantities, [i.id]: e.target.value })}
                         error={Boolean(errors.quantities?.[i.id])}
-                        helperText={errors.quantities?.[i.id]?.message ?? `Up to ${i.returnable}`}
+                        max={i.returnable}
+                        helperText={errors.quantities?.[i.id]?.message}
                       />
                     </TableCell>
                   )}
@@ -135,7 +137,7 @@ function PurchaseDialog({ id, onClose }: { id: string; onClose: () => void }): R
           {returning && (
             <Stack direction="row" spacing={2} alignItems="flex-start" sx={{ mt: 2 }}>
               <FormText control={form.control} name="reason" label="Reason" required sx={{ flex: 1 }} />
-              <Typography fontWeight={800}>Taken off the balance: {money(refund)}</Typography>
+              <Typography fontWeight={800} sx={{ pt: 1.6 }}>Taken off the balance: {money(refund)}</Typography>
             </Stack>
           )}
         </DialogContent>

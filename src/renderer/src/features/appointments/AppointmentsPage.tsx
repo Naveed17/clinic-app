@@ -562,7 +562,6 @@ export function AppointmentDialog({ appointment, open, onClose, defaultDate, def
                     fullWidth
                     label="Number of weeks"
                     type="number"
-                    size="small"
                     sx={{ mt: 1.5, mb: 1 }}
                     error={Boolean(errors.recurrenceCount)}
                     {...form.register('recurrenceCount', { valueAsNumber: true })}

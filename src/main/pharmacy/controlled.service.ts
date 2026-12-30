@@ -11,7 +11,7 @@ const WHAT: Record<string, string> = {
   SALE: 'Sold',
   SALE_RETURN: 'Returned',
   DAMAGE: 'Damaged',
-  COUNT: 'Stock count',
+  COUNT: 'Stock count', RESET: 'Stock reset',
 };
 
 const nameOf = (p: { firstName: string; lastName: string | null }): string => [p.firstName, p.lastName].filter(Boolean).join(' ');

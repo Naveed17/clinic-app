@@ -13,7 +13,8 @@ import type { ActorContext } from '../utils/audit';
 import { settleBill } from './bills.service';
 import { CASH_ID } from './cash.service';
 import { readJson, writeRow } from './clinic-rows';
-import { writeTx, type Tx } from './stock';
+import { REAL, writeTx, type Tx } from './stock';
+import { keepStockReset } from './stock-reset.service';
 
 /**
  * Takes every pharmacy bill away and puts what was sold back into the stock.
@@ -24,9 +25,6 @@ import { writeTx, type Tx } from './stock';
  * does that on its own as soon as the emptied bill arrives (finishSaleReset).
  */
 export const SALE_RESET_ID = 'setting:saleReset';
-
-/** Emptied rows have the time 0. Nothing real is older than this (1973). */
-const REAL = 100_000_000_000;
 
 interface LastReset {
   at: string;
@@ -50,7 +48,7 @@ async function checkedSales(db: Reader, shown: { bills: number; total: number })
 }
 
 /** Changes with every bill and every return. */
-async function fingerprint(db: Reader): Promise<string> {
+export async function fingerprint(db: Reader): Promise<string> {
   const rows = await db.$queryRawUnsafe<Array<Record<string, Counted>>>(
     `SELECT (SELECT COUNT(*) FROM "PharmacySale") AS a, (SELECT MAX("updatedAt") FROM "PharmacySale") AS b,
             (SELECT COUNT(*) FROM "PharmacySaleLine") AS c, (SELECT MAX("updatedAt") FROM "PharmacySaleLine") AS d,
@@ -109,11 +107,11 @@ export async function saleResetInfo(): Promise<SaleResetInfo> {
 }
 
 /** Saves the backup, then opens the saved file again and compares it. Returns its path and content mark. */
-async function backUp(): Promise<{ path: string; mark: string }> {
+export async function backUp(name = 'sale-reset'): Promise<{ path: string; mark: string }> {
   const now = new Date();
   const two = (n: number): string => String(n).padStart(2, '0');
   const stamp = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
-  const file = join(app.getPath('documents'), 'CareFlow Backups', `careflow-before-sale-reset-${stamp}`);
+  const file = join(app.getPath('documents'), 'CareFlow Backups', `careflow-before-${name}-${stamp}`);
   // Never over an earlier backup: a second try in the same second would replace the good one.
   let path = `${file}.zip`;
   for (let n = 2; existsSync(path); n++) path = `${file}-${n}.zip`;
@@ -138,6 +136,16 @@ const EMPTY_LINE = `"quantity" = 0, "baseQuantity" = 0, "unitPrice" = 0, "discou
 
 /** Empties the lines that match, and gives back the stock they moved. */
 async function emptyLines(tx: Tx, where: string, params: unknown[], now: number): Promise<void> {
+  const moved = await tx.$queryRawUnsafe<Array<{ batchId: string; quantity: number | bigint; createdAt: Date | number | bigint | string }>>(
+    `SELECT "batchId", "quantity", "createdAt" FROM "PharmacyStockMovement"
+      WHERE "quantity" <> 0 AND "saleLineId" IN (SELECT "id" FROM "PharmacySaleLine" WHERE "createdAt" > ${REAL} AND ${where})`,
+    ...params,
+  );
+  await keepStockReset(tx, moved.map((m) => ({
+    batchId: m.batchId,
+    quantity: Number(m.quantity),
+    createdAt: new Date(typeof m.createdAt === 'bigint' ? Number(m.createdAt) : m.createdAt),
+  })));
   await tx.$executeRawUnsafe(
     `UPDATE "PharmacyStockMovement" SET "quantity" = 0, "updatedAt" = MAX(?, "updatedAt" + 1)
       WHERE "quantity" <> 0 AND "saleLineId" IN (SELECT "id" FROM "PharmacySaleLine" WHERE "createdAt" > ${REAL} AND ${where})`,

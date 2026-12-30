@@ -86,7 +86,7 @@ function FieldLabel({ children }: { children: string }): React.JSX.Element {
   );
 }
 const fields = z.object({
-  name: requiredText('Enter the medicine name.'),
+  name: requiredText('Enter the name.'),
   mg: amountText(),
   genericName: z.string(),
   company: z.string(),
@@ -113,9 +113,12 @@ const TYPE_OF_UNIT: Record<string, string> = {
 };
 const typeOf = (base: string, product?: PharmacyProduct): string =>
   product && base === product.baseUnit ? product.type : (TYPE_OF_UNIT[base] ?? 'Tab');
-const mgOf = (f: Values, type: string): number | null => (medicineTypeUsesMg(type) && f.mg ? num(f.mg) : null);
-const unitsOfCategory = (categories: PharmacyCategory[], name: string): string[] =>
-  categories.find((c) => categoryKey(c.name) === categoryKey(name))?.units ?? [];
+const categoryOf = (categories: PharmacyCategory[], name: string): PharmacyCategory | undefined =>
+  categories.find((c) => categoryKey(c.name) === categoryKey(name));
+const unitsOfCategory = (categories: PharmacyCategory[], name: string): string[] => categoryOf(categories, name)?.units ?? [];
+/** Only medicines have a strength. */
+const mgOf = (f: Values, type: string, categories: PharmacyCategory[]): number | null =>
+  medicineTypeUsesMg(type) && !categoryOf(categories, f.category)?.surgical && f.mg ? num(f.mg) : null;
 const baseOf = (f: Values, categories: PharmacyCategory[]): string => f.base || (unitsOfCategory(categories, f.category)[0] ?? '');
 
 /** The rules that look at more than one field, or at the other products. */
@@ -123,7 +126,7 @@ const schemaOf = (products: PharmacyProduct[], categories: PharmacyCategory[], p
   fields.superRefine((f, ctx) => {
     const issue = (path: Array<string | number>, message: string): void => ctx.addIssue({ code: 'custom', path, message });
     const base = baseOf(f, categories);
-    const same = f.name && findCatalogDuplicate(products, f.name, mgOf(f, typeOf(base, product)), product?.id);
+    const same = f.name && findCatalogDuplicate(products, f.name, mgOf(f, typeOf(base, product), categories), product?.id);
     if (same) issue(['name'], `${formatMedicineDisplayName(same.name, same.mg)} already exists.`);
     const code = cleanBarcode(f.barcode);
     const coded = code && products.find((p) => p.id !== product?.id && p.barcode === code);
@@ -215,7 +218,8 @@ export function ProductForm({
   const base = baseOf(f, categories);
   const type = typeOf(base, product);
   const usesMg = medicineTypeUsesMg(type);
-  const mg = mgOf(f, type);
+  const mg = mgOf(f, type, categories);
+  const surgical = Boolean(categoryOf(categories, f.category)?.surgical);
   // All units come from the category, so nothing about them can be chosen before it.
   const noUnits = !f.category || !base;
   const { field: categoryField, fieldState: { error: categoryError } } = useController({ control, name: 'category' });
@@ -263,7 +267,7 @@ export function ProductForm({
           name: f.name,
           type,
           mg,
-          genericName: f.genericName,
+          genericName: surgical ? '' : f.genericName,
           company: f.company,
           category: f.category,
           rack: f.rack,
@@ -309,7 +313,7 @@ export function ProductForm({
         <Box sx={{ flex: 1, minWidth: 200 }}>
           <Typography variant="h4" fontWeight={900} sx={{ letterSpacing: '-0.02em' }}>{product ? 'Edit product' : 'Add product'}</Typography>
           <Typography variant="body2" color="text.secondary">
-            {product ? formatMedicineDisplayName(product.name, product.mg) : 'A medicine with its packs and price.'}
+            {product ? formatMedicineDisplayName(product.name, product.mg) : 'A medicine or surgical item with its packs and price.'}
           </Typography>
         </Box>
         <Button onClick={onClose} disabled={mutation.isPending}>Cancel</Button>
@@ -327,7 +331,7 @@ export function ProductForm({
           <Paper elevation={0} sx={{ ...softCardSx, p: 2.5 }}>
             <Stack spacing={2.25}>
               <Stack direction="row" justifyContent="space-between" alignItems="center">
-                <Heading title="Medicine" />
+                <Heading title={surgical ? 'Surgical / general item' : 'Medicine'} />
                 <Button
                   size="small"
                   variant="outlined"
@@ -356,7 +360,7 @@ export function ProductForm({
                     <Stack direction="row" spacing={1.5} alignItems="flex-start">
                       <TextField
                         select size="small" fullWidth required inputRef={categoryField.ref} onBlur={categoryField.onBlur}
-                        error={Boolean(categoryError)} helperText={categoryError?.message ?? (f.category ? undefined : 'The units of the medicine come from its category.')}
+                        error={Boolean(categoryError)} helperText={categoryError?.message ?? (f.category ? undefined : 'The units come from the category.')}
                         value={f.category && (categories.find((c) => categoryKey(c.name) === categoryKey(f.category))?.name ?? f.category)}
                         onChange={(e) => chooseCategory(e.target.value)}
                         slotProps={{ select: { displayEmpty: true } }}
@@ -373,24 +377,28 @@ export function ProductForm({
                     </Stack>
                   </Box>
 
-                  <Box sx={columns('minmax(0, 1fr) 180px')}>
+                  <Box sx={columns(surgical ? '1fr' : 'minmax(0, 1fr) 180px')}>
                     <Box>
-                      <FieldLabel>Medicine name *</FieldLabel>
-                      <FormText control={control} name="name" size="small" fullWidth placeholder="e.g. Panadol" required autoFocus />
+                      <FieldLabel>{surgical ? 'Item name *' : 'Medicine name *'}</FieldLabel>
+                      <FormText control={control} name="name" size="small" fullWidth placeholder={surgical ? 'e.g. Surgical Gloves' : 'e.g. Panadol'} required autoFocus />
                     </Box>
-                    <Box>
-                      <FieldLabel>Strength (mg)</FieldLabel>
-                      {usesMg
-                        ? <FormNumber control={control} name="mg" size="small" fullWidth placeholder="500" slotProps={{ htmlInput: { min: 0, step: 'any' } }} />
-                        : <TextField size="small" fullWidth disabled value="" placeholder="N/A" />}
-                    </Box>
+                    {!surgical && (
+                      <Box>
+                        <FieldLabel>Strength (mg)</FieldLabel>
+                        {usesMg
+                          ? <FormNumber control={control} name="mg" size="small" fullWidth placeholder="500" slotProps={{ htmlInput: { min: 0, step: 'any' } }} />
+                          : <TextField size="small" fullWidth disabled value="" placeholder="N/A" />}
+                      </Box>
+                    )}
                   </Box>
 
-                  <Box sx={columns('1fr 1fr')}>
-                    <Box>
-                      <FieldLabel>Generic name (salt)</FieldLabel>
-                      <FormText control={control} name="genericName" size="small" fullWidth placeholder="e.g. Paracetamol" />
-                    </Box>
+                  <Box sx={columns(surgical ? '1fr' : '1fr 1fr')}>
+                    {!surgical && (
+                      <Box>
+                        <FieldLabel>Generic name (salt)</FieldLabel>
+                        <FormText control={control} name="genericName" size="small" fullWidth placeholder="e.g. Paracetamol" />
+                      </Box>
+                    )}
                     <Box>
                       <FieldLabel>Company</FieldLabel>
                       <FormText control={control} name="company" size="small" fullWidth placeholder="e.g. GSK" slotProps={{ htmlInput: { list: 'pharmacy-companies' } }} />
@@ -447,13 +455,15 @@ export function ProductForm({
                         label={<Typography fontSize={13} fontWeight={600}>Active (can be sold)</Typography>}
                       />
                     </Box>
-                    <Box sx={{ px: 1.5, py: 0.4, borderRadius: '10px', border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
-                      <FormControlLabel
-                        sx={{ m: 0 }}
-                        control={<Switch size="small" checked={f.controlled} onChange={(e) => set({ controlled: e.target.checked })} />}
-                        label={<Typography fontSize={13} fontWeight={600}>Controlled medicine (register)</Typography>}
-                      />
-                    </Box>
+                    {(!surgical || f.controlled) && (
+                      <Box sx={{ px: 1.5, py: 0.4, borderRadius: '10px', border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
+                        <FormControlLabel
+                          sx={{ m: 0 }}
+                          control={<Switch size="small" checked={f.controlled} onChange={(e) => set({ controlled: e.target.checked })} />}
+                          label={<Typography fontSize={13} fontWeight={600}>Controlled medicine (register)</Typography>}
+                        />
+                      </Box>
+                    )}
                   </Stack>
                 </Stack>
               </Box>
@@ -568,8 +578,8 @@ export function ProductForm({
               <Box sx={{ p: 1.5, borderRadius: '12px', bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider' }}>
                 <MedicineCell
                   wrap
-                  name={f.name.trim() ? formatMedicineDisplayName(f.name.trim(), mg) : 'Medicine name'}
-                  sub={[base, f.category, f.genericName, f.company].filter(Boolean).join(' · ') || 'How the counter will see it'}
+                  name={f.name.trim() ? formatMedicineDisplayName(f.name.trim(), mg) : surgical ? 'Item name' : 'Medicine name'}
+                  sub={[base, f.category, surgical ? '' : f.genericName, f.company].filter(Boolean).join(' · ') || 'How the counter will see it'}
                 />
               </Box>
 

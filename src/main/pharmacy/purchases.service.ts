@@ -19,6 +19,7 @@ import {
   actorFields,
   cleanText,
   ensureBatch,
+  isReal,
   priceOf,
   refreshBatchCost,
   requireAmount,
@@ -79,7 +80,7 @@ function unitCosts(
 export async function lastPurchase(medicineId: string): Promise<LastPurchase | null> {
   const db = getPrisma();
   const item = await db.pharmacyPurchaseItem.findFirst({
-    where: { medicineId, returnOfItemId: null, unitCost: { gt: 0 } },
+    where: { ...isReal, medicineId, returnOfItemId: null, unitCost: { gt: 0 } },
     orderBy: { createdAt: 'desc' },
   });
   if (!item) return null;
@@ -383,7 +384,7 @@ function toSummary(p: PurchaseRow, supplierName: string, itemCount: number): Pur
 export async function listPurchases(): Promise<PurchaseSummary[]> {
   const db = getPrisma();
   const [rows, suppliers, counts] = await Promise.all([
-    db.pharmacyPurchase.findMany({ orderBy: { purchasedAt: 'desc' } }),
+    db.pharmacyPurchase.findMany({ where: isReal, orderBy: { purchasedAt: 'desc' } }),
     db.pharmacySupplier.findMany({ select: { id: true, name: true } }),
     db.pharmacyPurchaseItem.groupBy({ by: ['purchaseId'], _count: { _all: true } }),
   ]);

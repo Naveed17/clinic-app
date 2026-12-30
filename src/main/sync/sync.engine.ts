@@ -5,7 +5,7 @@ import { recordAuditLog } from '../utils/audit';
 import { queueFailedRow, retryQueuedRows } from './sync-retry';
 import { resolveDocPath } from '../backup/docs-paths';
 import { isPharmacyOn } from '../pharmacy/pharmacy-access';
-import { lastItemTax } from '../pharmacy/stock';
+import { lastItemTax, withHistory } from '../pharmacy/stock';
 import { deleteTestsOfPatient } from '../clinic-tests/tests.service';
 import {
   SYNC_TABLES,
@@ -344,7 +344,7 @@ async function keepPharmacyRecord(db: Db, table: SyncTableName, row: Record<stri
   if (!row.isDeleted || (table !== 'Invoice' && table !== 'Medicine')) return;
   if (table === 'Medicine' && !isPharmacyOn()) return;
   const id = String(row.id);
-  if (!(await hasPharmacyHistory(db, table, id))) return;
+  if (!(table === 'Medicine' ? (await withHistory(db, id)).size > 0 : await hasPharmacyHistory(db, table, id))) return;
   const [here] = await db.$queryRawUnsafe<Array<{ updatedAt: unknown }>>(`SELECT updatedAt FROM "${table}" WHERE id = ?`, id);
   const incomingAt = Number(toEpochMs(row.updatedAt));
   if (here && incomingAt < Number(toEpochMs(here.updatedAt))) return; // the local row wins anyway
