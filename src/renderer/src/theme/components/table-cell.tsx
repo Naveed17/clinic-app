@@ -21,9 +21,8 @@ export const MuiTableCell = {
       position: 'sticky',
       top: 0,
       zIndex: 10,
-      backgroundColor: 'rgba(236, 253, 243, 0.70)',
-      backdropFilter: 'blur(12px)',
-      WebkitBackdropFilter: 'blur(12px)',
+      // Solid: a blur here halves the speed of scrolling on PCs without a graphics card.
+      backgroundColor: 'color-mix(in srgb, rgb(236, 253, 243) 70%, var(--mui-palette-background-paper, #fff))',
       borderBottom: '1.5px solid rgba(22, 163, 74, 0.2)',
     },
     paddingCheckbox: { padding: '0 0 0 24px' },

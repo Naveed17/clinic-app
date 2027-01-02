@@ -469,7 +469,6 @@ export function DoctorDashboard(): React.JSX.Element {
           borderRadius: 1,
           overflow: 'hidden',
           bgcolor: (t) => alpha(t.palette.background.paper, 0.72),
-          backdropFilter: 'blur(12px)',
         }}
       >
         {/* Tab bar */}

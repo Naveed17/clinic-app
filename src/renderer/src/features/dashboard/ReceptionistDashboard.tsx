@@ -1034,7 +1034,6 @@ function ActiveConsultationBlock({
           : `0 4px 18px ${alpha(theme.palette.common.black, 0.04)}`,
         position: 'relative',
         overflow: 'hidden',
-        backdropFilter: 'blur(12px)',
         transition: 'all 0.3s ease',
       }}
     >
@@ -1368,7 +1367,6 @@ function ActiveConsultationBlock({
               bgcolor: isDark
                 ? alpha(theme.palette.background.paper, 0.8)
                 : alpha(theme.palette.common.white, 0.85),
-              backdropFilter: 'blur(20px)',
               border: `1px solid ${isDark ? alpha('#fff', 0.12) : alpha(theme.palette.success.main, 0.22)}`,
               boxShadow: isDark
                 ? `0 10px 28px ${alpha(theme.palette.common.black, 0.35)}, inset 0 1px 1px ${alpha('#fff', 0.1)}`

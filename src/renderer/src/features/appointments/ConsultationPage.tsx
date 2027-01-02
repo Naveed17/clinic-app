@@ -151,7 +151,6 @@ function StatCard({
         borderLeft: `3px solid ${accentColor}`,
         position: 'relative',
         overflow: 'hidden',
-        backdropFilter: 'blur(16px)',
         boxShadow: isDark
           ? `0 4px 20px ${alpha('#000', 0.25)}`
           : `0 4px 18px ${alpha('#000', 0.04)}, 0 1px 3px ${alpha('#000', 0.02)}`,
@@ -370,7 +369,6 @@ function Panel({
         borderRadius: '20px',
         bgcolor: isDark ? alpha(theme.palette.background.paper, 0.7) : '#ffffff',
         border: `1px solid ${isDark ? theme.palette.divider : alpha(theme.palette.divider, 0.6)}`,
-        backdropFilter: 'blur(20px)',
         overflow: 'hidden',
         boxShadow: isDark
           ? `0 8px 24px ${alpha('#000', 0.25)}`
@@ -1371,8 +1369,7 @@ export function ConsultationPage(): React.JSX.Element {
           position: 'sticky',
           top: 0,
           zIndex: 100,
-          backdropFilter: 'blur(24px)',
-          bgcolor: alpha(theme.palette.background.default, 0.88),
+          bgcolor: 'background.default',
           borderBottom: `1px solid ${theme.palette.divider}`,
           px: { xs: 2, md: 3 },
           py: 1.5,
@@ -1508,7 +1505,6 @@ export function ConsultationPage(): React.JSX.Element {
             boxShadow: isDark
               ? `0 20px 48px ${alpha('#000000', 0.5)}, 0 0 35px ${alpha('#10b981', 0.1)}`
               : `0 12px 36px ${alpha('#10b981', 0.1)}, 0 2px 10px ${alpha('#000000', 0.04)}`,
-            backdropFilter: 'blur(20px)',
             position: 'relative',
             overflow: 'hidden',
           }}
@@ -1704,7 +1700,6 @@ export function ConsultationPage(): React.JSX.Element {
                     borderRadius: '16px',
                     bgcolor: isDark ? alpha('#0f172a', 0.65) : alpha('#ffffff', 0.8),
                     border: `1px solid ${isDark ? alpha('#fff', 0.1) : alpha(theme.palette.primary.main, 0.2)}`,
-                    backdropFilter: 'blur(12px)',
                     position: 'relative',
                   }}
                 >
@@ -1733,7 +1728,6 @@ export function ConsultationPage(): React.JSX.Element {
                     borderRadius: '16px',
                     bgcolor: isDark ? alpha('#0f172a', 0.65) : alpha('#ffffff', 0.8),
                     border: `1px solid ${isDark ? alpha('#fff', 0.1) : alpha(theme.palette.primary.main, 0.2)}`,
-                    backdropFilter: 'blur(12px)',
                   }}
                 >
                   <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 0.4 }}>
@@ -1809,7 +1803,6 @@ export function ConsultationPage(): React.JSX.Element {
                     borderRadius: '16px',
                     bgcolor: isDark ? alpha('#0f172a', 0.65) : alpha('#ffffff', 0.8),
                     border: `1px solid ${isDark ? alpha('#fff', 0.1) : alpha(theme.palette.primary.main, 0.2)}`,
-                    backdropFilter: 'blur(12px)',
                   }}
                 >
                   <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 0.4 }}>
@@ -1857,7 +1850,6 @@ export function ConsultationPage(): React.JSX.Element {
                 background: isDark
                   ? `linear-gradient(135deg, ${alpha('#0f172a', 0.85)} 0%, ${alpha('#064e3b', 0.35)} 100%)`
                   : `linear-gradient(135deg, #ffffff 0%, #f8fafc 100%)`,
-                backdropFilter: 'blur(20px)',
                 border: `1px solid ${isDark ? alpha('#10b981', 0.3) : alpha('#10b981', 0.25)}`,
                 boxShadow: isDark
                   ? `0 12px 28px ${alpha('#000', 0.4)}, inset 0 1px 1px ${alpha('#fff', 0.1)}`
@@ -1927,7 +1919,6 @@ export function ConsultationPage(): React.JSX.Element {
                 borderRadius: '20px',
                 bgcolor: isDark ? alpha(theme.palette.background.paper, 0.7) : '#ffffff',
                 border: `1px solid ${isDark ? theme.palette.divider : alpha(theme.palette.divider, 0.6)}`,
-                backdropFilter: 'blur(20px)',
                 overflow: 'hidden',
                 boxShadow: isDark
                   ? `0 8px 24px ${alpha('#000', 0.25)}`

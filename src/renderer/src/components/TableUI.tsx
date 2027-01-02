@@ -44,12 +44,11 @@ export const tableSx = {
       position: 'sticky',
       top: 0,
       zIndex: 10,
+      // Solid, not see-through with a blur: that halves the speed of scrolling on PCs without a graphics card.
       bgcolor: (theme: Theme) =>
         theme.palette.mode === 'dark'
-          ? 'rgba(20, 83, 45, 0.70)'
-          : 'rgba(236, 253, 243, 0.70)',
-      backdropFilter: 'blur(12px)',
-      WebkitBackdropFilter: 'blur(12px)',
+          ? 'color-mix(in srgb, rgb(20, 83, 45) 70%, var(--mui-palette-background-paper))'
+          : 'color-mix(in srgb, rgb(236, 253, 243) 70%, var(--mui-palette-background-paper))',
       whiteSpace: 'nowrap',
     },
   },

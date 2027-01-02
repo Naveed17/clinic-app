@@ -441,6 +441,12 @@ export async function applyIncomingChanges(
           .filter((c) => c !== 'id')
           .map((c) => `"${c}" = excluded."${c}"`)
           .join(', ');
+        // The cloud sends back what this PC has just sent. Saving the same row once more would count
+        // as news, and make every open screen load again after each save.
+        const differs = colsPresent
+          .filter((c) => c !== 'id')
+          .map((c) => `"${table}"."${c}" IS NOT excluded."${c}"`)
+          .join(' OR ');
 
         const values = colsPresent.map((c) => {
           const val = row[c];
@@ -500,8 +506,8 @@ export async function applyIncomingChanges(
           VALUES (${placeholders})
           ON CONFLICT(id) DO UPDATE SET
             ${updateAssignments}
-          WHERE (typeof(excluded."updatedAt") = 'integer' AND (typeof("${table}"."updatedAt") != 'integer' OR excluded."updatedAt" >= "${table}"."updatedAt"))
-             OR (typeof(excluded."updatedAt") = 'text' AND julianday(excluded."updatedAt") >= julianday("${table}"."updatedAt"))
+          WHERE (${differs || '0'}) AND ((typeof(excluded."updatedAt") = 'integer' AND (typeof("${table}"."updatedAt") != 'integer' OR excluded."updatedAt" >= "${table}"."updatedAt"))
+             OR (typeof(excluded."updatedAt") = 'text' AND julianday(excluded."updatedAt") >= julianday("${table}"."updatedAt")))
         `;
 
         try {

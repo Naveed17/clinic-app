@@ -591,7 +591,6 @@ export function WaitingRoomPage(): React.JSX.Element {
               boxShadow: isDark
                 ? `0 16px 40px ${alpha('#000', 0.45)}, 0 0 30px ${alpha('#10b981', 0.08)}`
                 : `0 10px 30px ${alpha('#10b981', 0.08)}, 0 2px 8px ${alpha('#000', 0.04)}`,
-              backdropFilter: 'blur(20px)',
               position: 'relative',
               overflow: 'hidden',
             }}

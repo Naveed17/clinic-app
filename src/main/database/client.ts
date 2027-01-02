@@ -348,6 +348,7 @@ export async function ensureDatabaseReady(): Promise<PrismaClient> {
           console.error('[Database] Failed to seed default admin:', err);
         }
         await ensureSoftDeleteColumns(db);
+        await ensureListIndexes(db);
         initializedDbPaths.add(targetDbPath);
       }).finally(() => {
         initPromise = undefined;
@@ -1187,6 +1188,19 @@ async function initializeDatabaseSchema(database: PrismaClient): Promise<void> {
   await initializeSyncTombstones(database);
   await normalizeDateTimeStorage(database);
   await ensureSyncIndexes(database);
+}
+
+/** The lists of bills and appointments, newest first. With the index on isDeleted alone SQLite sorts the whole table. */
+async function ensureListIndexes(database: PrismaClient): Promise<void> {
+  for (const [table, column] of [['Invoice', 'createdAt'], ['Appointment', 'startsAt']]) {
+    try {
+      await database.$executeRawUnsafe(
+        `CREATE INDEX IF NOT EXISTS "${table}_isDeleted_${column}_idx" ON "${table}"("isDeleted", "${column}")`,
+      );
+    } catch (err) {
+      console.warn(`[Database] Could not create the list index on ${table}:`, err);
+    }
+  }
 }
 
 /** Track deletions for two-way peer sync so records deleted on one machine are pruned on the other. */

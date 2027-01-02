@@ -24,6 +24,8 @@ import {
 import { getSavedKey } from '../license/license.ipc';
 import type { ActorContext } from '../utils/audit';
 import { controlledIn, setControlled, setRemoved } from './clinic-rows';
+import { amountOf, msOf } from '../database/raw';
+import { readBatches, readDetails, readMedicines } from './catalog';
 import { keepCategory } from './categories.service';
 import {
   addOpeningStock,
@@ -41,24 +43,20 @@ import {
 
 export async function listProducts(): Promise<PharmacyProduct[]> {
   const db = getPrisma();
-  const [medicines, details, movements, historyIds] = await Promise.all([
-    db.medicine.findMany({
-      where: { isDeleted: false },
-      include: { batches: { select: { salePrice: true, expiryDate: true, quantity: true } } },
-      orderBy: { name: 'asc' },
-    }),
-    db.pharmacyProduct.findMany(),
-    db.pharmacyStockMovement.groupBy({ by: ['medicineId', 'kind'], _sum: { quantity: true } }),
+  const [medicines, batches, details, movements, historyIds] = await Promise.all([
+    readMedicines(db),
+    readBatches(db),
+    readDetails(db),
+    db.$queryRawUnsafe<Array<{ id: string; quantity: number | bigint; traded: number | bigint }>>(
+      `SELECT "medicineId" AS id, SUM("quantity") AS quantity, MAX("kind" <> 'OPENING') AS traded
+         FROM "PharmacyStockMovement" GROUP BY "medicineId"`,
+    ),
     withHistory(db),
   ]);
   const detailById = new Map(details.map((d) => [d.id, d]));
   const controlled = controlledIn(details);
-  const stock = new Map<string, number>();
-  const traded = new Set<string>();
-  for (const m of movements) {
-    stock.set(m.medicineId, (stock.get(m.medicineId) ?? 0) + (m._sum.quantity ?? 0));
-    if (m.kind !== 'OPENING') traded.add(m.medicineId);
-  }
+  const stock = new Map(movements.map((m) => [m.id, Number(m.quantity)]));
+  const traded = new Set(movements.flatMap((m) => (Number(m.traded) ? [m.id] : [])));
   return medicines.map((m) => {
     const d = detailById.get(m.id);
     return {
@@ -73,7 +71,7 @@ export async function listProducts(): Promise<PharmacyProduct[]> {
       barcode: m.barcode,
       controlled: controlled.has(m.id),
       minStock: m.minStockAlert,
-      salePrice: priceOf(m.batches),
+      salePrice: priceOf(batches.get(m.id) ?? []),
       baseUnit: productBaseUnit(m.unit, d?.packUnits),
       packs: parsePacks(d?.packUnits),
       isActive: d?.isActive ?? true,
@@ -329,25 +327,37 @@ export async function listStock(): Promise<StockBatch[]> {
   const db = getPrisma();
   const [stock, details, batches] = await Promise.all([
     stockByBatch(db),
-    db.pharmacyProduct.findMany({ select: { id: true, packUnits: true } }),
-    db.medicineBatch.findMany({ include: { medicine: true }, orderBy: { expiryDate: 'asc' } }),
+    readDetails(db),
+    db.$queryRawUnsafe<
+      Array<{
+        id: string; medicineId: string; name: string; mg: number | null; unit: string; rackNumber: string | null;
+        batchNumber: string; expiryMs: number; purchasePrice: number; salePrice: number;
+      }>
+    >(
+      `SELECT b."id", b."medicineId", m."name", m."mg", m."unit", m."rackNumber", b."batchNumber",
+              ${msOf('b."expiryDate"')} AS "expiryMs", ${amountOf('b."purchasePrice"')} AS "purchasePrice", ${amountOf('b."salePrice"')} AS "salePrice"
+         FROM "MedicineBatch" b JOIN "Medicine" m ON m."id" = b."medicineId" ORDER BY b."expiryDate", b.rowid`,
+    ),
   ]);
   const unitsById = new Map(details.map((d) => [d.id, d.packUnits]));
   return batches
     .filter((b) => stock.has(b.id))
-    .map((b) => ({
-      batchId: b.id,
-      medicineId: b.medicineId,
-      name: formatMedicineDisplayName(b.medicine.name, b.medicine.mg),
-      type: b.medicine.unit,
-      baseUnit: productBaseUnit(b.medicine.unit, unitsById.get(b.medicineId)),
-      packs: parsePacks(unitsById.get(b.medicineId)),
-      rack: b.medicine.rackNumber,
-      batchNumber: b.batchNumber,
-      expiryDate: hasExpiry(b.expiryDate) ? b.expiryDate.toISOString() : null,
-      expired: isExpired(b.expiryDate),
-      quantity: stock.get(b.id) ?? 0,
-      unitCost: Number(b.purchasePrice),
-      salePrice: Number(b.salePrice),
-    }));
+    .map((b) => {
+      const expiryDate = new Date(b.expiryMs);
+      return {
+        batchId: b.id,
+        medicineId: b.medicineId,
+        name: formatMedicineDisplayName(b.name, b.mg),
+        type: b.unit,
+        baseUnit: productBaseUnit(b.unit, unitsById.get(b.medicineId)),
+        packs: parsePacks(unitsById.get(b.medicineId)),
+        rack: b.rackNumber,
+        batchNumber: b.batchNumber,
+        expiryDate: hasExpiry(expiryDate) ? expiryDate.toISOString() : null,
+        expired: isExpired(expiryDate),
+        quantity: stock.get(b.id) ?? 0,
+        unitCost: b.purchasePrice,
+        salePrice: b.salePrice,
+      };
+    });
 }

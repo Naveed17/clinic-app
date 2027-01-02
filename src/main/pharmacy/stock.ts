@@ -220,6 +220,12 @@ export async function addOpeningStock(
 
 /** Base units on hand per batch. */
 export async function stockByBatch(tx: Tx, where: Prisma.PharmacyStockMovementWhereInput = {}): Promise<Map<string, number>> {
+  if (Object.keys(where).length === 0) {
+    const all = await tx.$queryRawUnsafe<Array<{ id: string; n: number | bigint }>>(
+      'SELECT "batchId" AS id, SUM("quantity") AS n FROM "PharmacyStockMovement" GROUP BY "batchId"',
+    );
+    return new Map(all.map((r) => [r.id, Number(r.n)]));
+  }
   const rows = await tx.pharmacyStockMovement.groupBy({ by: ['batchId'], where, _sum: { quantity: true } });
   return new Map(rows.map((r) => [r.batchId, r._sum.quantity ?? 0]));
 }

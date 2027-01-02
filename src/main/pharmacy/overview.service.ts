@@ -1,8 +1,11 @@
 import { getPrisma } from '../database/client';
-import { expiresSoon, isLowStock, roundMoney, type PharmacyOverview } from '../../shared/pharmacy';
+import { amountOf, msOf } from '../database/raw';
+import {
+  EXPIRY_WARNING_DAYS, expiresSoon, hasExpiry, isExpired, isLowStock, parsePacks, productBaseUnit, roundMoney, type PharmacyOverview,
+} from '../../shared/pharmacy';
+import { DEFAULT_MEDICINE_TYPE } from '../../shared/medicineTypes';
 import { formatMedicineDisplayName } from '../../shared/medicineCatalog';
 import { formatDatePK, todayPK } from '../utils/date';
-import { listProducts, listStock } from './products.service';
 import { salesReport } from './reports.service';
 import { listSuppliers } from './suppliers.service';
 
@@ -50,20 +53,70 @@ async function recentSales(): Promise<PharmacyOverview['recentSales']> {
   }));
 }
 
+const IN_STOCK = 'SELECT "batchId", "medicineId", SUM("quantity") AS q FROM "PharmacyStockMovement" GROUP BY "batchId"';
+
+/** Active products at or under their limit, the emptiest first. Only these are read, not the whole catalog. */
+async function lowProducts(): Promise<Array<PharmacyOverview['lowStockItems'][number]>> {
+  const rows = await getPrisma().$queryRawUnsafe<
+    Array<{ id: string; name: string; mg: number | null; unit: string; packUnits: string | null; minStock: number; stock: number | bigint }>
+  >(
+    `SELECT m."id", m."name", m."mg", m."unit", d."packUnits", m."minStockAlert" AS "minStock", COALESCE(s.q, 0) AS stock
+       FROM "Medicine" m LEFT JOIN "PharmacyProduct" d ON d."id" = m."id"
+       LEFT JOIN (SELECT "medicineId", SUM("quantity") AS q FROM "PharmacyStockMovement" GROUP BY "medicineId") s ON s."medicineId" = m."id"
+      WHERE m."isDeleted" = 0 AND COALESCE(d."isActive", 1) <> 0 AND COALESCE(s.q, 0) <= m."minStockAlert" ORDER BY m."name"`,
+  );
+  return rows
+    .map((m) => ({ ...m, isActive: true, minStock: Number(m.minStock), stock: Number(m.stock) }))
+    .filter(isLowStock)
+    .sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name))
+    .map((m) => ({
+      id: m.id, name: formatMedicineDisplayName(m.name, m.mg), type: m.unit || DEFAULT_MEDICINE_TYPE, baseUnit: productBaseUnit(m.unit, m.packUnits),
+      packs: parsePacks(m.packUnits), stock: m.stock, minStock: m.minStock,
+    }));
+}
+
+async function stockValue(): Promise<number> {
+  const rows = await getPrisma().$queryRawUnsafe<Array<{ value: number | null }>>(
+    `SELECT SUM(MAX(0, s.q) * ${amountOf('b."purchasePrice"')}) AS value
+       FROM (${IN_STOCK}) s JOIN "MedicineBatch" b ON b."id" = s."batchId" JOIN "Medicine" m ON m."id" = b."medicineId"`,
+  );
+  return roundMoney(Number(rows[0]?.value ?? 0));
+}
+
+/** Batches on the shelf that are expired or soon will be, in the order of the stock list. */
+async function expiringBatches(): Promise<PharmacyOverview['expiringItems']> {
+  const rows = await getPrisma().$queryRawUnsafe<
+    Array<{ id: string; name: string; mg: number | null; unit: string; packUnits: string | null; batchNumber: string; expiryMs: number; q: number | bigint }>
+  >(
+    `SELECT b."id", m."name", m."mg", m."unit", d."packUnits", b."batchNumber", ${msOf('b."expiryDate"')} AS "expiryMs", s.q
+       FROM (${IN_STOCK}) s JOIN "MedicineBatch" b ON b."id" = s."batchId" JOIN "Medicine" m ON m."id" = b."medicineId"
+       LEFT JOIN "PharmacyProduct" d ON d."id" = m."id"
+      WHERE s.q > 0 AND ${msOf('b."expiryDate"')} <= ? ORDER BY b."expiryDate", b.rowid`,
+    Date.now() + (EXPIRY_WARNING_DAYS + 1) * 86_400_000,
+  );
+  return rows.flatMap((b) => {
+    const expiryDate = new Date(b.expiryMs);
+    const expired = isExpired(expiryDate);
+    if (!hasExpiry(expiryDate) || !(expired || expiresSoon(expiryDate))) return [];
+    return [{
+      id: b.id, name: formatMedicineDisplayName(b.name, b.mg), type: b.unit, baseUnit: productBaseUnit(b.unit, b.packUnits), packs: parsePacks(b.packUnits),
+      batchNumber: b.batchNumber, expiryDate: expiryDate.toISOString(), expired, quantity: Number(b.q),
+    }];
+  });
+}
+
 export async function getPharmacyOverview(): Promise<PharmacyOverview> {
   const today = todayPK();
-  const [products, stock, suppliers, trend, month, offBills, recent] = await Promise.all([
-    listProducts(),
-    listStock(),
+  const [low, value, expiring, suppliers, trend, month, offBills, recent] = await Promise.all([
+    lowProducts(),
+    stockValue(),
+    expiringBatches(),
     listSuppliers(),
     salesReport({ from: formatDatePK(new Date(Date.now() - (TREND_DAYS - 1) * 86_400_000)), to: today }),
     salesReport({ from: `${today.slice(0, 8)}01`, to: today }),
     billsWhileOff(),
     recentSales(),
   ]);
-  const low = products.filter(isLowStock).sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name));
-  // In the order of the stock list: what expires first is on top.
-  const expiring = stock.filter((b) => b.quantity > 0 && b.expiryDate && (b.expired || expiresSoon(new Date(b.expiryDate))));
   const day = trend.days.find((d) => d.date === today);
   return {
     today: { bills: day?.bills ?? 0, net: day?.net ?? 0, profit: day?.profit ?? 0, services: day?.services ?? 0, returns: day?.returns ?? 0 },
@@ -71,18 +124,14 @@ export async function getPharmacyOverview(): Promise<PharmacyOverview> {
     trend: trend.days.map((d) => ({ date: d.date, net: d.net, profit: d.profit })),
     topMedicines: month.medicines.filter((m) => m.net > 0).slice(0, 3).map((m) => ({ id: m.id, name: m.name, net: m.net })),
     recentSales: recent,
-    stockValue: roundMoney(stock.reduce((sum, b) => sum + Math.max(0, b.quantity) * b.unitCost, 0)),
+    stockValue: value,
     supplierDues: roundMoney(suppliers.reduce((sum, s) => sum + Math.max(0, s.balance), 0)),
     lowStock: low.length,
     outOfStock: low.filter((p) => p.stock <= 0).length,
-    lowStockItems: low.slice(0, LIST_LENGTH).map((p) => ({
-      id: p.id, name: formatMedicineDisplayName(p.name, p.mg), type: p.type, baseUnit: p.baseUnit, packs: p.packs, stock: p.stock, minStock: p.minStock,
-    })),
+    lowStockItems: low.slice(0, LIST_LENGTH),
     expiring: expiring.length,
     expired: expiring.filter((b) => b.expired).length,
-    expiringItems: expiring.slice(0, LIST_LENGTH).map((b) => ({
-      id: b.batchId, name: b.name, type: b.type, baseUnit: b.baseUnit, packs: b.packs, batchNumber: b.batchNumber, expiryDate: b.expiryDate, expired: b.expired, quantity: b.quantity,
-    })),
+    expiringItems: expiring.slice(0, LIST_LENGTH),
     billsWhileOff: offBills,
   };
 }

@@ -137,8 +137,6 @@ export function Topbar({ onMenuClick }: TopbarProps): React.JSX.Element {
         border: '1px solid',
         borderColor: 'divider',
         bgcolor: alpha(theme.palette.background.paper, 0.72),
-        backdropFilter: 'blur(12px)',
-        WebkitBackdropFilter: 'blur(12px)',
         borderRadius: 3,
         boxShadow: '0 1px 8px rgba(0,0,0,0.06)',
       }}

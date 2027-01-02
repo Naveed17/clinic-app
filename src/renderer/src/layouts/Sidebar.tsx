@@ -147,8 +147,6 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps): React.JSX.Elemen
     border: '1px solid',
     borderColor: 'divider',
     bgcolor: alpha(theme.palette.background.paper, 0.72),
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
     boxShadow: '2px 0 12px rgba(0,0,0,0.06)',
     borderRadius: 3,
     overflowX: 'hidden',

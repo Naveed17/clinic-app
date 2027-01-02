@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { getPrisma } from '../database/client';
+import { amountOf, msOf } from '../database/raw';
 import { formatDatePK } from '../utils/date';
 import { tokenFeeStatus } from '../../shared/tokenFee';
 
@@ -489,21 +490,12 @@ export async function getClinicStatistics(): Promise<ClinicStatistics> {
 
   const [totalPatients, appts, invoices] = await Promise.all([
     prisma.patient.count(),
-    prisma.appointment.findMany({
-      select: {
-        startsAt: true,
-        status: true,
-        reason: true,
-      },
-      orderBy: { startsAt: 'asc' },
-    }),
-    prisma.invoice.findMany({
-      select: {
-        createdAt: true,
-        total: true,
-        status: true,
-      },
-    }),
+    prisma.$queryRawUnsafe<Array<{ startsAt: number; status: string; reason: string | null }>>(
+      `SELECT ${msOf('"startsAt"')} AS "startsAt", "status", "reason" FROM "Appointment" ORDER BY "Appointment"."startsAt"`,
+    ),
+    prisma.$queryRawUnsafe<Array<{ createdAt: number; total: number }>>(
+      `SELECT ${msOf('"createdAt"')} AS "createdAt", ${amountOf('"total"')} AS "total" FROM "Invoice"`,
+    ),
   ]);
 
   const totalAppts = appts.length;

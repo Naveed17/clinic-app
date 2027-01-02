@@ -480,7 +480,6 @@ export function StatisticsPage(): React.JSX.Element {
                 borderRadius: 99,
                 border: `1px solid ${isLight ? alpha(green, 0.28) : alpha('#fff', 0.2)}`,
                 bgcolor: isLight ? alpha('#fff', 0.7) : alpha('#fff', 0.05),
-                backdropFilter: 'blur(10px)',
                 '&:hover': {
                   bgcolor: isLight ? alpha(green, 0.08) : alpha('#fff', 0.1),
                 },

@@ -1,7 +1,8 @@
 import { getPrisma } from '../database/client';
 import { formatMedicineDisplayName } from '../../shared/medicineCatalog';
-import { productBaseUnit, roundMoney, type ReportDay, type SalesReport, type TaxReport } from '../../shared/pharmacy';
+import { TAX_UNIT, productBaseUnit, roundMoney, type ReportDay, type SalesReport, type TaxReport } from '../../shared/pharmacy';
 import { formatDatePK, localDayBoundsFromDateStr } from '../utils/date';
+import { amountOf, msOf } from '../database/raw';
 import { isTaxLine } from './tax.service';
 
 const isYmd = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -35,13 +36,44 @@ export function boundsOf(range: { from: string; to: string }): { start: Date; en
   return { start, end };
 }
 
+interface SaleLine {
+  id: string;
+  saleId: string;
+  kind: string;
+  lineType: string;
+  medicineId: string | null;
+  name: string;
+  unit: string | null;
+  baseQuantity: number;
+  unitPrice: number;
+  unitCost: number;
+  discount: number;
+  lineTotal: number;
+  reason: string | null;
+  createdByName: string | null;
+  createdAt: Date;
+}
+
+/** The sold and returned lines of a period. */
+async function readLines(from: Date, to: Date, order: 'ASC' | 'DESC'): Promise<SaleLine[]> {
+  const rows = await getPrisma().$queryRawUnsafe<Array<Omit<SaleLine, 'createdAt'> & { ms: number }>>(
+    `SELECT "id", "saleId", "kind", "lineType", "medicineId", "name", "unit", "baseQuantity", "reason", "createdByName",
+            ${amountOf('"unitPrice"')} AS "unitPrice", ${amountOf('"unitCost"')} AS "unitCost",
+            ${amountOf('"discount"')} AS "discount", ${amountOf('"lineTotal"')} AS "lineTotal", ${msOf('"createdAt"')} AS ms
+       FROM "PharmacySaleLine" WHERE "createdAt" BETWEEN ? AND ? ORDER BY "createdAt" ${order}`,
+    from.getTime(),
+    to.getTime(),
+  );
+  return rows.map(({ ms, ...l }) => ({ ...l, baseQuantity: Number(l.baseQuantity), createdAt: new Date(ms) }));
+}
+
 /** The sales tax of a period, bill by bill: collected on the day of the bill, given back on the day of the return. */
 export async function taxReport(range: { from: string; to: string }): Promise<TaxReport> {
   const { start, end } = boundsOf(range);
   const db = getPrisma();
   // The tax is the last line of its bill, a few milliseconds after the items.
   const from = new Date(start.getTime() - 60_000);
-  const lines = await db.pharmacySaleLine.findMany({ where: { createdAt: { gte: from, lte: end } }, orderBy: { createdAt: 'desc' } });
+  const lines = await readLines(from, end, 'DESC');
   /** A bill, or one return: the lines of a return share their time. */
   const keyOf = (l: (typeof lines)[number]): string => (l.kind === 'RETURN' ? `${l.saleId} ${l.createdAt.getTime()}` : l.saleId);
   const items = new Map<string, number>();
@@ -51,17 +83,12 @@ export async function taxReport(range: { from: string; to: string }): Promise<Ta
   // The exact tax is the price of its line; the line total is what brought the bill to whole rupees.
   const taxes = lines.filter((l) => isTaxLine(l) && l.createdAt >= start && Number(l.unitPrice) > 0);
 
-  const ids = [...new Set(taxes.map((l) => l.saleId))];
-  const bills = new Map<string, { invoiceNumber: string; patientName: string }>();
-  for (let i = 0; i < ids.length; i += 500) {
-    const found = await db.invoice.findMany({
-      where: { id: { in: ids.slice(i, i + 500) } },
-      select: { id: true, invoiceNumber: true, patient: { select: { firstName: true, lastName: true } } },
-    });
-    for (const b of found) {
-      bills.set(b.id, { invoiceNumber: b.invoiceNumber, patientName: [b.patient.firstName, b.patient.lastName].filter(Boolean).join(' ') });
-    }
-  }
+  const found = await db.$queryRawUnsafe<Array<{ id: string; invoiceNumber: string; firstName: string; lastName: string | null }>>(
+    `SELECT i."id", i."invoiceNumber", p."firstName", p."lastName" FROM "Invoice" i JOIN "Patient" p ON p."id" = i."patientId"
+      WHERE i."id" IN (SELECT "saleId" FROM "PharmacySaleLine" WHERE "createdAt" BETWEEN ? AND ? AND "unit" = ?)`,
+    from.getTime(), end.getTime(), TAX_UNIT,
+  );
+  const bills = new Map(found.map((b) => [b.id, { invoiceNumber: b.invoiceNumber, patientName: [b.firstName, b.lastName].filter(Boolean).join(' ') }]));
 
   const rows = taxes.map((l): TaxReport['rows'][number] => {
     const returned = l.kind === 'RETURN';
@@ -98,8 +125,10 @@ export async function salesReport(range: { from: string; to: string }): Promise<
   const within = { gte: start, lte: end };
 
   const [sales, lines, movements, payments] = await Promise.all([
-    db.pharmacySale.findMany({ where: { createdAt: within }, select: { createdAt: true } }),
-    db.pharmacySaleLine.findMany({ where: { createdAt: within }, orderBy: { createdAt: 'asc' } }),
+    db.$queryRawUnsafe<Array<{ ms: number }>>(
+      `SELECT ${msOf('"createdAt"')} AS ms FROM "PharmacySale" WHERE "createdAt" BETWEEN ? AND ?`, start.getTime(), end.getTime(),
+    ),
+    readLines(start, end, 'ASC'),
     db.pharmacyStockMovement.findMany({
       where: { createdAt: within, kind: { in: ['COUNT', 'DAMAGE'] }, quantity: { not: 0 } },
       orderBy: { createdAt: 'desc' },
@@ -117,14 +146,18 @@ export async function salesReport(range: { from: string; to: string }): Promise<
     const date = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
     days.set(date, emptyDay(date));
   }
+  /** The date of each quarter of an hour: asking the calendar for every line of a year is slow. */
+  const dates = new Map<number, string>();
   const dayOf = (at: Date): ReportDay => {
-    const date = formatDatePK(at);
+    const quarter = Math.floor(at.getTime() / 900_000);
+    const date = dates.get(quarter) ?? formatDatePK(at);
+    dates.set(quarter, date);
     const day = days.get(date) ?? emptyDay(date);
     days.set(date, day);
     return day;
   };
 
-  for (const s of sales) dayOf(s.createdAt).bills += 1;
+  for (const s of sales) dayOf(new Date(s.ms)).bills += 1;
 
   const medicines = new Map<string, SalesReport['medicines'][number]>();
   const returns = new Map<string, SalesReport['returns'][number] & { saleId: string }>();
@@ -165,10 +198,15 @@ export async function salesReport(range: { from: string; to: string }): Promise<
   }
   for (const m of movements) dayOf(m.createdAt).losses -= m.quantity * Number(m.unitCost);
 
-  // Names. Everything is read at once: a year of ids would be too long for an IN list.
-  const [catalog, details, batches, invoices] = await Promise.all([
-    db.medicine.findMany({ select: { id: true, name: true, mg: true, unit: true } }),
-    db.pharmacyProduct.findMany({ select: { id: true, packUnits: true } }),
+  // Names, of the medicines in this period only.
+  const [catalog, batches, invoices] = await Promise.all([
+    db.$queryRawUnsafe<Array<{ id: string; name: string; mg: number | null; unit: string; packUnits: string | null }>>(
+      `SELECT m."id", m."name", m."mg", m."unit", d."packUnits" FROM "Medicine" m LEFT JOIN "PharmacyProduct" d ON d."id" = m."id"
+        WHERE m."id" IN (
+          SELECT "medicineId" FROM "PharmacySaleLine" WHERE "createdAt" BETWEEN ? AND ?
+          UNION SELECT "medicineId" FROM "PharmacyStockMovement" WHERE "createdAt" BETWEEN ? AND ? AND "kind" IN ('COUNT', 'DAMAGE'))`,
+      start.getTime(), end.getTime(), start.getTime(), end.getTime(),
+    ),
     movements.length > 0 ? db.medicineBatch.findMany({ select: { id: true, batchNumber: true } }) : [],
     Promise.all(
       [...new Set([...returns.values()].map((r) => r.saleId))].map((id) =>
@@ -177,8 +215,7 @@ export async function salesReport(range: { from: string; to: string }): Promise<
     ),
   ]);
   const medicineById = new Map(catalog.map((m) => [m.id, m]));
-  const unitsById = new Map(details.map((d) => [d.id, d.packUnits]));
-  const unitOf = (id: string): string => productBaseUnit(medicineById.get(id)?.unit ?? '', unitsById.get(id));
+  const unitOf = (id: string): string => productBaseUnit(medicineById.get(id)?.unit ?? '', medicineById.get(id)?.packUnits);
   const batchById = new Map(batches.map((b) => [b.id, b.batchNumber]));
   const invoiceById = new Map(invoices.flatMap((i) => (i ? [[i.id, i] as const] : [])));
 

@@ -25,6 +25,7 @@ import type { ActorContext } from '../utils/audit';
 import { todayPK } from '../utils/date';
 import { listPharmacyQueue, type PharmacyQueueItem } from '../tokens/token.service';
 import { actorFields, cleanText, ensureBatch, priceOf, requireAmount, requireInt, stockByBatch, writeTx, type Tx } from './stock';
+import { readBatches, readDetails, readMedicines } from './catalog';
 import { controlledIds, controlledIn } from './clinic-rows';
 
 /** How far back unpaid lab orders are offered. Older ones were settled before the module came. */
@@ -46,22 +47,19 @@ function taxBatchesOf(
 /** What the counter may see: no cost, no supplier, only what can be sold now. */
 export async function listPosProducts(): Promise<PosProduct[]> {
   const db = getPrisma();
-  const [medicines, details, stock] = await Promise.all([
-    db.medicine.findMany({ where: { isDeleted: false }, include: { batches: true }, orderBy: { name: 'asc' } }),
-    db.pharmacyProduct.findMany(),
-    stockByBatch(db),
-  ]);
+  const [medicines, batchesOf, details, stock] = await Promise.all([readMedicines(db), readBatches(db), readDetails(db), stockByBatch(db)]);
   const detailById = new Map(details.map((d) => [d.id, d]));
   const controlled = controlledIn(details);
   return medicines
     .filter((m) => detailById.get(m.id)?.isActive !== false)
     .map((m) => {
       const d = detailById.get(m.id);
-      const usable = m.batches.filter((b) => stock.has(b.id) && !isExpired(b.expiryDate));
+      const batches = batchesOf.get(m.id) ?? [];
+      const usable = batches.filter((b) => stock.has(b.id) && !isExpired(b.expiryDate));
       const onShelf = usable
         .filter((b) => (stock.get(b.id) ?? 0) > 0 && hasExpiry(b.expiryDate))
         .sort((a, b) => a.expiryDate.getTime() - b.expiryDate.getTime());
-      const taxBatches = taxBatchesOf(m.batches, stock);
+      const taxBatches = taxBatchesOf(batches, stock);
       return {
         id: m.id,
         name: formatMedicineDisplayName(m.name, m.mg),
@@ -73,7 +71,7 @@ export async function listPosProducts(): Promise<PosProduct[]> {
         rack: m.rackNumber,
         barcode: m.barcode,
         controlled: controlled.has(m.id),
-        salePrice: priceOf(m.batches),
+        salePrice: priceOf(batches),
         unitTax: (taxBatches.find((b) => b.quantity > 0) ?? taxBatches.at(-1))?.unitTax ?? 0,
         taxBatches,
         baseUnit: productBaseUnit(m.unit, d?.packUnits),

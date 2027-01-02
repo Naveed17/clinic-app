@@ -6,8 +6,6 @@ export const MuiOutlinedInput = {
     root: ({ theme }) => ({
       borderRadius: 8,
       backgroundColor: `color-mix(in srgb, ${theme.palette.primary.main} 1.5%, ${theme.palette.mode === 'dark' ? '#1b221d' : '#f9fafb'} 98.5%)`,
-      backdropFilter: 'blur(8px)',
-      WebkitBackdropFilter: 'blur(8px)',
       boxShadow: `inset 0 1px 2px ${alpha(theme.palette.primary.main, 0.015)}`,
       transition: theme.transitions?.create
         ? theme.transitions.create(['background-color', 'box-shadow', 'border-color'], {
@@ -37,8 +35,6 @@ export const MuiOutlinedInput = {
       },
       '&.Mui-readOnly, &.Mui-disabled, &.Mui-readOnly:hover, &.Mui-disabled:hover': {
         backgroundColor: `${theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.05)' : '#f1f5f9'} !important`,
-        backdropFilter: 'none',
-        WebkitBackdropFilter: 'none',
         boxShadow: 'none',
         '& .MuiOutlinedInput-notchedOutline': {
           borderColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.1)' : '#e2e8f0',
